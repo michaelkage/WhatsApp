@@ -242,7 +242,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     return db.select({
       id: messages.id, chatJid: messages.chatJid, chatName: chats.name,
       senderName: messages.senderName, content: messages.content,
-      fromMe: messages.fromMe, timestamp: messages.timestamp, mediaType: messages.mediaType,
+      fromMe: messages.fromMe, readAt: messages.readAt, receiptStatus: messages.receiptStatus,
+      timestamp: messages.timestamp, mediaType: messages.mediaType,
       mediaMimeType: messages.mediaMimeType, mediaThumbnail: messages.mediaThumbnail,
       mediaDuration: messages.mediaDuration, mediaFileName: messages.mediaFileName, matchScore: score
     }).from(messages).innerJoin(chats, eq(messages.chatJid, chats.jid))
