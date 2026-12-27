@@ -12,6 +12,7 @@ import { summarizeEligibleGroups, summarizeGroup } from "../ai/summarizer.js";
 import { getGroupSendPermission, getSocket, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, setStatusWatcherContact, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
 import { refreshGroupParticipantNames } from "../whatsapp/processor.js";
+import { evaluateSendPolicy } from "../whatsapp/send-policy.js";
 import { authenticateApiRequest, registerAuthRoutes, safeEqual } from "./auth.js";
 
 function nextScheduledOccurrence(previous: Date, recurrence: string): Date {
@@ -368,15 +369,16 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!params.success || !body.success) return reply.code(400).send({ error: "Enter a message of up to 4,000 characters." });
     const [chat] = await db.select({ name: chats.name, isGroup: chats.isGroup }).from(chats).where(eq(chats.jid, params.data.jid)).limit(1);
     if (!chat) return reply.code(404).send({ error: "Chat not found" });
+    let canSend = !chat.isGroup;
     if (chat.isGroup) {
       try {
-        const canSend = await getGroupSendPermission(params.data.jid);
+        canSend = await getGroupSendPermission(params.data.jid);
         await db.update(chats).set({ canSend }).where(eq(chats.jid, params.data.jid));
-        if (!canSend) return reply.code(403).send({ error: "Only group admins can send messages in this group." });
       } catch { return reply.code(503).send({ error: "Could not verify this group's sending permissions. Try again shortly." }); }
     }
     const socket = getSocket();
-    if (!socket) return reply.code(503).send({ error: "WhatsApp is not connected" });
+    const decision = evaluateSendPolicy({ intent: "MANUAL", isGroup: chat.isGroup, canSend, connected: Boolean(socket) });
+    if (!decision.allowed) return reply.code(decision.status).send({ error: decision.reason });
     let quoted: { key: Record<string, unknown>; message: { conversation: string } } | undefined;
     if (body.data.quotedMessageId) {
       const [quotedMessage] = await db.select().from(messages).where(and(eq(messages.chatJid, params.data.jid), eq(messages.id, body.data.quotedMessageId))).limit(1);
@@ -509,10 +511,13 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     }
     const [chat] = await db.select({ jid: chats.jid, isGroup: chats.isGroup }).from(chats).where(eq(chats.jid, body.data.chatJid)).limit(1);
     if (!chat) return reply.code(404).send({ error: "Chat not found." });
+    let canSend = !chat.isGroup;
     if (chat.isGroup) {
-      try { if (!await getGroupSendPermission(chat.jid)) return reply.code(403).send({ error: "Only group admins can schedule messages in this group." }); }
+      try { canSend = await getGroupSendPermission(chat.jid); }
       catch { return reply.code(503).send({ error: "Could not verify this group's sending permissions." }); }
     }
+    const decision = evaluateSendPolicy({ intent: "SCHEDULED", isGroup: chat.isGroup, canSend, connected: false, phase: "CREATE" });
+    if (!decision.allowed) return reply.code(decision.status).send({ error: decision.reason });
     const [created] = await db.insert(scheduledMessages).values({
       chatJid: chat.jid, content: body.data.content, sendAt,
       recurrence: body.data.recurrence === "NONE" ? null : body.data.recurrence
@@ -614,8 +619,12 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       .innerJoin(chats, eq(aiOutputs.chatJid, chats.jid))
       .leftJoin(messages, eq(aiOutputs.triggerMessageId, messages.id))
       .where(and(eq(aiOutputs.id, params.data.id), eq(aiOutputs.type, "DRAFT"))).limit(1);
-    if (!outputChat || outputChat.fromMe !== false) return reply.code(403).send({ error: "Only replies to incoming messages can be sent from suggestions." });
-    if (outputChat?.isGroup) return reply.code(403).send({ error: "Replies cannot be sent to group chats from this assistant." });
+    if (!outputChat) return reply.code(404).send({ error: "Reply suggestion not found." });
+    const decision = evaluateSendPolicy({
+      intent: "AI_REPLY", isGroup: outputChat.isGroup,
+      incomingMessage: outputChat.fromMe === false, connected: Boolean(getSocket())
+    });
+    if (!decision.allowed) return reply.code(decision.status).send({ error: decision.reason });
     const [claimed] = await db.update(aiOutputs).set({ status: "SENDING" })
       .where(and(eq(aiOutputs.id, params.data.id), eq(aiOutputs.status, "PENDING"), eq(aiOutputs.type, "DRAFT"))).returning();
     if (!claimed) return reply.code(409).send({ error: "This draft is no longer sendable" });
@@ -727,7 +736,10 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         .returning();
       if (!claimed) continue;
       try {
-        if (claimed.chatJid.endsWith("@g.us") && !await getGroupSendPermission(claimed.chatJid)) throw new Error("Only group admins can send messages in this group.");
+        const isGroup = claimed.chatJid.endsWith("@g.us");
+        const canSend = isGroup ? await getGroupSendPermission(claimed.chatJid) : true;
+        const decision = evaluateSendPolicy({ intent: "SCHEDULED", isGroup, canSend, connected: true, phase: "DELIVER" });
+        if (!decision.allowed) throw new Error(decision.reason);
         await socket.sendMessage(claimed.chatJid, { text: claimed.content });
         if (claimed.recurrence) {
           const next = nextScheduledOccurrence(claimed.sendAt, claimed.recurrence);
