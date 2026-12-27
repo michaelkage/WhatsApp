@@ -30,5 +30,7 @@ ALTER TABLE ai_outputs ADD CONSTRAINT ai_outputs_status_check
 UPDATE scheduled_messages
 SET status = 'UNCERTAIN',
     last_error = COALESCE(last_error, 'A previous delivery attempt was interrupted. Check WhatsApp before retrying.')
-WHERE status = 'SENDING'
-  AND last_attempt_at < now() - interval '5 minutes';
+WHERE status = 'SENDING';
+UPDATE ai_outputs
+SET status = 'UNCERTAIN'
+WHERE status = 'SENDING';
