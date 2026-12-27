@@ -344,6 +344,8 @@ export default function App() {
     if (!window.confirm("Permanently clear this app's chats, messages, drafts, summaries, schedules, rules and activity? Your WhatsApp linked session will remain connected.")) return;
     const confirmation = window.prompt("Type CLEAR_LOCAL_WORKSPACE to confirm.");
     if (confirmation !== "CLEAR_LOCAL_WORKSPACE") return;
+    // Stop status auto-viewing before its local contact allowlist is removed.
+    await api<PrivacySettings>("/api/privacy/settings", { method: "PATCH", body: JSON.stringify({ statusWatcherEnabled: false }) });
     await api("/api/data/clear", { method: "POST", body: JSON.stringify({ confirmation }) });
     setChats([]);
     setSelectedMessages([]);
