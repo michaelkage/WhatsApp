@@ -4,7 +4,7 @@ A private control panel for a WhatsApp account, built with Baileys, Fastify, Neo
 
 ## Conversation workspace
 
-The open conversation keeps its chat header and tool tabs in a compact, persistent toolbar. Scrolling long message histories moves only the conversation body; the exit-to-chats control and conversation tools remain available. On smaller screens, an open conversation uses the full screen so returning to the chat list never requires scrolling back to the top.
+The open conversation keeps its chat header and tool tabs in a compact, persistent toolbar. Scrolling long message histories moves only the conversation body; the exit-to-chats control and conversation tools remain available. Saved history can be fetched in cursor-based pages without repeatedly loading the newest 200 messages. On smaller screens, an open conversation uses the full screen so returning to the chat list never requires scrolling back to the top.
 
 ## Architecture
 
@@ -175,7 +175,7 @@ Scheduled messages use a durable PostgreSQL queue and an external cron dispatche
 - Individual-chat keyword rules support contains, exact-message and starts-with matching, optional case sensitivity, and an optional sender-name condition. Matches create drafts for approval; group reply automation remains disabled.
 - Hold a message on touch devices or right-click on desktop to open its actions: direct reply, contextual AI reply for incoming one-to-one messages, quick reactions, Delete for me, and Delete for everyone on your own messages. Reactions are sent directly without an AI call or the global progress overlay.
 - The conversation composer supports real quoted replies; the outgoing WhatsApp message references the selected original message.
-- Media messages retain only a small WhatsApp media envelope (download key/path) and optional compact thumbnail; original binary files are fetched from WhatsApp on demand and streamed to the browser, never copied into the database or filesystem. Media links are private to the authenticated dashboard and short-cache only.
+- Media messages retain only a small WhatsApp media envelope (download key/path) and optional compact thumbnail; original binary files are fetched from WhatsApp on demand, bounded by media-type size limits and a two-download concurrency cap, and held only in memory for the response. Original files are never copied into the database or filesystem. Responses are private, marked no-store and protected against content-type sniffing.
 - The connection panel shows the linked WhatsApp account number while connected. The service currently maintains one WhatsApp session per backend instance; it is not a multi-account session manager.
 
 ### Live testing boundaries
