@@ -169,3 +169,28 @@ Scheduled messages use a durable PostgreSQL queue and an external cron dispatche
 
 - Read-only health, database migration and service status checks can be performed without sending a real WhatsApp message.
 - Sending, scheduled dispatch and reactions are real outbound WhatsApp actions. Test those only against a chat you control and with explicit approval; no automated test sends messages to a contact.
+
+## Dashboard usability and media
+
+- The dashboard defaults to 12-hour time display. Use the time-format control in the top bar to switch between 12-hour and 24-hour display; the choice is saved in this browser.
+- Long-running actions show a visible, indeterminate progress bar and a plain-language status. The app does not invent percentages for operations (such as AI summarization) whose backend progress is not measurable.
+- Group chat previews include the last speaker. Messages in a group conversation show each sender's WhatsApp profile name.
+- Media messages remain visible in the timeline: pictures, voice notes (with duration when WhatsApp provides it), stickers, videos, audio and documents get clear placeholders. Small image thumbnails and media metadata are stored in PostgreSQL; full-size video/document binary storage is not enabled in this build.
+
+## Multiple WhatsApp accounts
+
+The dashboard can save and switch between multiple account profiles. Each profile points to a separate backend URL and API key. For the current Render Free memory limit and to avoid mixing chat history or Baileys credentials, deploy one backend + database per WhatsApp number, then add each backend as an account in the dashboard. Switching profiles changes the active workspace; it does not copy credentials or delete the remote session. Removing a profile only removes its saved connection from this browser.
+
+## Scheduled automation runner
+
+The repository includes .github/workflows/whatsapp-automation.yml:
+
+- Due scheduled messages are dispatched every five minutes (GitHub Actions schedule cadence; jobs may start later during platform load).
+- Consolidated daily digests run at 00:00 UTC (01:00 Lagos time).
+
+To activate it, open GitHub → michaelkage/WhatsApp → Settings → Secrets and variables → Actions and add:
+
+- Repository variable WHATSAPP_BACKEND_URL = the Render API URL, for example https://whatsapp-assistant-api-0qss.onrender.com.
+- Repository secret CRON_SECRET = the exact CRON_SECRET already configured on the Render backend. Do not paste this value into chat.
+
+Then open Actions → WhatsApp scheduled automation and run it manually once to verify both endpoints. A missing secret or variable causes the workflow to fail with a clear setup message; no WhatsApp message is sent unless a scheduled item is due.
