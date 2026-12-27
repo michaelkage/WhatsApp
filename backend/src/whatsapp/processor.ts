@@ -2,9 +2,8 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { BufferJSON, type WAMessage } from "@whiskeysockets/baileys";
 import { db, pool } from "../db/index.js";
 import { aiActivity, aiOutputs, automationRules, chats, messageJobs, messages } from "../db/schema.js";
-import { draftReply } from "../ai/drafter.js";
+import { draftReplyDetailed } from "../ai/drafter.js";
 import { summarizeThresholdGroup } from "../ai/summarizer.js";
-import { aiConfig } from "../ai/provider.js";
 import { extractMessageText, messageTimestampSeconds } from "./text.js";
 import { getSocket } from "./socket.js";
 import { evaluateSendPolicy } from "./send-policy.js";
@@ -258,7 +257,8 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
       });
       return;
     }
-    const reply = await draftReply(jid, content, id);
+    const draft = await draftReplyDetailed(jid, content, id);
+    const reply = draft.content;
     if (!reply) return;
     const [latestChat] = await db.select({ replyMode: chats.replyMode, isMuted: chats.isMuted, isGroup: chats.isGroup }).from(chats).where(eq(chats.jid, jid)).limit(1);
     if (!latestChat || latestChat.isMuted || latestChat.replyMode === "IGNORE") return;
@@ -272,7 +272,7 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
       if (!socket) throw new Error("WhatsApp disconnected before automatic reply delivery.");
       const [output] = await db.insert(aiOutputs).values({
         chatJid: jid, triggerMessageId: id, type: "DRAFT", content: reply,
-        status: "SENDING", provider: aiConfig.provider, model: aiConfig.model
+        status: "SENDING", provider: draft.provider, model: draft.model
       }).returning({ id: aiOutputs.id });
       if (!output) return;
       await socket.sendPresenceUpdate("composing", jid);
@@ -283,16 +283,16 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
       } finally { await socket.sendPresenceUpdate("paused", jid).catch(() => undefined); }
       await db.insert(aiActivity).values({
         chatJid: jid, outputId: output.id, triggerMessageId: id, action: "AUTO_SENT",
-        provider: aiConfig.provider, model: aiConfig.model
+        provider: draft.provider, model: draft.model
       });
     } else {
       const [output] = await db.insert(aiOutputs).values({
         chatJid: jid, triggerMessageId: id, type: "DRAFT", content: reply,
-        status: "PENDING", provider: aiConfig.provider, model: aiConfig.model
+        status: "PENDING", provider: draft.provider, model: draft.model
       }).returning({ id: aiOutputs.id });
       await db.insert(aiActivity).values({
         chatJid: jid, outputId: output?.id ?? null, triggerMessageId: id, action: "DRAFT_CREATED",
-        provider: aiConfig.provider, model: aiConfig.model
+        provider: draft.provider, model: draft.model
       });
     }
   } catch (error) { console.error("Message processing failed:", error); throw error; }
