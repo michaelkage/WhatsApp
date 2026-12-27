@@ -29,7 +29,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const config = savedConfig();
   if (!config.backend) throw new Error("Add your backend URL first.");
   const response = await fetch(`${config.backend}${path}`, {
-    ...init, headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.key}`, ...init.headers }
+    ...init, headers: { ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}), Authorization: `Bearer ${config.key}`, ...init.headers }
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.error ?? `Request failed (${response.status})`);
