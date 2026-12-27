@@ -93,7 +93,7 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
       try {
         groupInfo = await resolveGroupInfo(jid);
         chatName = groupInfo.name;
-        if (!message.pushName?.trim()) senderName = groupInfo.participantNames.get(senderJid) || groupInfo.participantNames.get(senderJid.toLowerCase().replace(/:\\d+@/, "@")) || senderName;
+        if (!message.pushName?.trim()) senderName = groupInfo.participantNames.get(senderJid) || groupInfo.participantNames.get(senderJid.toLowerCase().replace(/:\d+@/, "@")) || senderName;
       } catch { chatName = `Group · ${jid.split("@")[0]}`; }
     }
     await db.insert(chats).values({ jid, name: chatName, isGroup, canSend: groupInfo?.canSend ?? true, lastMessageAt: timestamp })
