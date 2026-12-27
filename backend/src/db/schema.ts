@@ -55,6 +55,8 @@ export const messages = pgTable("messages", {
   timestamp: timestamp("timestamp", { withTimezone: true }).notNull()
 }, (t) => [
   index("messages_chat_time_idx").on(t.chatJid, t.timestamp),
+  index("messages_chat_cursor_idx").on(t.chatJid, t.timestamp, t.id),
+  index("messages_global_cursor_idx").on(t.timestamp, t.id),
   index("messages_unsummarized_idx").on(t.chatJid, t.isSummarized, t.timestamp)
 ]);
 export const aiOutputs = pgTable("ai_outputs", {
