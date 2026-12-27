@@ -272,7 +272,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         await db.update(messages).set({ content: "[Message deleted]", mediaType: null, mediaMimeType: null, mediaThumbnail: null, mediaDuration: null, mediaFileName: null })
           .where(and(eq(messages.chatJid, params.data.jid), eq(messages.id, params.data.messageId)));
       } else {
-        await socket.chatModify({ deleteForMe: { key, deleteMedia: true, timestamp: Math.floor(message.timestamp.getTime() / 1000) } }, params.data.jid);
+        await socket.chatModify({ deleteForMe: { key, deleteMedia: true, timestamp: message.timestamp.getTime() } }, params.data.jid);
         await db.delete(messages).where(and(eq(messages.chatJid, params.data.jid), eq(messages.id, params.data.messageId)));
       }
       return { success: true, scope: body.data.scope };
