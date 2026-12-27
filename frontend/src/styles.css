@@ -336,3 +336,33 @@ button, .primary, .secondary, .quiet-btn, .text-btn { touch-action: manipulation
 .digest-groups { display:flex; flex-wrap:wrap; gap:6px; margin:13px 0; }
 .digest-groups span { padding:5px 7px; border:1px solid #2f4636; border-radius:5px; background:#18251c; color:#a9d6b5; font-size:9px; }
 .digest-card .summary-body { white-space:pre-wrap; }
+
+
+/* Automation center */
+.automation-center { max-width:1000px; }
+.automation-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px; }
+.automation-panel { min-width:0; padding:17px; border:1px solid #29372f; border-radius:9px; background:#111815; }
+.automation-heading { display:flex; align-items:flex-start; gap:10px; margin-bottom:15px; color:#a9edbf; }
+.automation-heading > svg { flex:0 0 auto; margin-top:2px; }
+.automation-heading h3 { margin:0; color:#e1eee5; font-size:13px; }
+.automation-heading p { margin:5px 0 0; color:#819287; font-size:10px; line-height:1.5; }
+.automation-panel form { display:grid; gap:8px; }
+.automation-panel label { margin-top:4px; color:#91a397; font:9px "DM Mono",monospace; letter-spacing:.06em; text-transform:uppercase; }
+.automation-panel select { width:100%; min-height:39px; padding:9px 10px; border:1px solid #2b3931; border-radius:6px; background:#0c120f; color:#e5eee7; font:12px "DM Sans",sans-serif; }
+.automation-panel select:focus { outline:1px solid #5c9a71; }
+.automation-panel .primary.full { margin-top:5px; }
+.automation-notice { display:flex; align-items:center; gap:8px; margin:0 0 13px; padding:10px 12px; border:1px solid #2e6441; border-radius:7px; background:#172c1e; color:#b7f7d1; font-size:10px; }
+.automation-list-panel { margin-top:12px; }
+.automation-rows { display:grid; }
+.automation-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; border-top:1px solid #26332c; }
+.automation-row-main { min-width:0; flex:1; }
+.automation-row-main strong { color:#dce9df; font-size:11px; }
+.automation-row-main p { margin:5px 0; color:#aebdb3; font-size:11px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
+.automation-row-main small { display:block; margin-top:5px; color:#778a7e; font-size:9px; line-height:1.5; overflow-wrap:anywhere; }
+.automation-row-main .automation-error { color:#f1a7a7; }
+.automation-empty { color:#778a7e; font-size:10px; padding:8px 0; }
+@media(max-width:760px) {
+  .automation-grid { grid-template-columns:1fr; }
+  .automation-panel { padding:14px; }
+  .automation-row { align-items:flex-start; }
+}
