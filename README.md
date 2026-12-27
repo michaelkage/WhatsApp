@@ -156,3 +156,16 @@ Scheduled messages use a durable PostgreSQL queue and an external cron dispatche
 - Automatic replies send only after an explicit per-chat `AUTO_REPLY` setting.
 - Baileys is an unofficial WhatsApp Web client. Use it in accordance with WhatsApp's terms; unofficial clients can be restricted. This project is intended for a personal account.
 - Keep AI prompts and message content private. Never put Neon or AI provider keys in the frontend.
+
+### Recurrence, conditional rules, reactions and media previews
+
+- Scheduled messages can repeat daily, weekly or monthly. The dispatcher advances the next run only after a successful send; a failed send is surfaced as failed and does not silently skip to the next recurrence.
+- Individual-chat keyword rules support contains, exact-message and starts-with matching, optional case sensitivity, and an optional sender-name condition. Matches create drafts for approval; group reply automation remains disabled.
+- Conversation messages support WhatsApp reactions (currently a one-tap thumbs-up action in the dashboard).
+- Image messages retain a small WhatsApp JPEG thumbnail when supplied by message history; video, audio, document and sticker messages show their media type. Original media files are not copied into the database.
+- The connection panel shows the linked WhatsApp account number while connected. The service currently maintains one WhatsApp session per backend instance; it is not a multi-account session manager.
+
+### Live testing boundaries
+
+- Read-only health, database migration and service status checks can be performed without sending a real WhatsApp message.
+- Sending, scheduled dispatch and reactions are real outbound WhatsApp actions. Test those only against a chat you control and with explicit approval; no automated test sends messages to a contact.
