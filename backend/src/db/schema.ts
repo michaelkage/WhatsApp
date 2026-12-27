@@ -55,6 +55,32 @@ export const dailyDigests = pgTable("daily_digests", {
   index("daily_digests_created_idx").on(t.createdAt),
   index("daily_digests_report_date_idx").on(t.reportDate)
 ]);
+export const scheduledMessages = pgTable("scheduled_messages", {
+  id: serial("id").primaryKey(),
+  chatJid: text("chat_jid").notNull().references(() => chats.jid, { onDelete: "cascade" }),
+  content: text("content").notNull(),
+  sendAt: timestamp("send_at", { withTimezone: true }).notNull(),
+  status: text("status").notNull().default("SCHEDULED"),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
+}, (t) => [
+  index("scheduled_messages_due_idx").on(t.status, t.sendAt),
+  index("scheduled_messages_chat_idx").on(t.chatJid, t.createdAt),
+  check("scheduled_messages_status_check", sql`${t.status} in ('SCHEDULED','SENDING','SENT','FAILED','CANCELLED')`)
+]);
+export const automationRules = pgTable("automation_rules", {
+  id: serial("id").primaryKey(),
+  chatJid: text("chat_jid").notNull().references(() => chats.jid, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  triggerKeyword: text("trigger_keyword").notNull(),
+  responseText: text("response_text").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
+}, (t) => [
+  index("automation_rules_chat_enabled_idx").on(t.chatJid, t.enabled)
+]);
 export const aiActivity = pgTable("ai_activity", {
   id: serial("id").primaryKey(),
   chatJid: text("chat_jid").references(() => chats.jid, { onDelete: "set null" }),
