@@ -45,7 +45,7 @@ export function getAccountProfiles(): AccountProfile[] {
     if (Array.isArray(saved) && saved.length) {
       const valid = saved.filter((item) => item && typeof item.id === "string" && typeof item.backend === "string")
         .map((item) => {
-          if (typeof item.key === "string" && item.key && !sessionStorage.getItem(bootstrapStorageKey(item.id)) && !sessionStorage.getItem(tokenStorageKey(item.id))) {
+          if (typeof item.key === "string" && item.key && !sessionStorage.getItem(bootstrapStorageKey(item.id)) && !localStorage.getItem(tokenStorageKey(item.id))) {
             sessionStorage.setItem(bootstrapStorageKey(item.id), item.key);
           }
           return { id: item.id, name: typeof item.name === "string" ? item.name : "WhatsApp account", backend: item.backend };
@@ -80,7 +80,7 @@ export const savedConfig = () => {
   const accounts = getAccountProfiles();
   const activeId = getActiveAccountId();
   const active = accounts.find((account) => account.id === activeId);
-  const key = activeId ? sessionStorage.getItem(bootstrapStorageKey(activeId)) ?? (sessionStorage.getItem(tokenStorageKey(activeId)) ? "__SESSION__" : "") : "";
+  const key = activeId ? sessionStorage.getItem(bootstrapStorageKey(activeId)) ?? (localStorage.getItem(tokenStorageKey(activeId)) ? "__SESSION__" : "") : "";
   return active ? { backend: active.backend, key } : legacyConfig();
 };
 export function saveConfig(backend: string, key: string) {
@@ -90,8 +90,8 @@ export function saveConfig(backend: string, key: string) {
   if (activeId) {
     const updated = accounts.map((account) => account.id === activeId ? { ...account, backend: cleanBackend } : account);
     localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(updated));
-    sessionStorage.removeItem(tokenStorageKey(activeId));
-    sessionStorage.removeItem(sessionIdStorageKey(activeId));
+    localStorage.removeItem(tokenStorageKey(activeId));
+    localStorage.removeItem(sessionIdStorageKey(activeId));
     sessionStorage.setItem(bootstrapStorageKey(activeId), key);
   } else {
     const account = { id: "primary", name: "Primary account", backend: cleanBackend };
@@ -131,8 +131,8 @@ export function removeAccountProfile(id: string): AccountProfile[] {
   const accounts = getAccountProfiles().filter((item) => item.id !== id);
   localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
   sessionStorage.removeItem(bootstrapStorageKey(id));
-  sessionStorage.removeItem(tokenStorageKey(id));
-  sessionStorage.removeItem(sessionIdStorageKey(id));
+  localStorage.removeItem(tokenStorageKey(id));
+  localStorage.removeItem(sessionIdStorageKey(id));
   if (localStorage.getItem(ACTIVE_ACCOUNT_KEY) === id) {
     const next = accounts[0];
     if (next) {
@@ -149,25 +149,25 @@ export function clearConfig() {
   const id = getActiveAccountId();
   if (id) {
     sessionStorage.removeItem(bootstrapStorageKey(id));
-    sessionStorage.removeItem(tokenStorageKey(id));
-    sessionStorage.removeItem(sessionIdStorageKey(id));
+    localStorage.removeItem(tokenStorageKey(id));
+    localStorage.removeItem(sessionIdStorageKey(id));
   }
   localStorage.removeItem(API_KEY);
   localStorage.removeItem(BACKEND_KEY);
 }
 export function hasActiveSession(): boolean {
   const id = getActiveAccountId();
-  return Boolean(id && (sessionStorage.getItem(tokenStorageKey(id)) || sessionStorage.getItem(bootstrapStorageKey(id))));
+  return Boolean(id && (localStorage.getItem(tokenStorageKey(id)) || sessionStorage.getItem(bootstrapStorageKey(id))));
 }
 export function getCurrentSessionId(): string | null {
   const id = getActiveAccountId();
-  return id ? sessionStorage.getItem(sessionIdStorageKey(id)) : null;
+  return id ? localStorage.getItem(sessionIdStorageKey(id)) : null;
 }
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const config = savedConfig();
   const accountId = getActiveAccountId();
   if (!config.backend || !accountId) throw new Error("Add your backend URL first.");
-  let token = sessionStorage.getItem(tokenStorageKey(accountId));
+  let token = localStorage.getItem(tokenStorageKey(accountId));
   if (!token) {
     const bootstrapKey = sessionStorage.getItem(bootstrapStorageKey(accountId)) || config.key;
     if (!bootstrapKey || bootstrapKey === "__SESSION__") throw new Error("This device session has expired. Reconnect this account with its backend API key.");
@@ -179,8 +179,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     const loginPayload = await login.json().catch(() => ({})) as { token?: string; sessionId?: string; error?: string };
     if (!login.ok || !loginPayload.token || !loginPayload.sessionId) throw new Error(loginPayload.error ?? "Could not create a secure device session.");
     token = loginPayload.token;
-    sessionStorage.setItem(tokenStorageKey(accountId), token);
-    sessionStorage.setItem(sessionIdStorageKey(accountId), loginPayload.sessionId);
+    localStorage.setItem(tokenStorageKey(accountId), token);
+    localStorage.setItem(sessionIdStorageKey(accountId), loginPayload.sessionId);
     sessionStorage.removeItem(bootstrapStorageKey(accountId));
   }
   const response = await fetch(`${config.backend}${path}`, {
@@ -188,8 +188,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
   const payload = await response.json().catch(() => ({}));
   if (response.status === 401) {
-    sessionStorage.removeItem(tokenStorageKey(accountId));
-    sessionStorage.removeItem(sessionIdStorageKey(accountId));
+    localStorage.removeItem(tokenStorageKey(accountId));
+    localStorage.removeItem(sessionIdStorageKey(accountId));
     throw new Error("This device session is no longer valid. Reconnect this account with its backend API key.");
   }
   if (!response.ok) throw new Error(payload.error ?? `Request failed (${response.status})`);
