@@ -45,6 +45,52 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (request.url === "/health" || request.url === "/api/cron/daily-digest" || request.url === "/api/cron/dispatch") return;
     await auth(request, reply);
   });
+  app.get("/api/data/export", async (_request, reply) => {
+    const [chatRows, messageRows, outputRows, digestRows, scheduledRows, ruleRows, activityRows, watcherRows] = await Promise.all([
+      db.select().from(chats),
+      db.select({
+        id: messages.id, chatJid: messages.chatJid, senderJid: messages.senderJid,
+        senderName: messages.senderName, content: messages.content, fromMe: messages.fromMe,
+        mediaType: messages.mediaType, mediaMimeType: messages.mediaMimeType,
+        mediaDuration: messages.mediaDuration, mediaFileName: messages.mediaFileName,
+        isSummarized: messages.isSummarized, timestamp: messages.timestamp
+      }).from(messages),
+      db.select().from(aiOutputs),
+      db.select().from(dailyDigests),
+      db.select().from(scheduledMessages),
+      db.select().from(automationRules),
+      db.select().from(aiActivity),
+      db.select().from(statusWatchers)
+    ]);
+    reply.header("Cache-Control", "private, no-store");
+    reply.header("Content-Disposition", 'attachment; filename="whatsapp-workspace-export.json"');
+    return {
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      note: "WhatsApp authentication credentials, media download keys and original media binaries are intentionally excluded.",
+      data: {
+        chats: chatRows, messages: messageRows, aiOutputs: outputRows,
+        dailyDigests: digestRows, scheduledMessages: scheduledRows,
+        automationRules: ruleRows, aiActivity: activityRows, statusWatchers: watcherRows
+      }
+    };
+  });
+  app.post("/api/data/clear", async (request, reply) => {
+    const body = z.object({ confirmation: z.literal("CLEAR_LOCAL_WORKSPACE") }).strict().safeParse(request.body);
+    if (!body.success) return reply.code(400).send({ error: "Type the exact confirmation phrase to clear this workspace." });
+    await db.transaction(async (tx) => {
+      await tx.delete(aiActivity);
+      await tx.delete(aiOutputs);
+      await tx.delete(scheduledMessages);
+      await tx.delete(automationRules);
+      await tx.delete(dailyDigests);
+      await tx.delete(statusWatchers);
+      await tx.delete(messageJobs);
+      await tx.delete(messages);
+      await tx.delete(chats);
+    });
+    return { success: true, whatsappSessionPreserved: true };
+  });
   app.get("/api/operations/queue", async () => {
     const jobs = await db.select({
       status: messageJobs.status,
