@@ -21,10 +21,9 @@ jobs:
     steps:
       - name: Validate configuration
         env:
-          BACKEND_URL: ${{ vars.WHATSAPP_BACKEND_URL }}
+          BACKEND_URL: https://whatsapp-assistant-api-0qss.onrender.com
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          test -n "$BACKEND_URL" || { echo "::error::Set repository variable WHATSAPP_BACKEND_URL"; exit 1; }
           test -n "$CRON_SECRET" || { echo "::error::Set repository secret CRON_SECRET"; exit 1; }
       - name: Dispatch due WhatsApp messages
         env:
