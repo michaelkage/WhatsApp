@@ -10,7 +10,8 @@ A private control panel for a WhatsApp account, built with Baileys, Fastify, Neo
 - Render hosts only the API. Neon PostgreSQL stores Baileys credentials, messages, chat rules and AI outputs.
 - Vercel AI SDK adapters support Google, OpenAI and Anthropic.
 - WhatsApp credentials and Signal keys are stored in Neon. No Baileys auth files are written to disk.
-- Messages are deduplicated by WhatsApp message ID, searchable in the dashboard history, and retained for seven days. Muted chats are excluded from new AI drafts, automatic group summaries, daily digests, global message history, summary feeds and global activity; they remain available in the Muted management filter.
+- Messages are deduplicated by WhatsApp message ID, searchable in the dashboard history, and retained for seven days. Opening a conversation sends real WhatsApp read receipts for its incoming messages; the active conversation is checked periodically so newly arriving messages are marked read too. Muted chats are excluded from new AI drafts, automatic group summaries, daily digests, global message history, summary feeds and global activity; they remain available in the Muted management filter.
+- Group metadata is used to resolve participant display names and determine whether the linked account can send in admin-only announcement groups. Unverified group permissions default to read-only until refreshed.
 - The dashboard can be opened on multiple devices using the same private backend URL and API key; the WhatsApp session itself remains one linked companion-device session.
 - AI calls are concurrency-limited; prompt context is bounded and treated as untrusted data. The selected provider key is validated at startup.
 
@@ -106,6 +107,8 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 
 - `GET /health`
 - `GET /api/whatsapp/status`
+- `GET /api/settings/status-watcher` / `PATCH /api/settings/status-watcher` (per-backend account status watcher)
+- `GET /api/chats/:jid/permissions` (refresh group send permission and participant names)
 - `POST /api/whatsapp/connect`
 - `POST /api/whatsapp/pair-code` (waits for Baileys pairing readiness; does not require scanning a QR code)
 - `POST /api/whatsapp/logout`
@@ -116,7 +119,9 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 - `POST /api/chats/:jid/read`
 - `GET /api/chats/:jid/messages?q=search&limit=200` (messages scoped to one conversation)
 - `GET /api/chats/:jid/avatar` (on-demand WhatsApp group profile picture)
-- `POST /api/chats/:jid/messages` (send a manually written text message)
+- `POST /api/chats/:jid/messages` (send a manually written text message, optionally quoting a message ID)
+- `POST /api/chats/:jid/messages/:messageId/generate-reply` (generate a contextual reply draft for an incoming direct message)
+- `DELETE /api/chats/:jid/messages/:messageId` (delete for me or, for your own messages, request delete for everyone)
 - `DELETE /api/chats/:jid/cleanup` (remove only this app's local chat data; never changes WhatsApp)
 - `POST /api/chats/:jid/summarize`
 - `GET /api/outputs?type=DRAFT&status=PENDING&q=search`
@@ -153,6 +158,7 @@ Scheduled messages use a durable PostgreSQL queue and an external cron dispatche
 - Group summaries can still include text messages from the owner.
 - `IGNORE` stores eligible text messages for context/summary but never generates a reply.
 - Group messages are stored and summarized, but the assistant never generates or sends group replies. The API also rejects attempts to enable group auto-reply or send old group drafts.
+- Groups configured as announcements are checked against the linked account's participant role. Non-admin members cannot use the composer or schedule messages there; the backend checks permissions again before each send.
 - Automatic replies send only after an explicit per-chat `AUTO_REPLY` setting.
 - Baileys is an unofficial WhatsApp Web client. Use it in accordance with WhatsApp's terms; unofficial clients can be restricted. This project is intended for a personal account.
 - Keep AI prompts and message content private. Never put Neon or AI provider keys in the frontend.
@@ -161,7 +167,8 @@ Scheduled messages use a durable PostgreSQL queue and an external cron dispatche
 
 - Scheduled messages can repeat daily, weekly or monthly. The dispatcher advances the next run only after a successful send; a failed send is surfaced as failed and does not silently skip to the next recurrence.
 - Individual-chat keyword rules support contains, exact-message and starts-with matching, optional case sensitivity, and an optional sender-name condition. Matches create drafts for approval; group reply automation remains disabled.
-- Conversation messages support WhatsApp reactions (currently a one-tap thumbs-up action in the dashboard).
+- Hold a message on touch devices or right-click on desktop to open its actions: direct reply, contextual AI reply for incoming one-to-one messages, quick reactions, Delete for me, and Delete for everyone on your own messages. Reactions are sent directly without an AI call or the global progress overlay.
+- The conversation composer supports real quoted replies; the outgoing WhatsApp message references the selected original message.
 - Image messages retain a small WhatsApp JPEG thumbnail when supplied by message history; video, audio, document and sticker messages show their media type. Original media files are not copied into the database.
 - The connection panel shows the linked WhatsApp account number while connected. The service currently maintains one WhatsApp session per backend instance; it is not a multi-account session manager.
 
@@ -174,7 +181,8 @@ Scheduled messages use a durable PostgreSQL queue and an external cron dispatche
 
 - The dashboard defaults to 12-hour time display. Use the time-format control in the top bar to switch between 12-hour and 24-hour display; the choice is saved in this browser.
 - Long-running actions show a visible, indeterminate progress bar and a plain-language status. The app does not invent percentages for operations (such as AI summarization) whose backend progress is not measurable.
-- Group chat previews include the last speaker. Messages in a group conversation show each sender's WhatsApp profile name.
+- Group chat previews include the last speaker. Messages in a group conversation show each sender's WhatsApp profile name; opening a group refreshes participant names for its saved history.
+- The account switcher selects which WhatsApp backend is active. The **Status watcher** toggle applies to that selected account only; when enabled, incoming status updates are automatically marked as viewed through WhatsApp. Switching accounts loads that account's independent watcher setting.
 - Media messages remain visible in the timeline: pictures, voice notes (with duration when WhatsApp provides it), stickers, videos, audio and documents get clear placeholders. Small image thumbnails and media metadata are stored in PostgreSQL; full-size video/document binary storage is not enabled in this build.
 
 ## Multiple WhatsApp accounts
