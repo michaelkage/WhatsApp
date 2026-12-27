@@ -269,6 +269,7 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
         replyMode: latestChat.replyMode, incomingMessage: !fromMe, connected: Boolean(socket)
       });
       if (!decision.allowed) throw new Error(decision.reason);
+      if (!socket) throw new Error("WhatsApp disconnected before automatic reply delivery.");
       const [output] = await db.insert(aiOutputs).values({
         chatJid: jid, triggerMessageId: id, type: "DRAFT", content: reply,
         status: "SENDING", provider: aiConfig.provider, model: aiConfig.model
