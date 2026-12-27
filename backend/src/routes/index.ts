@@ -8,7 +8,7 @@ import { draftReply } from "../ai/drafter.js";
 import { generateText } from "ai";
 import { aiConfig, getAIModel } from "../ai/provider.js";
 import { summarizeEligibleGroups, summarizeGroup } from "../ai/summarizer.js";
-import { getWhatsAppStatus, logoutWhatsApp, requestPairingCode, startWhatsApp } from "../whatsapp/socket.js";
+import { getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
 function safeEqual(a: string, b: string): boolean {
   const left = Buffer.from(a); const right = Buffer.from(b);
@@ -82,6 +82,18 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const params = jidParams.safeParse(request.params);
     if (!params.success) return reply.code(400).send({ error: "Invalid chat" });
     return db.select().from(messages).where(eq(messages.chatJid, params.data.jid)).orderBy(desc(messages.timestamp)).limit(60);
+  });
+  app.post("/api/chats/:jid/history", async (request, reply) => {
+    const params = jidParams.safeParse(request.params);
+    const body = z.object({ count: z.coerce.number().int().min(10).max(50).default(50) }).safeParse(request.body ?? {});
+    if (!params.success || !body.success) return reply.code(400).send({ error: "Invalid history request" });
+    try {
+      const requestId = await requestOlderHistory(params.data.jid, body.data.count);
+      return { success: true, requestId, requested: body.data.count };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not request older messages";
+      return reply.code(message.includes("not connected") ? 503 : 409).send({ error: message });
+    }
   });
   app.post("/api/chats/:jid/summarize", async (request, reply) => {
     const params = jidParams.safeParse(request.params);
