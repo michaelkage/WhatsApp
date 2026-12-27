@@ -55,7 +55,7 @@ export async function sendOutboundMessage(
   const [existing] = await db.select().from(outboundMessages)
     .where(eq(outboundMessages.idempotencyKey, idempotencyKey)).limit(1);
   if (!existing) return { status: "CONFLICT", error: "Could not create a delivery record." };
-  if (existing.chatJid !== request.chatJid || existing.content !== request.content || existing.source !== request.source) {
+  if (existing.chatJid !== request.chatJid || existing.content !== request.content || existing.source !== request.source || existing.sourceId !== (request.sourceId ?? null)) {
     return { status: "CONFLICT", error: "This request ID was already used for a different message." };
   }
   const disposition = getOutboundDisposition(
