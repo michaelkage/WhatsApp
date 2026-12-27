@@ -34,13 +34,16 @@ export default function App() {
   const [activity, setActivity] = useState<Activity[]>([]);
   const [messageHistory, setMessageHistory] = useState<MessageRecord[]>([]);
   const [historySearch, setHistorySearch] = useState("");
+  const [messageSearch, setMessageSearch] = useState("");
+  const [composer, setComposer] = useState("");
+  const [avatarUrls, setAvatarUrls] = useState<Record<string, string>>({});
   const [summarySearch, setSummarySearch] = useState("");
   const [historyScope, setHistoryScope] = useState<{ chatJid: string; senderName: string } | null>(null);
   const [search, setSearch] = useState("");
   const [chatFilter, setChatFilter] = useState<"active" | "archived" | "muted">("active");
   const [selectedChatJid, setSelectedChatJid] = useState<string | null>(null);
   const [mobileConversationOpen, setMobileConversationOpen] = useState(false);
-  const [selectedChatTab, setSelectedChatTab] = useState<"messages" | "summaries" | "activity" | "rules">("messages");
+  const [selectedChatTab, setSelectedChatTab] = useState<"messages" | "replies" | "summaries" | "activity" | "rules" | "settings">("messages");
   const [selectedMessages, setSelectedMessages] = useState<ChatMessage[]>([]);
   const [selectedOutputs, setSelectedOutputs] = useState<Output[]>([]);
   const [selectedActivity, setSelectedActivity] = useState<Activity[]>([]);
@@ -54,6 +57,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [chatSettingsOpen, setChatSettingsOpen] = useState(false);
   const [promptDraft, setPromptDraft] = useState("");
   const [thresholdDraft, setThresholdDraft] = useState("30");
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
@@ -72,18 +76,36 @@ export default function App() {
   useEffect(() => {
     if (!connected || !selectedChatJid) return;
     const jid = encodeURIComponent(selectedChatJid);
-    void Promise.all([
-      api<ChatMessage[]>("/api/chats/" + jid + "/messages"),
-      api<Output[]>("/api/outputs?chatJid=" + jid + "&limit=60"),
-      api<Activity[]>("/api/activity?chatJid=" + jid + "&limit=60"),
-      api<ChatRule[]>("/api/automation-rules?chatJid=" + jid)
-    ]).then(([messages, outputs, events, rules]) => {
-      setSelectedMessages(messages);
-      setSelectedOutputs(outputs);
-      setSelectedActivity(events);
-      setSelectedRules(rules);
-    }).catch((e) => setError(e instanceof Error ? e.message : "Could not open conversation"));
+    const query = messageSearch.trim() ? "&q=" + encodeURIComponent(messageSearch.trim()) : "";
+    const timer = window.setTimeout(() => {
+      void Promise.all([
+        api<ChatMessage[]>(`/api/chats/${jid}/messages?limit=200${query}`),
+        api<Output[]>(`/api/outputs?chatJid=${jid}&limit=100`),
+        api<Activity[]>(`/api/activity?chatJid=${jid}&limit=60`),
+        api<ChatRule[]>(`/api/automation-rules?chatJid=${jid}`)
+      ]).then(([messages, outputs, events, rules]) => {
+        setSelectedMessages(messages);
+        setSelectedOutputs(outputs);
+        setSelectedActivity(events);
+        setSelectedRules(rules);
+      }).catch((e) => setError(e instanceof Error ? e.message : "Could not open conversation"));
+    }, messageSearch.trim() ? 220 : 0);
+    return () => window.clearTimeout(timer);
+  }, [connected, selectedChatJid, messageSearch]);
+  useEffect(() => {
+    if (!connected || !selectedChatJid) return;
+    const jid = encodeURIComponent(selectedChatJid);
+    void api(`/api/chats/${jid}/read`, { method: "POST" })
+      .then(() => setChats((current) => current.map((chat) => chat.jid === selectedChatJid ? { ...chat, unreadCount: 0 } : chat)))
+      .catch(() => undefined);
   }, [connected, selectedChatJid]);
+  useEffect(() => {
+    if (!connected || !selectedChat?.isGroup || avatarUrls[selectedChat.jid]) return;
+    const jid = encodeURIComponent(selectedChat.jid);
+    void api<{ url: string | null }>(`/api/chats/${jid}/avatar`)
+      .then(({ url }) => { if (url) setAvatarUrls((current) => ({ ...current, [selectedChat.jid]: url })); })
+      .catch(() => undefined);
+  }, [connected, selectedChat?.jid, selectedChat?.isGroup, avatarUrls]);
   useEffect(() => {
     if (!connected || tab !== "summaries") return;
     const timer = window.setTimeout(() => {
@@ -128,15 +150,11 @@ export default function App() {
     return matchesSearch && matchesView;
   }), [chats, search, chatFilter]);
   useEffect(() => {
-    if (tab !== "chats") return;
-    if (selectedChatJid && filteredChats.some((chat) => chat.jid === selectedChatJid)) return;
-    if (window.matchMedia("(max-width: 900px)").matches) {
+    if (selectedChatJid && !filteredChats.some((chat) => chat.jid === selectedChatJid)) {
       setSelectedChatJid(null);
       setMobileConversationOpen(false);
-      return;
     }
-    setSelectedChatJid(filteredChats[0]?.jid ?? null);
-  }, [tab, filteredChats, selectedChatJid]);
+  }, [filteredChats, selectedChatJid]);
   const selectedChat = chats.find((chat) => chat.jid === selectedChatJid) ?? null;
   const summaryGroups = useMemo(() => {
     const grouped = new Map<string, Output[]>();
