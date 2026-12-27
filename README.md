@@ -114,7 +114,10 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 - `GET /api/chats`
 - `PATCH /api/chats/:jid`
 - `POST /api/chats/:jid/read`
-- `GET /api/chats/:jid/messages`
+- `GET /api/chats/:jid/messages?q=search&limit=200` (messages scoped to one conversation)
+- `GET /api/chats/:jid/avatar` (on-demand WhatsApp group profile picture)
+- `POST /api/chats/:jid/messages` (send a manually written text message)
+- `DELETE /api/chats/:jid/cleanup` (remove only this app's local chat data; never changes WhatsApp)
 - `POST /api/chats/:jid/summarize`
 - `GET /api/outputs?type=DRAFT&status=PENDING&q=search`
 - `GET /api/digests`
@@ -124,7 +127,7 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 - `GET /api/automation-rules`
 - `POST /api/automation-rules`
 - `PATCH /api/automation-rules/:id`
-- `GET /api/outputs?type=DRAFT&status=PENDING`
+- `GET /api/outputs?type=DRAFT&status=PENDING` (only drafts triggered by incoming messages)
 - `POST /api/outputs/:id/send`
 - `POST /api/outputs/:id/regenerate`
 - `POST /api/outputs/:id/dismiss`
@@ -134,7 +137,7 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 
 ## Product direction
 
-The product is a WhatsApp control workspace, not an AI-only chatbot. The default landing view is the WhatsApp conversation workspace; Draft queue, summaries, digests and automations remain separate tools. The login screen includes a guided Neon/Supabase + Render setup flow; the Render Blueprint configures the API, while users create their own database project. The intended feature set is grouped into independent tools:
+The product is a WhatsApp control workspace, not an AI-only chatbot. The default landing view is the WhatsApp conversation list. Chat rows show only the contact/group name, last-message preview, time and unread count; messages, replies, summaries, activity, rules and settings are shown only after opening that chat. Sending a manually written message is available in the conversation composer. Suggested replies are restricted to incoming messages. Group profile pictures are loaded on demand when a group is opened. Chat cleanup deletes that conversation and its linked local records (including queued scheduled messages) from this app database only; it never deletes or modifies the WhatsApp conversation. Historical consolidated daily digests remain as generated reports. The login screen includes a guided Neon/Supabase + Render setup flow; the Render Blueprint configures the API, while users create their own database project. The intended feature set is grouped into independent tools:
 
 - **Connection:** phone-number pairing, QR fallback, session status and recovery.
 - **Message history:** searchable text archive with a seven-day retention window.
@@ -146,7 +149,7 @@ Scheduled messages use a durable PostgreSQL queue and an external cron dispatche
 
 ## Safety and operational notes
 
-- The listener stores WhatsApp history batches and refreshes chat metadata through app-state sync for already-linked sessions. Historical messages are stored as context but never trigger AI replies. Live reply generation ignores status broadcasts, messages from the account owner, non-text messages and messages older than two minutes.
+- The listener stores WhatsApp history batches and refreshes chat metadata through app-state sync for already-linked sessions. Historical messages are stored as context but never trigger AI replies. Draft endpoints and the dashboard exclude messages sent by the account owner; direct manual sending remains available in each conversation. Live reply generation ignores status broadcasts, messages from the account owner, non-text messages and messages older than two minutes.
 - Group summaries can still include text messages from the owner.
 - `IGNORE` stores eligible text messages for context/summary but never generates a reply.
 - Group messages are stored and summarized, but the assistant never generates or sends group replies. The API also rejects attempts to enable group auto-reply or send old group drafts.
