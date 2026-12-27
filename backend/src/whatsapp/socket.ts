@@ -1,6 +1,6 @@
 import makeWASocket, { Browsers, DisconnectReason, type WASocket, type WAMessageKey } from "@whiskeysockets/baileys";
 import pino from "pino";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { accountSettings, statusWatchers, baileysAuth, messages } from "../db/schema.js";
 import { useNeonAuthState } from "./dbAuthState.js";
@@ -139,6 +139,15 @@ export async function startWhatsApp(): Promise<void> {
       void persistHistoryBatch(chatUpdates, [], []).catch((error) =>
         console.error("WhatsApp chat metadata update failed:", error)
       );
+      // unreadCount reaches zero when the primary phone or a linked device
+      // marks the conversation read. Mirror that state in local history.
+      for (const update of chatUpdates) {
+        if (update.id && update.unreadCount === 0) {
+          void db.update(messages).set({ readAt: new Date() })
+            .where(and(eq(messages.chatJid, update.id), eq(messages.fromMe, false)))
+            .catch((error) => console.error("WhatsApp read-state sync failed:", error));
+        }
+      }
     });
     sock.ev.on("chats.upsert", (chatUpdates) => {
       void persistHistoryBatch(chatUpdates, [], []).catch((error) =>
@@ -164,6 +173,24 @@ export async function startWhatsApp(): Promise<void> {
         status: event.status,
         explicit: event.explicit
       });
+    });
+    sock.ev.on("messages.update", (updates) => {
+      for (const { key, update } of updates) {
+        if (!key.remoteJid || !key.id || key.fromMe !== true || update.status == null) continue;
+        const status = Number(update.status);
+        const receiptStatus = status >= 5 ? "PLAYED" : status >= 4 ? "READ" : status >= 3 ? "DELIVERED" : status >= 2 ? "SERVER_ACK" : "SENT";
+        void db.update(messages).set({ receiptStatus, receiptUpdatedAt: new Date() })
+          .where(eq(messages.id, key.id)).catch((error) => console.error("WhatsApp message status sync failed:", error));
+      }
+    });
+    sock.ev.on("message-receipt.update", (updates) => {
+      for (const { key, receipt } of updates) {
+        if (!key.remoteJid || !key.id || key.fromMe !== true) continue;
+        const receiptStatus = receipt.playedTimestamp ? "PLAYED" : receipt.readTimestamp ? "READ" : receipt.receiptTimestamp ? "DELIVERED" : null;
+        if (!receiptStatus) continue;
+        void db.update(messages).set({ receiptStatus, receiptUpdatedAt: new Date() })
+          .where(eq(messages.id, key.id)).catch((error) => console.error("WhatsApp receipt sync failed:", error));
+      }
     });
     sock.ev.on("messages.upsert", ({ messages, type }) => {
       for (const message of messages) {
