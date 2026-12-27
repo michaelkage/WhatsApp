@@ -143,7 +143,8 @@ export const automationRules = pgTable("automation_rules", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
 }, (t) => [
-  index("automation_rules_chat_enabled_idx").on(t.chatJid, t.enabled, t.priority),
+  index("automation_rules_chat_enabled_idx").on(t.chatJid, t.enabled),
+  index("automation_rules_priority_idx").on(t.chatJid, t.enabled, t.priority, t.createdAt),
   check("automation_rules_priority_check", sql`${t.priority} between 0 and 1000`),
   check("automation_rules_cooldown_check", sql`${t.cooldownSeconds} between 0 and 86400`)
 ]);
