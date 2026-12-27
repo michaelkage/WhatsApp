@@ -190,6 +190,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (response.status === 401) {
     localStorage.removeItem(tokenStorageKey(accountId));
     localStorage.removeItem(sessionIdStorageKey(accountId));
+    window.dispatchEvent(new Event("wa-auth-expired"));
     throw new Error("This device session is no longer valid. Reconnect this account with its backend API key.");
   }
   if (!response.ok) throw new Error(payload.error ?? `Request failed (${response.status})`);
