@@ -2,7 +2,7 @@ import makeWASocket, { Browsers, DisconnectReason, type WASocket, type WAMessage
 import pino from "pino";
 import { asc, eq } from "drizzle-orm";
 import { db } from "../db/index.js";
-import { baileysAuth, messages } from "../db/schema.js";
+import { accountSettings, baileysAuth, messages } from "../db/schema.js";
 import { useNeonAuthState } from "./dbAuthState.js";
 import { enqueueIncomingMessage, persistHistoryBatch } from "./processor.js";
 import { env } from "../config/env.js";
@@ -21,9 +21,31 @@ let pairingRequestedAt = 0;
 let lastChatResyncAt = 0;
 const historyRequestCooldown = new Map<string, number>();
 let pairingRequest: Promise<string> | null = null;
+let statusWatcherEnabled = false;
 const PAIRING_CODE_TTL_MS = 60_000;
 const logger = pino({ level: env.LOG_LEVEL === "debug" ? "warn" : "silent" });
 export function getSocket(): WASocket | null { return socket; }
+export function getStatusWatcherEnabled(): boolean { return statusWatcherEnabled; }
+export async function setStatusWatcherEnabled(enabled: boolean): Promise<void> {
+  await db.insert(accountSettings).values({ id: "default", statusWatcherEnabled: enabled })
+    .onConflictDoUpdate({ target: accountSettings.id, set: { statusWatcherEnabled: enabled, updatedAt: new Date() } });
+  statusWatcherEnabled = enabled;
+}
+export async function getGroupSendPermission(jid: string): Promise<boolean> {
+  if (!jid.endsWith("@g.us")) return true;
+  const current = socket;
+  if (!current || state !== "connected") throw new Error("WhatsApp is not connected.");
+  const metadata = await current.groupMetadata(jid);
+  if (!metadata.announce) return true;
+  const own = current.user as unknown as Record<string, unknown>;
+  const normalize = (value: unknown) => String(value ?? "").trim().toLowerCase().replace(/:\\d+@/, "@");
+  const ownIds = new Set([own.id, own.lid, own.phoneNumber].filter(Boolean).map(normalize));
+  return metadata.participants.some((participant) => {
+    const member = participant as unknown as Record<string, unknown>;
+    const matches = [member.id, member.phoneNumber].some((value) => ownIds.has(normalize(value)));
+    return matches && (member.admin === "admin" || member.admin === "superadmin" || member.isAdmin === true || member.isSuperAdmin === true);
+  });
+}
 export async function requestOlderHistory(jid: string, count = 50): Promise<string> {
   const current = socket;
   if (!current || state !== "connected") throw new Error("WhatsApp is not connected.");
@@ -75,6 +97,8 @@ export async function startWhatsApp(): Promise<void> {
   manualLogout = false;
   starting = true; state = "connecting";
   try {
+    const [watcherSetting] = await db.select({ enabled: accountSettings.statusWatcherEnabled }).from(accountSettings).where(eq(accountSettings.id, "default")).limit(1);
+    statusWatcherEnabled = watcherSetting?.enabled ?? false;
     const { state: auth, saveCreds } = await useNeonAuthState();
     if (stopping || manualLogout) return;
     await saveCreds();
@@ -117,8 +141,15 @@ export async function startWhatsApp(): Promise<void> {
       });
     });
     sock.ev.on("messages.upsert", ({ messages, type }) => {
-      if (type !== "notify") return;
-      for (const message of messages) enqueueIncomingMessage(message);
+      for (const message of messages) {
+        if (message.key.remoteJid === "status@broadcast") {
+          if (statusWatcherEnabled && message.key.id) {
+            void sock.readMessages([message.key]).catch((error) => logger.warn({ err: error }, "Automatic status view failed"));
+          }
+          continue;
+        }
+        if (type === "notify") enqueueIncomingMessage(message);
+      }
     });
     sock.ev.on("connection.update", (update) => {
       if (update.qr && !pairingRequestedAt) { qr = update.qr; state = "qr_ready"; }
