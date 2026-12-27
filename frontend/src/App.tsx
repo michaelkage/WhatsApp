@@ -355,6 +355,8 @@ export default function App() {
     setMessageHistory([]);
     setFailedMessageJobs([]);
     notify("Local workspace data cleared. WhatsApp remains linked.");
+    setStatusPeople([]);
+    await loadPrivacySettings();
     await loadSystemDiagnostics();
   };
   const loadDeviceSessions = async () => {
