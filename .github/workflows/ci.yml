@@ -17,6 +17,11 @@ jobs:
           node-version: 22
       - run: npm install
         working-directory: backend
+      - name: Report full dependency audit
+        run: |
+          npm audit --json > audit.json || true
+          node -e "const r=require('./audit.json'); for (const [n,v] of Object.entries(r.vulnerabilities ?? {})) console.log(n + ': ' + v.severity + '; direct=' + v.isDirect + '; range=' + v.range + '; fix=' + JSON.stringify(v.fixAvailable));"
+        working-directory: backend
       - run: npm audit --omit=dev --audit-level=high
         working-directory: backend
       - run: npm run typecheck
