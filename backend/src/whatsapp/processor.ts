@@ -95,6 +95,7 @@ async function processMessageJob(job: { id: string; payload: string; attempts: n
 }
 
 async function drainMessageJobs(): Promise<void> {
+  if (!getSocket()) return;
   if (workerBusy) return workerDrain ?? undefined;
   workerBusy = true;
   workerDrain = (async () => {
