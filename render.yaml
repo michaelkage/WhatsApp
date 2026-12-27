@@ -6,7 +6,7 @@ services:
     region: ohio
     rootDir: backend
     buildCommand: npm install --include=dev && npm run build
-    startCommand: npm start
+    startCommand: npm run db:setup && npm start
     healthCheckPath: /health
     autoDeployTrigger: checksPass
     envVars:
