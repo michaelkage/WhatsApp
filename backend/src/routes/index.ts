@@ -297,6 +297,10 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         remoteJid: params.data.jid, id: message.id, fromMe: false,
         ...(params.data.jid.endsWith("@g.us") ? { participant: message.senderJid } : {})
       })));
+      await db.update(messages).set({ readAt: new Date() }).where(and(
+        eq(messages.chatJid, params.data.jid), eq(messages.fromMe, false),
+        lte(messages.timestamp, unread[unread.length - 1]!.timestamp)
+      ));
       await db.update(chats).set({ lastReadAt: unread[unread.length - 1]!.timestamp }).where(eq(chats.jid, params.data.jid));
     }
     return { success: true, whatsappRead: true, readCount: unread.length };
@@ -342,6 +346,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     return db.select({
       id: messages.id, chatJid: messages.chatJid, senderJid: messages.senderJid,
       senderName: messages.senderName, content: messages.content, fromMe: messages.fromMe,
+      readAt: messages.readAt, receiptStatus: messages.receiptStatus,
       timestamp: messages.timestamp, mediaType: messages.mediaType, mediaMimeType: messages.mediaMimeType,
       mediaThumbnail: messages.mediaThumbnail, mediaDuration: messages.mediaDuration,
       mediaFileName: messages.mediaFileName
