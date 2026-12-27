@@ -14,12 +14,18 @@ export const chats = pgTable("chats", {
   lastReadAt: timestamp("last_read_at", { withTimezone: true }),
   isArchived: boolean("is_archived").notNull().default(false),
   isMuted: boolean("is_muted").notNull().default(false),
-  digestEnabled: boolean("digest_enabled").notNull().default(true)
+  digestEnabled: boolean("digest_enabled").notNull().default(true),
+  canSend: boolean("can_send").notNull().default(true)
 }, (t) => [
   index("chats_last_message_idx").on(t.lastMessageAt),
   check("chats_reply_mode_check", sql`${t.replyMode} in ('DRAFT_ONLY','AUTO_REPLY','IGNORE')`),
   check("chats_auto_summary_threshold_check", sql`${t.autoSummaryThreshold} between 5 and 500`)
 ]);
+export const accountSettings = pgTable("account_settings", {
+  id: text("id").primaryKey().default("default"),
+  statusWatcherEnabled: boolean("status_watcher_enabled").notNull().default(false),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
+});
 export const messages = pgTable("messages", {
   id: text("id").primaryKey(),
   chatJid: text("chat_jid").notNull().references(() => chats.jid, { onDelete: "cascade" }),
