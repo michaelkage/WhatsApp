@@ -108,6 +108,24 @@ export const scheduledMessages = pgTable("scheduled_messages", {
   index("scheduled_messages_chat_idx").on(t.chatJid, t.createdAt),
   check("scheduled_messages_status_check", sql`${t.status} in ('SCHEDULED','SENDING','SENT','FAILED','CANCELLED')`)
 ]);
+export const outboundMessages = pgTable("outbound_messages", {
+  id: text("id").primaryKey(),
+  idempotencyKey: text("idempotency_key").notNull().unique(),
+  chatJid: text("chat_jid").notNull().references(() => chats.jid, { onDelete: "cascade" }),
+  source: text("source").notNull(),
+  sourceId: text("source_id"),
+  content: text("content").notNull(),
+  status: text("status").notNull().default("PENDING"),
+  attempts: integer("attempts").notNull().default(0),
+  whatsappMessageId: text("whatsapp_message_id"),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  sentAt: timestamp("sent_at", { withTimezone: true })
+}, (t) => [
+  index("outbound_messages_status_idx").on(t.status, t.updatedAt),
+  index("outbound_messages_chat_idx").on(t.chatJid, t.createdAt)
+]);
 export const automationRules = pgTable("automation_rules", {
   id: serial("id").primaryKey(),
   chatJid: text("chat_jid").notNull().references(() => chats.jid, { onDelete: "cascade" }),
