@@ -47,7 +47,7 @@ function drainQueue(): void {
 export async function refreshGroupParticipantNames(jid: string): Promise<boolean> {
   const info = await resolveGroupInfo(jid, true);
   const stored = await db.select({ senderJid: messages.senderJid }).from(messages)
-    .where(eq(messages.chatJid, jid)).orderBy(asc(messages.timestamp)).limit(1000);
+    .where(eq(messages.chatJid, jid)).orderBy(desc(messages.timestamp)).limit(1000);
   const updates = new Map<string, string>();
   for (const row of stored) {
     const sender = row.senderJid.toLowerCase().replace(/:\d+@/, "@");
@@ -219,11 +219,14 @@ export async function persistHistoryBatch(
     const name = knownName ||
       (isGroup ? `Group · ${jid.split("@")[0]}` : jid.split("@")[0] || "Unknown");
     chatNames.set(jid, name);
-    const insert = db.insert(chats).values({ jid, name, isGroup });
-    if (knownName) {
-      await insert.onConflictDoUpdate({ target: chats.jid, set: { name } });
+    const insert = db.insert(chats).values({ jid, name, isGroup, canSend: !isGroup });
+    if (isGroup) {
+      if (knownName) await insert.onConflictDoUpdate({ target: chats.jid, set: { name } });
+      else await insert.onConflictDoNothing();
+    } else if (knownName) {
+      await insert.onConflictDoUpdate({ target: chats.jid, set: { name, canSend: true } });
     } else {
-      await insert.onConflictDoNothing();
+      await insert.onConflictDoUpdate({ target: chats.jid, set: { canSend: true } });
     }
   }
 
