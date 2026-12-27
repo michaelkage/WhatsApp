@@ -608,35 +608,61 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   });
   app.post("/api/outputs/:id/send", async (request, reply) => {
     const params = outputParams.safeParse(request.params);
-    const body = z.object({ editedContent: z.string().min(1).max(4000).optional() }).safeParse(request.body ?? {});
+    const body = z.object({ editedContent: z.string().trim().min(1).max(4000).optional() }).safeParse(request.body ?? {});
     if (!params.success || !body.success) return reply.code(400).send({ error: "Invalid output request" });
-    const [outputChat] = await db.select({ isGroup: chats.isGroup, fromMe: messages.fromMe }).from(aiOutputs)
-      .innerJoin(chats, eq(aiOutputs.chatJid, chats.jid))
-      .leftJoin(messages, eq(aiOutputs.triggerMessageId, messages.id))
+    const [output] = await db.select().from(aiOutputs)
       .where(and(eq(aiOutputs.id, params.data.id), eq(aiOutputs.type, "DRAFT"))).limit(1);
-    if (!outputChat) return reply.code(404).send({ error: "Reply suggestion not found." });
+    if (!output) return reply.code(404).send({ error: "Reply suggestion not found." });
+    if (output.status === "SENT" || output.status === "AUTO_SENT") return { success: true, duplicate: true };
+    if (!["PENDING", "SENDING", "UNCERTAIN"].includes(output.status)) {
+      return reply.code(409).send({ error: "This reply is no longer sendable." });
+    }
+    const [outputChat] = await db.select({ isGroup: chats.isGroup, fromMe: messages.fromMe }).from(chats)
+      .leftJoin(messages, eq(messages.id, output.triggerMessageId ?? ""))
+      .where(eq(chats.jid, output.chatJid)).limit(1);
+    if (!outputChat) return reply.code(404).send({ error: "Conversation not found." });
     const decision = evaluateSendPolicy({
       intent: "AI_REPLY", isGroup: outputChat.isGroup,
       incomingMessage: outputChat.fromMe === false, connected: Boolean(getSocket())
     });
     if (!decision.allowed) return reply.code(decision.status).send({ error: decision.reason });
-    const [claimed] = await db.update(aiOutputs).set({ status: "SENDING" })
-      .where(and(eq(aiOutputs.id, params.data.id), eq(aiOutputs.status, "PENDING"), eq(aiOutputs.type, "DRAFT"))).returning();
-    if (!claimed) return reply.code(409).send({ error: "This draft is no longer sendable" });
-    const socket = getSocket();
-    if (!socket) {
-      await db.update(aiOutputs).set({ status: "PENDING" }).where(eq(aiOutputs.id, claimed.id));
-      return reply.code(503).send({ error: "WhatsApp is not connected" });
+
+    let content = output.content;
+    if (output.status === "PENDING") {
+      content = body.data.editedContent ?? output.content;
+      const [claimed] = await db.update(aiOutputs).set({ status: "SENDING", content })
+        .where(and(eq(aiOutputs.id, output.id), eq(aiOutputs.status, "PENDING"))).returning({ id: aiOutputs.id });
+      if (!claimed) return reply.code(409).send({ error: "This reply is already being processed." });
+    } else if (body.data.editedContent && body.data.editedContent !== output.content) {
+      return reply.code(409).send({ error: "This reply already has a delivery attempt. Its text cannot be changed until the outcome is resolved." });
     }
-    const content = body.data.editedContent ?? claimed.content;
-    try { await socket.sendMessage(claimed.chatJid, { text: content }); }
-    catch (error) {
-      request.log.error({ err: error }, "WhatsApp send outcome uncertain");
-      return reply.code(502).send({ error: "Send outcome is uncertain. Check WhatsApp before taking further action." });
+
+    const delivery = await sendOutboundMessage(getSocket(), {
+      idempotencyKey: `ai-output:${output.id}`,
+      chatJid: output.chatJid,
+      content,
+      source: "AI_REPLY",
+      sourceId: String(output.id)
+    });
+    if (delivery.status === "SENT") {
+      await db.update(aiOutputs).set({ status: "SENT", content }).where(eq(aiOutputs.id, output.id));
+      await db.insert(aiActivity).values({
+        chatJid: output.chatJid, outputId: output.id,
+        triggerMessageId: output.triggerMessageId, action: "SENT"
+      });
+      return { success: true, duplicate: delivery.duplicate === true };
     }
-    await db.update(aiOutputs).set({ content, status: "SENT" }).where(eq(aiOutputs.id, claimed.id));
-    await db.insert(aiActivity).values({ chatJid: claimed.chatJid, outputId: claimed.id, triggerMessageId: claimed.triggerMessageId, action: "SENT" });
-    return { success: true };
+    if (delivery.status === "UNCERTAIN") {
+      await db.update(aiOutputs).set({ status: "UNCERTAIN" }).where(eq(aiOutputs.id, output.id));
+      return reply.code(409).send({ error: delivery.error, delivery: "UNCERTAIN" });
+    }
+    if (delivery.status === "NOT_CONNECTED") {
+      await db.update(aiOutputs).set({ status: "PENDING" }).where(and(eq(aiOutputs.id, output.id), eq(aiOutputs.status, "SENDING")));
+      return reply.code(503).send({ error: delivery.error });
+    }
+    if (delivery.status === "PROCESSING") return reply.code(409).send({ error: "This reply is already being submitted. Wait for its result." });
+    await db.update(aiOutputs).set({ status: "UNCERTAIN" }).where(eq(aiOutputs.id, output.id));
+    return reply.code(409).send({ error: delivery.error ?? "This reply conflicts with an earlier delivery attempt." });
   });
   app.post("/api/outputs/:id/regenerate", async (request, reply) => {
     const params = outputParams.safeParse(request.params);
