@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import {
   Activity as ActivityIcon, ArrowLeft, Check, CircleHelp, FileText, History as HistoryIcon,
   LogOut, MessageCircle, MessageSquareText, RefreshCw, Search, Send, Images, ArrowDown, Wrench,
-  Settings2, ShieldCheck, Smartphone, Sparkles, Wifi, X, LoaderCircle, Download, Reply, Trash2, Eye, Copy
+  Settings2, ShieldCheck, Smartphone, Sparkles, Wifi, X, LoaderCircle, Download, Reply, Trash2, Copy
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { api, clearConfig, savedConfig, saveConfig, getAccountProfiles, getActiveAccountId, addAccountProfile, switchAccountProfile, removeAccountProfile, renameAccountProfile, getCurrentSessionId, getSendRequestKey, clearSendRequestKey, type AccountProfile, type Activity, type Chat, type DailyDigest, type DeviceSession, type MessageRecord, type Output, type ReplyMode, type StatusWatcherContact, type WhatsAppStatus } from "./lib/api";

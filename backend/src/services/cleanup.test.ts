@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { messageRetentionCutoff } from "./cleanup.js";
+import { messageRetentionCutoff } from "./retention.js";
 
 describe("messageRetentionCutoff", () => {
   it("keeps exactly the configured number of days", () => {
