@@ -536,3 +536,13 @@ button, .primary, .secondary, .quiet-btn, .text-btn { touch-action: manipulation
 }
 
 .media-thumb-preview { max-width:180px!important; max-height:130px!important; object-fit:cover!important; filter:saturate(.8); }
+
+.status-people-modal { max-width:560px; }
+.status-people-search { width:100%; margin:12px 0; }
+.status-people-list { max-height:min(55vh,480px); overflow:auto; display:grid; gap:5px; }
+.status-person-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 12px; border:1px solid var(--line); border-radius:9px; background:rgba(255,255,255,.02); cursor:pointer; }
+.status-person-row span { display:grid; gap:3px; min-width:0; }
+.status-person-row strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.status-person-row small { color:var(--muted); font-size:10px; }
+.status-person-row input { width:18px; height:18px; accent-color:var(--accent); flex:none; }
+.status-people-footer { padding-top:12px; color:var(--muted); font-size:11px; }
