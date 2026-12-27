@@ -148,8 +148,11 @@ export async function startWhatsApp(): Promise<void> {
     sock.ev.on("messages.upsert", ({ messages, type }) => {
       for (const message of messages) {
         if (message.key.remoteJid === "status@broadcast") {
-          const author = message.key.participant ?? "";
-          if (author && message.key.id && watchedStatusContacts.has(normalizeStatusJid(author))) {
+          const statusKey = message.key as WAMessageKey & { participantAlt?: string };
+          const authors = [statusKey.participant, statusKey.participantAlt]
+            .filter((value): value is string => typeof value === "string" && value.length > 0)
+            .map(normalizeStatusJid);
+          if (message.key.id && authors.some((author) => watchedStatusContacts.has(author))) {
             void sock.readMessages([message.key]).catch((error) => logger.warn({ err: error }, "Selected-contact status view failed"));
           }
           continue;
