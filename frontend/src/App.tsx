@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Activity as ActivityIcon, Check, CircleHelp, FileText, History as HistoryIcon,
@@ -37,6 +37,7 @@ export default function App() {
   const [messageSearch, setMessageSearch] = useState("");
   const [composer, setComposer] = useState("");
   const [avatarUrls, setAvatarUrls] = useState<Record<string, string>>({});
+  const avatarRequests = useRef(new Set<string>());
   const [summarySearch, setSummarySearch] = useState("");
   const [historyScope, setHistoryScope] = useState<{ chatJid: string; senderName: string } | null>(null);
   const [search, setSearch] = useState("");
@@ -97,14 +98,32 @@ export default function App() {
       .then(() => setChats((current) => current.map((chat) => chat.jid === selectedChatJid ? { ...chat, unreadCount: 0 } : chat)))
       .catch(() => undefined);
   }, [connected, selectedChatJid]);
+  const requestGroupAvatar = useCallback(async (jid: string) => {
+    if (avatarRequests.current.has(jid)) return;
+    avatarRequests.current.add(jid);
+    try {
+      const { url } = await api<{ url: string | null }>(`/api/chats/${encodeURIComponent(jid)}/avatar`);
+      if (url) setAvatarUrls((current) => ({ ...current, [jid]: url }));
+    } catch {
+      avatarRequests.current.delete(jid);
+    }
+  }, []);
   useEffect(() => {
-    const activeChat = chats.find((chat) => chat.jid === selectedChatJid);
-    if (!connected || !activeChat?.isGroup || avatarUrls[activeChat.jid]) return;
-    const jid = encodeURIComponent(activeChat.jid);
-    void api<{ url: string | null }>(`/api/chats/${jid}/avatar`)
-      .then(({ url }) => { if (url) setAvatarUrls((current) => ({ ...current, [activeChat.jid]: url })); })
-      .catch(() => undefined);
-  }, [connected, selectedChatJid, chats, avatarUrls]);
+    if (!connected) return;
+    const groups = chats.filter((chat) => chat.isGroup).slice(0, 15);
+    let index = 0;
+    const worker = async () => {
+      while (index < groups.length) {
+        const chat = groups[index++];
+        await requestGroupAvatar(chat.jid);
+      }
+    };
+    void Promise.all(Array.from({ length: Math.min(3, groups.length) }, () => worker()));
+  }, [connected, chats, requestGroupAvatar]);
+  useEffect(() => {
+    const selected = chats.find((chat) => chat.jid === selectedChatJid);
+    if (connected && selected?.isGroup) void requestGroupAvatar(selected.jid);
+  }, [connected, selectedChatJid, chats, requestGroupAvatar]);
   useEffect(() => {
     if (!connected || tab !== "summaries") return;
     const timer = window.setTimeout(() => {
