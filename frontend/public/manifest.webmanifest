@@ -1,0 +1,20 @@
+{
+  "id": "/WhatsApp/app/",
+  "name": "WhatsApp AI Assistant",
+  "short_name": "WA Assistant",
+  "description": "Private WhatsApp assistant control dashboard",
+  "start_url": "/WhatsApp/app/",
+  "scope": "/WhatsApp/app/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#090d0b",
+  "theme_color": "#090d0b",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
