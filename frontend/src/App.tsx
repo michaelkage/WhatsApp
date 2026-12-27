@@ -91,7 +91,7 @@ export default function App() {
         api<DailyDigest[]>("/api/digests?limit=30")
       ]);
       setStatus(s);
-      if (s.account?.phoneNumber.replace(/\\D/g, "") === "2348086661313") {
+      if (s.account?.phoneNumber.replace(/\D/g, "") === "2348086661313") {
         const currentId = getActiveAccountId();
         if (currentId) setAccounts(renameAccountProfile(currentId, "Molicious"));
       }
