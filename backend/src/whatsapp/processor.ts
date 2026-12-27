@@ -7,6 +7,7 @@ import { summarizeThresholdGroup } from "../ai/summarizer.js";
 import { extractMessageText, messageTimestampSeconds } from "./text.js";
 import { getSocket } from "./socket.js";
 import { evaluateSendPolicy } from "./send-policy.js";
+import { sendOutboundMessage } from "./outbound.js";
 const MAX_AGE_MS = 2 * 60_000;
 type MediaDetails = { type: string | null; mimeType: string | null; thumbnail: string | null; duration: number | null; fileName: string | null; payload: string | null };
 function extractMediaDetails(message: WAMessage["message"]): MediaDetails {
@@ -277,14 +278,35 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
       if (!output) return;
       await socket.sendPresenceUpdate("composing", jid);
       await new Promise((resolve) => setTimeout(resolve, 3_500));
+      let delivery;
       try {
-        await socket.sendMessage(jid, { text: reply });
-        await db.update(aiOutputs).set({ status: "AUTO_SENT" }).where(eq(aiOutputs.id, output.id));
+        delivery = await sendOutboundMessage(getSocket(), {
+          idempotencyKey: `auto-reply:${id}`,
+          chatJid: jid,
+          content: reply,
+          source: "AUTO_REPLY",
+          sourceId: id
+        });
       } finally { await socket.sendPresenceUpdate("paused", jid).catch(() => undefined); }
-      await db.insert(aiActivity).values({
-        chatJid: jid, outputId: output.id, triggerMessageId: id, action: "AUTO_SENT",
-        provider: draft.provider, model: draft.model
-      });
+      if (delivery.status === "SENT") {
+        await db.update(aiOutputs).set({ status: "AUTO_SENT" }).where(eq(aiOutputs.id, output.id));
+        await db.insert(aiActivity).values({
+          chatJid: jid, outputId: output.id, triggerMessageId: id, action: "AUTO_SENT",
+          provider: draft.provider, model: draft.model
+        });
+      } else if (delivery.status === "NOT_CONNECTED") {
+        await db.update(aiOutputs).set({ status: "PENDING" }).where(eq(aiOutputs.id, output.id));
+        await db.insert(aiActivity).values({
+          chatJid: jid, outputId: output.id, triggerMessageId: id,
+          action: "AUTO_REPLY_NOT_SENT", detail: "WhatsApp disconnected before delivery; the reply was kept as a draft."
+        });
+      } else {
+        await db.update(aiOutputs).set({ status: "UNCERTAIN" }).where(eq(aiOutputs.id, output.id));
+        await db.insert(aiActivity).values({
+          chatJid: jid, outputId: output.id, triggerMessageId: id,
+          action: "AUTO_REPLY_UNCERTAIN", detail: "Check WhatsApp before sending this reply again."
+        });
+      }
     } else {
       const [output] = await db.insert(aiOutputs).values({
         chatJid: jid, triggerMessageId: id, type: "DRAFT", content: reply,
