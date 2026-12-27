@@ -201,7 +201,7 @@ export default function App() {
   }, [connected, activeAccountId]);
 
   useEffect(() => {
-    if (!connected || !privacySettings.readReceiptsEnabled || !selectedChatJid || !mobileConversationOpen) return;
+    if (!connected || !selectedChatJid || !mobileConversationOpen) return;
     const markVisibleMessagesRead = () => {
       const jid = encodeURIComponent(selectedChatJid);
       void api<{ whatsappRead: boolean }>(`/api/chats/${jid}/read`, { method: "POST" })
@@ -211,7 +211,7 @@ export default function App() {
     markVisibleMessagesRead();
     const timer = window.setInterval(markVisibleMessagesRead, 5_000);
     return () => window.clearInterval(timer);
-  }, [connected, selectedChatJid, mobileConversationOpen, privacySettings.readReceiptsEnabled]);
+  }, [connected, selectedChatJid, mobileConversationOpen]);
   const requestGroupAvatar = useCallback(async (jid: string) => {
     if (avatarRequests.current.has(jid)) return;
     avatarRequests.current.add(jid);
