@@ -18,7 +18,7 @@ The open conversation keeps its chat header and tool tabs in a compact, persiste
 - Incoming live WhatsApp events are first written to a PostgreSQL-backed durable queue before processing. Workers claim jobs with PostgreSQL row locking, retry transient failures with backoff, recover stale in-progress jobs after restarts, and retain failed jobs for protected manual recovery. Completed queue records are pruned after seven days; failed records after 30 days. Messages are deduplicated by WhatsApp message ID, searchable in the dashboard history, and retained for seven days. Opening a conversation sends real WhatsApp read receipts for its incoming messages; the active conversation is checked periodically so newly arriving messages are marked read too. Muted chats are excluded from new AI drafts, automatic group summaries, daily digests, global message history, summary feeds and global activity; they remain available in the Muted management filter. Group automatic summaries are opt-in per group: new groups default to off, and the “Auto summaries” control enables both message-threshold summaries and inclusion in the consolidated daily digest. Manual summaries remain available. Status auto-viewing is separately opt-in per contact from “Status people”; it never views every account status by default.
 - Group metadata is used to resolve participant display names and determine whether the linked account can send in admin-only announcement groups. Unverified group permissions default to read-only until refreshed.
 - The dashboard can be opened on multiple devices using the same private backend URL. The backend API key is exchanged for a random 30-day browser/device session token; only its SHA-256 hash is stored server-side, and access can be revoked from the Devices panel. The WhatsApp session itself remains one linked companion-device session.
-- AI calls are concurrency-limited; prompt context is bounded and treated as untrusted data. The selected provider key is validated at startup.
+- AI calls run through `backend/src/ai/runner.ts`: concurrency is bounded, each attempt has a deadline, transient rate-limit/server/network failures receive one retry, and an explicitly configured fallback provider can take over. The actual provider/model used is recorded with generated outputs. Prompt context is bounded and treated as untrusted data. Selected and configured fallback provider keys are validated at startup.
 
 ## Guided self-hosting setup
 
@@ -104,7 +104,7 @@ The backend will not be able to generate AI replies until a valid provider key i
 
 ## AI providers
 
-Set `AI_PROVIDER` to `google`, `openai` or `anthropic`, set `AI_MODEL`, and provide the matching API key. Only the selected provider key is needed. The default is Gemini 3.5 Flash-Lite.
+Set `AI_PROVIDER` to `google`, `openai` or `anthropic`, set `AI_MODEL`, and provide the matching API key. The default is Gemini 3.5 Flash-Lite. Optional resilience: set `AI_FALLBACK_PROVIDER` and `AI_FALLBACK_MODEL` to a different provider/model and supply that provider's API key. The fallback is used only after transient primary-provider failures; its model is never guessed. Leave both fallback settings blank to keep a single-provider setup. The runner retries a transient primary failure once before switching providers, and records which provider/model actually generated the result.
 
 ## API
 
