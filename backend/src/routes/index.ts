@@ -3,7 +3,7 @@ import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import { aiActivity, aiOutputs, chats, messages } from "../db/schema.js";
+import { aiActivity, aiOutputs, chats, dailyDigests, messages } from "../db/schema.js";
 import { draftReply } from "../ai/drafter.js";
 import { generateText } from "ai";
 import { aiConfig, getAIModel } from "../ai/provider.js";
@@ -118,6 +118,13 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       if (!id) return reply.code(409).send({ error: "No unsummarized group messages are available" });
       return { id };
     } catch (error) { request.log.error(error); return reply.code(502).send({ error: "Summary generation failed" }); }
+  });
+  app.get("/api/digests", async (request) => {
+    const limit = z.coerce.number().int().min(1).max(60).default(30).parse((request.query as { limit?: string }).limit);
+    return db.select({
+      id: dailyDigests.id, reportDate: dailyDigests.reportDate, content: dailyDigests.content,
+      groupJids: dailyDigests.groupJids, groupNames: dailyDigests.groupNames, createdAt: dailyDigests.createdAt
+    }).from(dailyDigests).orderBy(desc(dailyDigests.createdAt)).limit(limit);
   });
   app.get("/api/outputs", async (request) => {
     const query = z.object({
