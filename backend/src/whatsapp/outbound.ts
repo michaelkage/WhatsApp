@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { WASocket } from "@whiskeysockets/baileys";
 import { db } from "../db/index.js";
 import { chats, messages, outboundMessages } from "../db/schema.js";
+import { getOutboundDisposition } from "./delivery-state.js";
 
 export type OutboundSource = "MANUAL" | "AI_REPLY" | "AUTO_REPLY" | "SCHEDULED";
 export type OutboundDeliveryStatus = "SENT" | "UNCERTAIN" | "PROCESSING" | "NOT_CONNECTED" | "CONFLICT";
@@ -57,13 +58,24 @@ export async function sendOutboundMessage(
   if (existing.chatJid !== request.chatJid || existing.content !== request.content || existing.source !== request.source) {
     return { status: "CONFLICT", error: "This request ID was already used for a different message." };
   }
-  if (existing.status === "SENT") {
+  const disposition = getOutboundDisposition(
+    existing.status as "PENDING" | "PROCESSING" | "SENT" | "UNCERTAIN",
+    existing.updatedAt
+  );
+  if (disposition === "ALREADY_SENT") {
     return { status: "SENT", messageId: existing.whatsappMessageId, saved: true, duplicate: true };
   }
-  if (existing.status === "UNCERTAIN") {
+  if (disposition === "NEEDS_REVIEW") {
+    if (existing.status === "PROCESSING") {
+      await db.update(outboundMessages).set({
+        status: "UNCERTAIN",
+        lastError: "The delivery worker stopped after submission began. Check WhatsApp before retrying.",
+        updatedAt: new Date()
+      }).where(and(eq(outboundMessages.id, existing.id), eq(outboundMessages.status, "PROCESSING")));
+    }
     return { status: "UNCERTAIN", messageId: existing.whatsappMessageId, error: "WhatsApp may already have delivered this message. Check the conversation before trying again." };
   }
-  if (existing.status === "PROCESSING") {
+  if (disposition === "IN_PROGRESS") {
     return { status: "PROCESSING", error: "This message is already being submitted to WhatsApp." };
   }
 
