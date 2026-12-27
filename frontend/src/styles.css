@@ -596,3 +596,14 @@ button, .primary, .secondary, .quiet-btn, .text-btn { touch-action: manipulation
 .system-failed-list small { color:var(--muted); font-size:10px; overflow-wrap:anywhere; }
 .system-clean-state { margin-top:16px; color:var(--muted); font-size:12px; }
 @media(max-width:520px) { .system-metrics { grid-template-columns:1fr 1fr; } }
+
+
+/* Per-device access management */
+.device-sessions-modal { max-width:620px; }
+.device-session-list { display:grid; gap:8px; margin-top:12px; }
+.device-session-list article { display:flex; align-items:center; gap:11px; padding:11px; border:1px solid var(--line); border-radius:9px; background:rgba(255,255,255,.02); }
+.device-session-icon { display:grid; place-items:center; flex:0 0 34px; height:34px; border-radius:8px; background:rgba(255,255,255,.055); color:var(--muted); }
+.device-session-details { display:grid; min-width:0; flex:1; gap:4px; }
+.device-session-details strong { font-size:12px; overflow-wrap:anywhere; }
+.device-session-details small { color:var(--muted); font-size:10px; }
+@media(max-width:520px) { .device-session-list article { align-items:flex-start; flex-wrap:wrap; } .device-session-list article > button { margin-left:45px; } }
