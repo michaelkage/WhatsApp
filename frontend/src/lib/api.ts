@@ -23,12 +23,80 @@ export type WhatsAppStatus = { state: "disconnected" | "connecting" | "qr_ready"
 export type MessageRecord = { id: string; chatJid: string; chatName: string; senderName: string; content: string; fromMe: boolean; timestamp: string; mediaType?: string | null; mediaMimeType?: string | null; mediaThumbnail?: string | null; mediaDuration?: number | null; mediaFileName?: string | null };
 const BACKEND_KEY = "wa-assistant-backend";
 const API_KEY = "wa-assistant-api-key";
-export const savedConfig = () => ({
+const ACCOUNTS_KEY = "wa-assistant-accounts";
+const ACTIVE_ACCOUNT_KEY = "wa-assistant-active-account";
+export type AccountProfile = { id: string; name: string; backend: string; key: string };
+const legacyConfig = () => ({
   backend: localStorage.getItem(BACKEND_KEY) ?? import.meta.env.VITE_BACKEND_URL ?? "",
   key: localStorage.getItem(API_KEY) ?? ""
 });
+export function getAccountProfiles(): AccountProfile[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) ?? "[]") as AccountProfile[];
+    if (Array.isArray(saved) && saved.length) return saved.filter((item) => item && typeof item.id === "string" && typeof item.backend === "string" && typeof item.key === "string");
+  } catch { /* migrate the legacy single-account settings below */ }
+  const legacy = legacyConfig();
+  if (legacy.backend && legacy.key) {
+    const migrated = [{ id: "primary", name: "Primary account", backend: legacy.backend, key: legacy.key }];
+    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(migrated));
+    localStorage.setItem(ACTIVE_ACCOUNT_KEY, "primary");
+    return migrated;
+  }
+  return [];
+}
+export function getActiveAccountId(): string | null {
+  const accounts = getAccountProfiles();
+  const selected = localStorage.getItem(ACTIVE_ACCOUNT_KEY);
+  return accounts.some((account) => account.id === selected) ? selected : accounts[0]?.id ?? null;
+}
+export const savedConfig = () => {
+  const accounts = getAccountProfiles();
+  const activeId = getActiveAccountId();
+  const active = accounts.find((account) => account.id === activeId);
+  return active ? { backend: active.backend, key: active.key } : legacyConfig();
+};
 export function saveConfig(backend: string, key: string) {
-  localStorage.setItem(BACKEND_KEY, backend.replace(/\/$/, "")); localStorage.setItem(API_KEY, key);
+  const cleanBackend = backend.replace(/\/$/, "");
+  const accounts = getAccountProfiles();
+  const activeId = getActiveAccountId();
+  if (activeId) {
+    const updated = accounts.map((account) => account.id === activeId ? { ...account, backend: cleanBackend, key } : account);
+    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(updated));
+  } else {
+    const account = { id: "primary", name: "Primary account", backend: cleanBackend, key };
+    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify([account]));
+    localStorage.setItem(ACTIVE_ACCOUNT_KEY, account.id);
+  }
+  localStorage.setItem(BACKEND_KEY, cleanBackend); localStorage.setItem(API_KEY, key);
+}
+export function addAccountProfile(name: string, backend: string, key: string): AccountProfile {
+  const accounts = getAccountProfiles();
+  const profile = { id: "account-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), name: name.trim(), backend: backend.replace(/\/$/, ""), key };
+  localStorage.setItem(ACCOUNTS_KEY, JSON.stringify([...accounts, profile]));
+  localStorage.setItem(ACTIVE_ACCOUNT_KEY, profile.id);
+  localStorage.setItem(BACKEND_KEY, profile.backend); localStorage.setItem(API_KEY, profile.key);
+  return profile;
+}
+export function switchAccountProfile(id: string): AccountProfile | null {
+  const account = getAccountProfiles().find((item) => item.id === id);
+  if (!account) return null;
+  localStorage.setItem(ACTIVE_ACCOUNT_KEY, id);
+  localStorage.setItem(BACKEND_KEY, account.backend); localStorage.setItem(API_KEY, account.key);
+  return account;
+}
+export function removeAccountProfile(id: string): AccountProfile[] {
+  const accounts = getAccountProfiles().filter((item) => item.id !== id);
+  localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+  if (localStorage.getItem(ACTIVE_ACCOUNT_KEY) === id) {
+    const next = accounts[0];
+    if (next) {
+      localStorage.setItem(ACTIVE_ACCOUNT_KEY, next.id);
+      localStorage.setItem(BACKEND_KEY, next.backend); localStorage.setItem(API_KEY, next.key);
+    } else {
+      localStorage.removeItem(ACTIVE_ACCOUNT_KEY); localStorage.removeItem(BACKEND_KEY); localStorage.removeItem(API_KEY);
+    }
+  }
+  return accounts;
 }
 export function clearConfig() { localStorage.removeItem(API_KEY); localStorage.removeItem(BACKEND_KEY); }
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
