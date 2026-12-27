@@ -113,6 +113,11 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.post("/api/chats/:jid/summarize", async (request, reply) => {
     const params = jidParams.safeParse(request.params);
     if (!params.success) return reply.code(400).send({ error: "Invalid chat" });
+    const [chat] = await db.select({ isGroup: chats.isGroup, isMuted: chats.isMuted })
+      .from(chats).where(eq(chats.jid, params.data.jid)).limit(1);
+    if (!chat) return reply.code(404).send({ error: "Chat not found" });
+    if (!chat.isGroup) return reply.code(400).send({ error: "Only group chats can be summarized." });
+    if (chat.isMuted) return reply.code(409).send({ error: "This chat is muted. Unmute it to generate a summary." });
     try {
       const id = await summarizeGroup(params.data.jid, "manual", 1);
       if (!id) return reply.code(409).send({ error: "No unsummarized group messages are available" });
