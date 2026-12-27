@@ -268,7 +268,19 @@ export async function persistHistoryBatch(
   }
 
   for (let offset = 0; offset < rows.length; offset += 50) {
-    await db.insert(messages).values(rows.slice(offset, offset + 50)).onConflictDoNothing();
+    await db.insert(messages).values(rows.slice(offset, offset + 50)).onConflictDoUpdate({
+      target: messages.id,
+      // Older archived rows may predate media retrieval metadata. Backfill only
+      // missing media fields when WhatsApp sends those messages again in a history batch.
+      set: {
+        mediaType: sql`coalesce(${messages.mediaType}, excluded.media_type)`,
+        mediaMimeType: sql`coalesce(${messages.mediaMimeType}, excluded.media_mime_type)`,
+        mediaThumbnail: sql`coalesce(${messages.mediaThumbnail}, excluded.media_thumbnail)`,
+        mediaDuration: sql`coalesce(${messages.mediaDuration}, excluded.media_duration)`,
+        mediaFileName: sql`coalesce(${messages.mediaFileName}, excluded.media_file_name)`,
+        mediaPayload: sql`coalesce(${messages.mediaPayload}, excluded.media_payload)`
+      }
+    });
   }
   for (const [jid, timestamp] of latestByChat) {
     await db.update(chats).set({
