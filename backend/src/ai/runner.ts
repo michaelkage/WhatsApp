@@ -1,5 +1,4 @@
 import { generateText } from "ai";
-import { env } from "../config/env.js";
 import { withAIConcurrency } from "./limit.js";
 import { aiConfig, getAIModel } from "./provider.js";
 
@@ -53,13 +52,14 @@ export async function generateAIText(request: AITextRequest) {
     for (let attempt = 0; attempt < MAX_PRIMARY_ATTEMPTS; attempt++) {
       request.signal?.throwIfAborted();
       try {
-        return await generateText({
+        const result = await generateText({
           model: getAIModel(),
           instructions: request.instructions,
           prompt: request.prompt,
           maxOutputTokens: request.maxOutputTokens,
           abortSignal: requestSignal(request.signal)
         });
+        return { ...result, provider: aiConfig.provider, model: aiConfig.model };
       } catch (error) {
         request.signal?.throwIfAborted();
         primaryError = error;
@@ -70,13 +70,14 @@ export async function generateAIText(request: AITextRequest) {
 
     if (aiConfig.fallbackProvider && aiConfig.fallbackModel && isRetryableAIError(primaryError)) {
       request.signal?.throwIfAborted();
-      return generateText({
+      const result = await generateText({
         model: getAIModel(aiConfig.fallbackProvider, aiConfig.fallbackModel),
         instructions: request.instructions,
         prompt: request.prompt,
         maxOutputTokens: request.maxOutputTokens,
         abortSignal: requestSignal(request.signal)
       });
+      return { ...result, provider: aiConfig.fallbackProvider, model: aiConfig.fallbackModel };
     }
 
     throw primaryError instanceof Error ? primaryError : new Error("AI generation failed");
