@@ -10,5 +10,18 @@ describe("WhatsApp text extraction", () => {
     expect(extractMessageText({ videoMessage: { caption: "video caption" } } as never)).toBe("video caption");
     expect(extractMessageText(null)).toBeNull();
   });
-  it("reads numeric message timestamps", () => { expect(messageTimestampSeconds({ messageTimestamp: 123, key: {} } as never)).toBe(123); });
+  it("reads numeric and string message timestamps", () => {
+    expect(messageTimestampSeconds({ messageTimestamp: 123, key: {} } as never)).toBe(123);
+    expect(messageTimestampSeconds({ messageTimestamp: "456", key: {} } as never)).toBe(456);
+  });
+  it("supports protobuf Long-style timestamps", () => {
+    expect(messageTimestampSeconds({ messageTimestamp: { toNumber: () => 789 }, key: {} } as never)).toBe(789);
+  });
+  it("rejects missing, malformed and out-of-range timestamps", () => {
+    expect(messageTimestampSeconds({ key: {} } as never)).toBeNaN();
+    expect(messageTimestampSeconds({ messageTimestamp: "not-a-timestamp", key: {} } as never)).toBeNaN();
+    expect(messageTimestampSeconds({ messageTimestamp: 0, key: {} } as never)).toBeNaN();
+    expect(messageTimestampSeconds({ messageTimestamp: 8_640_000_000_001, key: {} } as never)).toBeNaN();
+    expect(messageTimestampSeconds({ messageTimestamp: { toNumber: () => Number.NaN }, key: {} } as never)).toBeNaN();
+  });
 });
