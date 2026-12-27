@@ -25,6 +25,7 @@ export const messages = pgTable("messages", {
   chatJid: text("chat_jid").notNull().references(() => chats.jid, { onDelete: "cascade" }),
   senderJid: text("sender_jid").notNull(), senderName: text("sender_name").notNull(),
   content: text("content").notNull(), fromMe: boolean("from_me").notNull().default(false),
+  mediaType: text("media_type"), mediaMimeType: text("media_mime_type"), mediaThumbnail: text("media_thumbnail"),
   isSummarized: boolean("is_summarized").notNull().default(false),
   timestamp: timestamp("timestamp", { withTimezone: true }).notNull()
 }, (t) => [
@@ -63,6 +64,7 @@ export const scheduledMessages = pgTable("scheduled_messages", {
   status: text("status").notNull().default("SCHEDULED"),
   sentAt: timestamp("sent_at", { withTimezone: true }),
   lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+  recurrence: text("recurrence"),
   lastError: text("last_error"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
 }, (t) => [
@@ -76,6 +78,9 @@ export const automationRules = pgTable("automation_rules", {
   name: text("name").notNull(),
   triggerKeyword: text("trigger_keyword").notNull(),
   responseText: text("response_text").notNull(),
+  matchType: text("match_type").notNull().default("CONTAINS"),
+  caseSensitive: boolean("case_sensitive").notNull().default(false),
+  senderContains: text("sender_contains"),
   enabled: boolean("enabled").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
