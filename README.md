@@ -188,9 +188,8 @@ The repository includes .github/workflows/whatsapp-automation.yml:
 - Due scheduled messages are dispatched every five minutes (GitHub Actions schedule cadence; jobs may start later during platform load).
 - Consolidated daily digests run at 00:00 UTC (01:00 Lagos time).
 
-To activate it, open GitHub → michaelkage/WhatsApp → Settings → Secrets and variables → Actions and add:
+To activate it, open GitHub → michaelkage/WhatsApp → Settings → Secrets and variables → Actions and add one repository secret:
 
-- Repository variable WHATSAPP_BACKEND_URL = the Render API URL, for example https://whatsapp-assistant-api-0qss.onrender.com.
-- Repository secret CRON_SECRET = the exact CRON_SECRET already configured on the Render backend. Do not paste this value into chat.
+- CRON_SECRET = the exact CRON_SECRET already configured on the Render backend. Do not paste this value into chat. The public Render API URL is already configured in the workflow.
 
 Then open Actions → WhatsApp scheduled automation and run it manually once to verify both endpoints. A missing secret or variable causes the workflow to fail with a clear setup message; no WhatsApp message is sent unless a scheduled item is due.
