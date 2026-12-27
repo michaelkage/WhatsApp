@@ -41,7 +41,7 @@ export async function startWhatsApp(): Promise<void> {
     });
     socket = sock;
     sock.ev.on("creds.update", () => { void saveCreds().catch((e) => console.error("Auth save failed:", e)); });
-    sock.ev.on("chats.upsert", (chatUpdates) => {
+    sock.ev.on("chats.update", (chatUpdates) => {\n      void persistHistoryBatch(chatUpdates, [], []).catch((error) =>\n        console.error("WhatsApp chat metadata update failed:", error)\n      );\n    });\n    sock.ev.on("chats.upsert", (chatUpdates) => {
       void persistHistoryBatch(chatUpdates, [], []).catch((error) =>
         console.error("WhatsApp chat metadata sync failed:", error)
       );
