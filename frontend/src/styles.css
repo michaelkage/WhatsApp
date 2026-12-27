@@ -513,3 +513,24 @@ button, .primary, .secondary, .quiet-btn, .text-btn { touch-action: manipulation
 .reply-preview span{font-size:12px;color:#c3d0d7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .reply-preview>button{border:0;background:transparent;color:#b8c5cd;font-size:22px;cursor:pointer}
 .composer-wrap{display:grid;gap:0}
+
+/* Long-chat controls stay within thumb reach; media is fetched only after a tap. */
+.conversation-quickbar { position: sticky; bottom: 0; z-index: 8; display:flex; gap:6px; justify-content:space-between; padding:8px; margin:12px -2px -2px; border:1px solid #2b3c31; border-radius:9px; background:rgba(12,18,15,.96); backdrop-filter:blur(12px); box-shadow:0 -8px 24px #0005; }
+.conversation-quickbar button { flex:1; min-width:0; display:flex; align-items:center; justify-content:center; gap:5px; padding:9px 5px; border:1px solid #29372f; border-radius:6px; color:#b8d8c1; background:#142019; font-size:10px; }
+.conversation-quickbar button:hover { border-color:#5c9a71; color:#d4ffe0; }
+.media-preview { display:grid; justify-items:start; gap:7px; max-width:min(100%,360px); }
+.media-preview img, .media-preview video { display:block; max-width:100%; max-height:320px; object-fit:contain; border-radius:7px; background:#080c09; }
+.media-preview .sticker-media { width:auto; max-width:190px; max-height:190px; background:transparent; }
+.media-preview audio { width:min(100%,300px); height:38px; }
+.media-load-button, .document-media-link { display:inline-flex; align-items:center; gap:7px; border:1px solid #365441; border-radius:6px; padding:8px 11px; background:#1a2b20; color:#bff2ce; font-size:11px; text-decoration:none; }
+.media-caption { color:#8da295; font-size:10px; }
+.media-gallery { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:10px; align-content:start; }
+.media-gallery-item { min-width:0; display:grid; gap:8px; align-content:start; padding:10px; border:1px solid #29372f; border-radius:8px; background:#111815; }
+.media-gallery-item > small { color:#83958a; font:9px "DM Mono",monospace; }
+.media-gallery-item p { margin:0; color:#c5d1c8; font-size:11px; overflow-wrap:anywhere; }
+@media(max-width:480px) {
+ .conversation-quickbar { margin-left:-6px; margin-right:-6px; }
+ .conversation-quickbar button { font-size:9px; gap:4px; }
+ .conversation-quickbar svg { width:13px; height:13px; }
+ .media-gallery { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
