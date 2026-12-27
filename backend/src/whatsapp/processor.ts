@@ -56,7 +56,7 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
     if (!inserted.length) return;
     if (fromMe || Date.now() - timestamp.getTime() > MAX_AGE_MS || timestamp.getTime() > Date.now() + 60_000) return;
     const [chat] = await db.select().from(chats).where(eq(chats.jid, jid)).limit(1);
-    if (!chat) return;
+    if (!chat || chat.isMuted) return;
     if (isGroup) {
       void summarizeThresholdGroup(jid, chat.autoSummaryThreshold)
         .catch((error) => console.error("Threshold summary failed:", error));
@@ -83,8 +83,8 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
     }
     const reply = await draftReply(jid, content, id);
     if (!reply) return;
-    const [latestChat] = await db.select({ replyMode: chats.replyMode }).from(chats).where(eq(chats.jid, jid)).limit(1);
-    if (!latestChat || latestChat.replyMode === "IGNORE") return;
+    const [latestChat] = await db.select({ replyMode: chats.replyMode, isMuted: chats.isMuted }).from(chats).where(eq(chats.jid, jid)).limit(1);
+    if (!latestChat || latestChat.isMuted || latestChat.replyMode === "IGNORE") return;
     if (latestChat.replyMode === "AUTO_REPLY") {
       const socket = getSocket();
       if (!socket) return;
