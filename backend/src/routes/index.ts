@@ -736,26 +736,58 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (typeof secret !== "string" || !safeEqual(secret, process.env.CRON_SECRET ?? "")) return reply.code(401).send({ error: "Unauthorized" });
     const socket = getSocket();
     if (!socket) return reply.code(503).send({ error: "WhatsApp is not connected. Due messages remain queued." });
+
     const now = new Date();
     const staleAttempt = new Date(Date.now() - 5 * 60_000);
+    await db.update(outboundMessages).set({
+      status: "UNCERTAIN",
+      lastError: "The delivery worker stopped after submission began. Check WhatsApp before retrying.",
+      updatedAt: now
+    }).where(and(eq(outboundMessages.status, "PROCESSING"), lt(outboundMessages.updatedAt, staleAttempt)));
+
+    // Reconcile interrupted schedules only when the durable ledger proves delivery.
+    const interrupted = await db.select().from(scheduledMessages).where(and(
+      eq(scheduledMessages.status, "SENDING"),
+      lte(scheduledMessages.lastAttemptAt, staleAttempt)
+    )).limit(25);
+    for (const item of interrupted) {
+      const idempotencyKey = `scheduled:${item.id}:${item.sendAt.toISOString()}`;
+      const [delivery] = await db.select().from(outboundMessages)
+        .where(eq(outboundMessages.idempotencyKey, idempotencyKey)).limit(1);
+      if (delivery?.status === "SENT") {
+        if (item.recurrence) {
+          await db.update(scheduledMessages).set({
+            status: "SCHEDULED",
+            sendAt: nextScheduledOccurrence(item.sendAt, item.recurrence),
+            sentAt: delivery.sentAt ?? now,
+            lastError: null
+          }).where(eq(scheduledMessages.id, item.id));
+        } else {
+          await db.update(scheduledMessages).set({
+            status: "SENT", sentAt: delivery.sentAt ?? now, lastError: null
+          }).where(eq(scheduledMessages.id, item.id));
+        }
+        await db.insert(aiActivity).values({
+          chatJid: item.chatJid, action: "SCHEDULED_MESSAGE_RECONCILED",
+          detail: "Confirmed delivery of scheduled message #" + item.id
+        });
+      } else {
+        const reason = delivery?.lastError || "Delivery was interrupted and cannot be safely retried automatically. Check WhatsApp.";
+        await db.update(scheduledMessages).set({ status: "UNCERTAIN", lastError: reason.slice(0, 500) })
+          .where(eq(scheduledMessages.id, item.id));
+      }
+    }
+
     const due = await db.select().from(scheduledMessages)
-      .where(and(
-        lte(scheduledMessages.sendAt, now),
-        or(
-          eq(scheduledMessages.status, "SCHEDULED"),
-          and(eq(scheduledMessages.status, "SENDING"), lte(scheduledMessages.lastAttemptAt, staleAttempt))
-        )
-      ))
+      .where(and(lte(scheduledMessages.sendAt, now), eq(scheduledMessages.status, "SCHEDULED")))
       .orderBy(asc(scheduledMessages.sendAt)).limit(10);
     let sent = 0;
     let failed = 0;
+    let uncertain = 0;
     for (const item of due) {
       const [claimed] = await db.update(scheduledMessages)
         .set({ status: "SENDING", lastAttemptAt: new Date(), lastError: null })
-        .where(and(eq(scheduledMessages.id, item.id), or(
-          eq(scheduledMessages.status, "SCHEDULED"),
-          and(eq(scheduledMessages.status, "SENDING"), lte(scheduledMessages.lastAttemptAt, staleAttempt))
-        )))
+        .where(and(eq(scheduledMessages.id, item.id), eq(scheduledMessages.status, "SCHEDULED")))
         .returning();
       if (!claimed) continue;
       try {
@@ -763,27 +795,58 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         const canSend = isGroup ? await getGroupSendPermission(claimed.chatJid) : true;
         const decision = evaluateSendPolicy({ intent: "SCHEDULED", isGroup, canSend, connected: true, phase: "DELIVER" });
         if (!decision.allowed) throw new Error(decision.reason);
-        await socket.sendMessage(claimed.chatJid, { text: claimed.content });
-        if (claimed.recurrence) {
-          const next = nextScheduledOccurrence(claimed.sendAt, claimed.recurrence);
-          await db.update(scheduledMessages).set({
-            status: "SCHEDULED", sendAt: next, sentAt: new Date(), lastError: null
-          }).where(eq(scheduledMessages.id, claimed.id));
-        } else {
-          await db.update(scheduledMessages).set({ status: "SENT", sentAt: new Date(), lastError: null })
+        const delivery = await sendOutboundMessage(getSocket(), {
+          idempotencyKey: `scheduled:${claimed.id}:${claimed.sendAt.toISOString()}`,
+          chatJid: claimed.chatJid,
+          content: claimed.content,
+          source: "SCHEDULED",
+          sourceId: String(claimed.id)
+        });
+        if (delivery.status === "SENT") {
+          if (claimed.recurrence) {
+            const next = nextScheduledOccurrence(claimed.sendAt, claimed.recurrence);
+            await db.update(scheduledMessages).set({
+              status: "SCHEDULED", sendAt: next, sentAt: new Date(), lastError: null
+            }).where(eq(scheduledMessages.id, claimed.id));
+          } else {
+            await db.update(scheduledMessages).set({ status: "SENT", sentAt: new Date(), lastError: null })
+              .where(eq(scheduledMessages.id, claimed.id));
+          }
+          await db.insert(aiActivity).values({
+            chatJid: claimed.chatJid, action: "SCHEDULED_MESSAGE_SENT",
+            detail: "Scheduled message #" + claimed.id
+          });
+          sent++;
+        } else if (delivery.status === "NOT_CONNECTED") {
+          await db.update(scheduledMessages).set({ status: "SCHEDULED", lastError: delivery.error ?? "WhatsApp disconnected before delivery." })
             .where(eq(scheduledMessages.id, claimed.id));
+        } else if (delivery.status === "PROCESSING") {
+          // Another dispatcher already owns this idempotency key; stale recovery will reconcile it.
+          await db.update(scheduledMessages).set({ status: "SENDING", lastError: delivery.error ?? null })
+            .where(eq(scheduledMessages.id, claimed.id));
+        } else {
+          await db.update(scheduledMessages).set({
+            status: "UNCERTAIN",
+            lastError: (delivery.error ?? "Check WhatsApp before retrying.").slice(0, 500)
+          }).where(eq(scheduledMessages.id, claimed.id));
+          await db.insert(aiActivity).values({
+            chatJid: claimed.chatJid, action: "SCHEDULED_MESSAGE_UNCERTAIN",
+            detail: "Scheduled message #" + claimed.id + " needs delivery confirmation."
+          });
+          uncertain++;
         }
-        await db.insert(aiActivity).values({ chatJid: claimed.chatJid, action: "SCHEDULED_MESSAGE_SENT", detail: "Scheduled message #" + claimed.id });
-        sent++;
       } catch (error) {
         const message = error instanceof Error ? error.message.slice(0, 500) : "Unknown send failure";
         await db.update(scheduledMessages).set({ status: "FAILED", lastError: message })
           .where(eq(scheduledMessages.id, claimed.id));
-        await db.insert(aiActivity).values({ chatJid: claimed.chatJid, action: "SCHEDULED_MESSAGE_FAILED", detail: "Scheduled message #" + claimed.id + ": " + message });
+        await db.insert(aiActivity).values({
+          chatJid: claimed.chatJid, action: "SCHEDULED_MESSAGE_FAILED",
+          detail: "Scheduled message #" + claimed.id + ": " + message
+        });
         failed++;
       }
     }
-    return { success: true, checked: due.length, sent, failed };
+    return { success: true, checked: due.length, sent, failed, uncertain };
   });
   app.post("/api/cron/daily-digest", async (request, reply) => {
     const secret = request.headers["x-cron-secret"];
