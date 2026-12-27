@@ -19,7 +19,7 @@ services:
       - key: CRON_SECRET
         generateValue: true
       - key: FRONTEND_ORIGIN
-        sync: false
+        value: https://michaelkage.github.io
       - key: AI_PROVIDER
         value: google
       - key: AI_MODEL
@@ -30,13 +30,3 @@ services:
         value: "true"
       - key: LOG_LEVEL
         value: warn
-  - type: web
-    name: whatsapp-assistant-dashboard
-    runtime: static
-    rootDir: frontend
-    buildCommand: npm install && npm run build
-    staticPublishPath: dist
-    autoDeployTrigger: checksPass
-    envVars:
-      - key: VITE_BACKEND_URL
-        sync: false
