@@ -171,3 +171,32 @@ textarea { resize: vertical; line-height: 1.55; }
   .top-actions { gap: 7px; }
   .install-btn { font-size: 9px; padding: 7px 8px; }
 }
+
+
+/* Same-device WhatsApp pairing */
+.pair-area { display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
+.pair-methods { display: flex; gap: 6px; padding: 4px; width: fit-content; border: 1px solid #2a3a30; border-radius: 8px; background: #0b100d; }
+.pair-methods button { border: 0; border-radius: 5px; padding: 8px 12px; background: transparent; color: #84968a; font-size: 11px; }
+.pair-methods button.active { color: #d8f7e2; background: #20372a; }
+.pair-methods button span { margin-left: 5px; color: #9ee5b5; font: 8px "DM Mono", monospace; text-transform: uppercase; }
+.phone-pair-card { display: grid; gap: 14px; width: min(100%, 560px); }
+.pair-step { display: flex; align-items: flex-start; gap: 10px; }
+.pair-step > span { flex: 0 0 25px; height: 25px; display: grid; place-items: center; border: 1px solid #365443; border-radius: 6px; color: #a8e9bd; font: 10px "DM Mono", monospace; }
+.pair-step strong { display: block; color: #dce9df; font-size: 11px; }
+.pair-step p, .qr-pair-card p { margin: 5px 0 0; color: #829187; font-size: 10px; line-height: 1.55; }
+.pair-step.instructions { margin-top: 2px; }
+.pair-row { max-width: 100%; }
+.pair-row input { min-width: 0; flex: 1; }
+.pair-row .primary { white-space: nowrap; }
+.pair-code-wrap { padding: 13px 15px; border: 1px solid #385b43; border-radius: 8px; background: #122018; }
+.pair-code-wrap > small { color: #90b59c; font: 9px "DM Mono", monospace; letter-spacing: .08em; }
+.pair-code { font-size: clamp(23px, 5vw, 30px); margin-top: 7px; letter-spacing: .18em; }
+.pair-code-wrap p { margin: 6px 0 0; color: #8ca092; font-size: 10px; }
+.qr-pair-card { display: grid; justify-items: start; gap: 10px; }
+.qr-wait { min-height: 160px; width: 160px; display: grid; place-items: center; align-content: center; gap: 10px; border: 1px dashed #3a4d40; border-radius: 8px; color: #a4b5aa; font-size: 10px; }
+@media (max-width: 650px) {
+  .pair-methods { width: 100%; }
+  .pair-methods button { flex: 1; }
+  .pair-row { flex-direction: column; }
+  .pair-row .primary { justify-content: center; }
+}
