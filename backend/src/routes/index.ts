@@ -23,7 +23,7 @@ const outputParams = z.object({ id: z.coerce.number().int().positive() });
 export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.get("/health", async (_request, reply) => reply.code(200).send({ status: "ok", whatsapp: getWhatsAppStatus().state }));
   app.addHook("preHandler", async (request, reply) => {
-    if (request.url === "/health" || request.url === "/api/cron/daily-digest") return;
+    if (request.url === "/health" || request.url === "/api/cron/daily-digest" || request.url === "/api/cron/dispatch") return;
     await auth(request, reply);
   });
   app.get("/api/whatsapp/status", async () => getWhatsAppStatus());
