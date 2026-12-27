@@ -4,12 +4,12 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { BufferJSON, downloadContentFromMessage } from "@whiskeysockets/baileys";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import { aiActivity, aiOutputs, automationRules, chats, dailyDigests, messages, scheduledMessages } from "../db/schema.js";
+import { aiActivity, aiOutputs, automationRules, chats, dailyDigests, messages, scheduledMessages, statusWatchers } from "../db/schema.js";
 import { draftReply } from "../ai/drafter.js";
 import { generateText } from "ai";
 import { aiConfig, getAIModel } from "../ai/provider.js";
 import { summarizeEligibleGroups, summarizeGroup } from "../ai/summarizer.js";
-import { getGroupSendPermission, getSocket, getStatusWatcherEnabled, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, setStatusWatcherEnabled, startWhatsApp } from "../whatsapp/socket.js";
+import { getGroupSendPermission, getSocket, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, setStatusWatcherContact, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
 import { refreshGroupParticipantNames } from "../whatsapp/processor.js";
 
@@ -44,12 +44,22 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     await auth(request, reply);
   });
   app.get("/api/whatsapp/status", async () => getWhatsAppStatus());
-  app.get("/api/settings/status-watcher", async () => ({ enabled: getStatusWatcherEnabled() }));
-  app.patch("/api/settings/status-watcher", async (request, reply) => {
-    const body = z.object({ enabled: z.boolean() }).safeParse(request.body);
-    if (!body.success) return reply.code(400).send({ error: "Choose whether this account should automatically view statuses." });
-    await setStatusWatcherEnabled(body.data.enabled);
-    return { enabled: body.data.enabled };
+  app.get("/api/status-watchers", async () => db.select({
+    jid: chats.jid, name: chats.name,
+    enabled: sql<boolean>`(${statusWatchers.jid} is not null)`
+  }).from(chats).leftJoin(statusWatchers, eq(statusWatchers.jid, chats.jid))
+    .where(and(eq(chats.isGroup, false), ne(chats.jid, "status@broadcast")))
+    .orderBy(asc(chats.name)).limit(300));
+  app.patch("/api/status-watchers/:jid", async (request, reply) => {
+    const params = jidParams.safeParse(request.params);
+    const body = z.object({ enabled: z.boolean() }).strict().safeParse(request.body);
+    if (!params.success || !body.success || (!params.data.jid.endsWith("@s.whatsapp.net") && !params.data.jid.endsWith("@lid"))) {
+      return reply.code(400).send({ error: "Choose a valid WhatsApp contact." });
+    }
+    const [contact] = await db.select({ isGroup: chats.isGroup }).from(chats).where(eq(chats.jid, params.data.jid)).limit(1);
+    if (!contact || contact.isGroup) return reply.code(404).send({ error: "Contact not found. Choose someone from your direct chats." });
+    await setStatusWatcherContact(params.data.jid, body.data.enabled);
+    return { jid: params.data.jid, enabled: body.data.enabled };
   });
   app.post("/api/whatsapp/connect", async () => { await startWhatsApp(); return getWhatsAppStatus(); });
   app.post("/api/whatsapp/pair-code", async (request, reply) => {
