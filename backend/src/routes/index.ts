@@ -636,6 +636,13 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!["PENDING", "SENDING", "UNCERTAIN"].includes(output.status)) {
       return reply.code(409).send({ error: "This reply is no longer sendable." });
     }
+    if (output.status === "UNCERTAIN") {
+      const [priorDelivery] = await db.select({ id: outboundMessages.id }).from(outboundMessages)
+        .where(eq(outboundMessages.idempotencyKey, `ai-output:${output.id}`)).limit(1);
+      if (!priorDelivery) {
+        return reply.code(409).send({ error: "This reply predates the delivery ledger and its outcome is unknown. Check WhatsApp before sending it again.", delivery: "UNCERTAIN" });
+      }
+    }
     const [outputChat] = await db.select({ isGroup: chats.isGroup, fromMe: messages.fromMe }).from(chats)
       .leftJoin(messages, eq(messages.id, output.triggerMessageId ?? ""))
       .where(eq(chats.jid, output.chatJid)).limit(1);
