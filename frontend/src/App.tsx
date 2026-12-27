@@ -12,7 +12,7 @@ import SummaryContent from "./components/SummaryContent";
 import AutomationCenter from "./components/AutomationCenter";
 
 type Tab = "drafts" | "summaries" | "digests" | "automations" | "chats" | "history" | "activity";
-type ChatMessage = { id: string; senderName: string; content: string; fromMe: boolean; timestamp: string; mediaType?: string | null; mediaMimeType?: string | null; mediaThumbnail?: string | null; mediaDuration?: number | null; mediaFileName?: string | null };
+type ChatMessage = { id: string; senderName: string; content: string; fromMe: boolean; readAt?: string | null; receiptStatus?: "RECEIVED" | "SENT" | "SERVER_ACK" | "DELIVERED" | "READ" | "PLAYED"; timestamp: string; mediaType?: string | null; mediaMimeType?: string | null; mediaThumbnail?: string | null; mediaDuration?: number | null; mediaFileName?: string | null };
 type ChatRule = { id: number; name: string; triggerKeyword: string; responseText: string; enabled: boolean };
 type MediaPage = { items: ChatMessage[]; hasMore: boolean; nextCursor: { before: string; beforeId: string } | null };
 type GroupInsights = { days: number; totalMessages: number; unsummarizedMessages: number; participants: Array<{ name: string; messageCount: number; lastSeen: string }>; dailyActivity: Array<{ day: string; message_count: number }> };
@@ -607,6 +607,8 @@ export default function App() {
                   onTouchMove={() => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); }}
                   onTouchCancel={() => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); }}>
                   <small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small>
+                  {message.fromMe && <span className={"message-receipt " + (["READ", "PLAYED"].includes(message.receiptStatus ?? "") ? "read" : "")} aria-label={"Message " + (message.receiptStatus ?? "sent").toLowerCase()} title={"WhatsApp status: " + (message.receiptStatus ?? "sent").toLowerCase()}>{["READ", "PLAYED"].includes(message.receiptStatus ?? "") || message.receiptStatus === "DELIVERED" ? "✓✓" : "✓"}</span>}
+                  {!message.fromMe && message.readAt && <span className="message-viewed">Viewed</span>}
                   {message.mediaType && <MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)}/>}
                   {message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}
                   {messageMenuId === message.id && <div className="message-actions-menu" onClick={(event) => event.stopPropagation()}>
@@ -633,13 +635,7 @@ export default function App() {
                   </form>
                   <small className="composer-hint">Ctrl / ⌘ + Enter to send</small>
                 </div>}
-                <div className="conversation-quickbar" aria-label="Conversation quick actions">
-                  <button type="button" onClick={() => conversationContentRef.current?.scrollTo({ top: conversationContentRef.current.scrollHeight, behavior: "smooth" })}><ArrowDown size={14}/> Latest</button>
-                  <button type="button" onClick={() => setSelectedChatTab("media")}><Images size={14}/> Media</button>
-                  <button type="button" disabled={!!busy} onClick={() => void run(`history-${selectedChat.jid}`, async () => { const result = await api<{requested:number}>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/history`, {method:"POST",body:JSON.stringify({count:50})}); notify(`Asked WhatsApp for up to ${result.requested} older messages.`); window.setTimeout(() => { if (selectedChatJid === selectedChat.jid) void api<ChatMessage[]>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/messages?limit=200`).then(setSelectedMessages); }, 4500); })}><HistoryIcon size={14}/> Older</button>
-                  <button type="button" onClick={() => messageSearchRef.current?.focus()}><Search size={14}/> Search</button>
-                  <button type="button" onClick={() => setSelectedChatTab("settings")}><Wrench size={14}/> Tools</button>
-                </div>
+
               </div>}
               {selectedChatTab === "media" && <div className="conversation-results media-gallery">{mediaGallery.length ? <>{mediaGallery.map((message) => <article className="media-gallery-item" key={message.id}><small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small><MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)}/>{message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}</article>)}{mediaGalleryHasMore && <button className="secondary full" disabled={savedOlderLoading} onClick={() => void loadOlderMedia()}>{savedOlderLoading ? "Loading older media…" : "Load older media"}</button>}</> : <Empty icon={<Images/>} title="No media in this chat" body="Photos, stickers, videos, voice notes and documents will appear here when available."/>}</div>}
               {selectedChatTab === "replies" && !selectedChat.isGroup && (selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").length ?
@@ -670,6 +666,15 @@ export default function App() {
                 <section className="settings-panel danger-zone"><h3>Local database cleanup</h3><p>Remove this conversation and its saved messages, suggestions, summaries, rules and scheduled messages from this app's database. WhatsApp itself will not be changed.</p><button className="danger-btn" onClick={() => { if (!confirm(`Remove all locally stored data for “${selectedChat.name}”? This does not delete anything from WhatsApp. Pending scheduled messages for this chat will also be removed.`)) return; void run(`cleanup-${selectedChat.jid}`, async () => { if (!selectedChat.isGroup) await api(`/api/status-watchers/${encodeURIComponent(selectedChat.jid)}`, {method:"PATCH",body:JSON.stringify({enabled:false})}); await api(`/api/chats/${encodeURIComponent(selectedChat.jid)}/cleanup`, {method:"DELETE"}); setSelectedChatJid(null); setMobileConversationOpen(false); setSelectedMessages([]); setSelectedOutputs([]); notify("Local chat data removed. WhatsApp was not changed."); }); }}><X size={14}/> Remove chat data from this app</button></section>
               </div>}
             </div>
+            {selectedChatTab === "messages" && (
+                <div className="conversation-quickbar" aria-label="Conversation quick actions">
+                  <button type="button" onClick={() => conversationContentRef.current?.scrollTo({ top: conversationContentRef.current.scrollHeight, behavior: "smooth" })}><ArrowDown size={14}/> Latest</button>
+                  <button type="button" onClick={() => setSelectedChatTab("media")}><Images size={14}/> Media</button>
+                  <button type="button" disabled={!!busy} onClick={() => void run(`history-${selectedChat.jid}`, async () => { const result = await api<{requested:number}>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/history`, {method:"POST",body:JSON.stringify({count:50})}); notify(`Asked WhatsApp for up to ${result.requested} older messages.`); window.setTimeout(() => { if (selectedChatJid === selectedChat.jid) void api<ChatMessage[]>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/messages?limit=200`).then(setSelectedMessages); }, 4500); })}><HistoryIcon size={14}/> Older</button>
+                  <button type="button" onClick={() => messageSearchRef.current?.focus()}><Search size={14}/> Search</button>
+                  <button type="button" onClick={() => setSelectedChatTab("settings")}><Wrench size={14}/> Tools</button>
+                </div>
+            )}
           </section> : <div className="conversation-empty"><MessageCircle size={28}/><strong>Open a conversation</strong><span>Choose a chat or group to see its messages, summaries and controls.</span></div>}
         </div>
       </section>}
