@@ -623,7 +623,7 @@ export default function App() {
               </button>)}
             </section>)}
           </div>
-          {selectedChat ? <section className="chat-conversation-pane">
+          {selectedChat ? <section key={selectedChat.jid} className="chat-conversation-pane">
             <div className="conversation-toolbar">
               <div className="conversation-head">
               <button className="conversation-exit" onClick={() => { setSelectedChatJid(null); setMobileConversationOpen(false); setSelectedChatTab("messages"); setReplyTarget(null); setMessageMenuId(null); }} aria-label="Close conversation"><ArrowLeft size={16}/><span>Chats</span></button>
