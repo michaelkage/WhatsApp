@@ -11,11 +11,12 @@ const MAX_AGE_MS = 2 * 60_000;
 type MediaDetails = { type: string | null; mimeType: string | null; thumbnail: string | null };
 function extractMediaDetails(message: WAMessage["message"]): MediaDetails {
   if (!message) return { type: null, mimeType: null, thumbnail: null };
-  const payload = message.imageMessage ? { type: "IMAGE", value: message.imageMessage } :
-    message.videoMessage ? { type: "VIDEO", value: message.videoMessage } :
-    message.documentMessage ? { type: "DOCUMENT", value: message.documentMessage } :
-    message.audioMessage ? { type: "AUDIO", value: message.audioMessage } :
-    message.stickerMessage ? { type: "STICKER", value: message.stickerMessage } : null;
+  const content = message.ephemeralMessage?.message ?? message.viewOnceMessage?.message ?? message;
+  const payload = content.imageMessage ? { type: "IMAGE", value: content.imageMessage } :
+    content.videoMessage ? { type: "VIDEO", value: content.videoMessage } :
+    content.documentMessage ? { type: "DOCUMENT", value: content.documentMessage } :
+    content.audioMessage ? { type: "AUDIO", value: content.audioMessage } :
+    content.stickerMessage ? { type: "STICKER", value: content.stickerMessage } : null;
   if (!payload) return { type: null, mimeType: null, thumbnail: null };
   const raw = "jpegThumbnail" in payload.value ? payload.value.jpegThumbnail : undefined;
   const thumbnail = raw && raw.length <= 48_000 ? Buffer.from(raw).toString("base64") : null;
