@@ -12,7 +12,7 @@ import { summarizeEligibleGroups, summarizeGroup } from "../ai/summarizer.js";
 import { getGroupSendPermission, getSocket, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, setStatusWatcherContact, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
 import { refreshGroupParticipantNames } from "../whatsapp/processor.js";
-import { authenticateApiRequest, registerAuthRoutes } from "./auth.js";
+import { authenticateApiRequest, registerAuthRoutes, safeEqual } from "./auth.js";
 
 function nextScheduledOccurrence(previous: Date, recurrence: string): Date {
   const next = new Date(previous);
