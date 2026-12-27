@@ -5,9 +5,8 @@ import { BufferJSON, downloadContentFromMessage } from "@whiskeysockets/baileys"
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { aiActivity, aiOutputs, automationRules, chats, dailyDigests, messageJobs, messages, scheduledMessages, statusWatchers } from "../db/schema.js";
-import { draftReply } from "../ai/drafter.js";
-import { generateText } from "ai";
-import { aiConfig, getAIModel } from "../ai/provider.js";
+import { draftReply, draftReplyDetailed } from "../ai/drafter.js";
+import { generateAIText } from "../ai/runner.js";
 import { summarizeEligibleGroups, summarizeGroup } from "../ai/summarizer.js";
 import { getGroupSendPermission, getSocket, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, setStatusWatcherContact, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
@@ -657,10 +656,15 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const [trigger] = await db.select().from(messages).where(eq(messages.id, output.triggerMessageId ?? "")).limit(1);
     if (!trigger) return reply.code(404).send({ error: "Original message no longer exists" });
     try {
-      const content = await draftReply(output.chatJid, trigger.content, trigger.id);
-      await db.update(aiOutputs).set({ content, provider: aiConfig.provider, model: aiConfig.model }).where(and(eq(aiOutputs.id, output.id), eq(aiOutputs.status, "PENDING")));
-      await db.insert(aiActivity).values({ chatJid: output.chatJid, outputId: output.id, action: "DRAFT_REGENERATED", provider: aiConfig.provider, model: aiConfig.model });
-      return { content };
+      const generated = await draftReplyDetailed(output.chatJid, trigger.content, trigger.id);
+      await db.update(aiOutputs).set({
+        content: generated.content, provider: generated.provider, model: generated.model
+      }).where(and(eq(aiOutputs.id, output.id), eq(aiOutputs.status, "PENDING")));
+      await db.insert(aiActivity).values({
+        chatJid: output.chatJid, outputId: output.id, action: "DRAFT_REGENERATED",
+        provider: generated.provider, model: generated.model
+      });
+      return { content: generated.content };
     } catch (error) { request.log.error(error); return reply.code(502).send({ error: "Regeneration failed" }); }
   });
   app.post("/api/outputs/:id/dismiss", async (request, reply) => {
@@ -675,19 +679,17 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.post("/api/ai/test", async (request, reply) => {
     const startedAt = Date.now();
     try {
-      const result = await generateText({
-        model: getAIModel(),
-        system: "You are checking that an AI text-generation provider is reachable. Reply with the exact words: AI connection successful.",
+      const result = await generateAIText({
+        instructions: "You are checking that an AI text-generation provider is reachable. Reply with the exact words: AI connection successful.",
         prompt: "Return the requested confirmation.",
-        maxOutputTokens: 24,
-        abortSignal: AbortSignal.timeout(aiConfig.timeoutMs)
+        maxOutputTokens: 24
       });
       const latencyMs = Date.now() - startedAt;
       await db.insert(aiActivity).values({
-        action: "AI_TEST", provider: aiConfig.provider, model: aiConfig.model,
+        action: "AI_TEST", provider: result.provider, model: result.model,
         detail: `Provider responded in ${latencyMs} ms`
       });
-      return { success: true, provider: aiConfig.provider, model: aiConfig.model, latencyMs, response: result.text.trim() };
+      return { success: true, provider: result.provider, model: result.model, latencyMs, response: result.text.trim() };
     } catch (error) {
       request.log.error({ err: error }, "AI provider test failed");
       return reply.code(502).send({ error: "AI provider test failed. Check the provider key and model settings in Render." });
