@@ -8,19 +8,22 @@ import { aiConfig } from "../ai/provider.js";
 import { extractMessageText, messageTimestampSeconds } from "./text.js";
 import { getSocket } from "./socket.js";
 const MAX_AGE_MS = 2 * 60_000;
-type MediaDetails = { type: string | null; mimeType: string | null; thumbnail: string | null };
+type MediaDetails = { type: string | null; mimeType: string | null; thumbnail: string | null; duration: number | null; fileName: string | null };
 function extractMediaDetails(message: WAMessage["message"]): MediaDetails {
-  if (!message) return { type: null, mimeType: null, thumbnail: null };
+  if (!message) return { type: null, mimeType: null, thumbnail: null, duration: null, fileName: null };
   const content = message.ephemeralMessage?.message ?? message.viewOnceMessage?.message ?? message;
   const payload = content.imageMessage ? { type: "IMAGE", value: content.imageMessage } :
     content.videoMessage ? { type: "VIDEO", value: content.videoMessage } :
     content.documentMessage ? { type: "DOCUMENT", value: content.documentMessage } :
     content.audioMessage ? { type: "AUDIO", value: content.audioMessage } :
     content.stickerMessage ? { type: "STICKER", value: content.stickerMessage } : null;
-  if (!payload) return { type: null, mimeType: null, thumbnail: null };
+  if (!payload) return { type: null, mimeType: null, thumbnail: null, duration: null, fileName: null };
   const raw = "jpegThumbnail" in payload.value ? payload.value.jpegThumbnail : undefined;
   const thumbnail = raw && raw.length <= 48_000 ? Buffer.from(raw).toString("base64") : null;
-  return { type: payload.type, mimeType: payload.value.mimetype ?? null, thumbnail };
+  const details = payload.value as { seconds?: number; fileName?: string };
+  return { type: payload.type, mimeType: payload.value.mimetype ?? null, thumbnail,
+    duration: Number.isFinite(details.seconds) ? Math.max(0, Math.floor(details.seconds!)) : null,
+    fileName: typeof details.fileName === "string" ? details.fileName.slice(0, 255) : null };
 }
 
 let active = 0;
@@ -55,7 +58,8 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
   const isGroup = jid.endsWith("@g.us");
   if (!isGroup && !jid.endsWith("@s.whatsapp.net") && !jid.endsWith("@lid")) return;
   const media = extractMediaDetails(message.message);
-  const content = extractMessageText(message.message) || (media.type ? `[${media.type}]` : "");
+  const mediaLabel = media.type === "IMAGE" ? "[Picture]" : media.type === "VOICE_NOTE" ? `[Voice note${media.duration ? ` · ${media.duration} seconds` : ""}]` : media.type === "STICKER" ? "[Sticker]" : media.type === "VIDEO" ? "[Video]" : media.type === "DOCUMENT" ? `[Document${media.fileName ? ` · ${media.fileName}` : ""}]` : media.type === "AUDIO" ? "[Audio]" : "";
+  const content = extractMessageText(message.message) || mediaLabel;
   if (!content) return;
   const fromMe = message.key.fromMe === true;
   const senderJid = message.key.participant ?? jid;
@@ -68,7 +72,8 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
       .onConflictDoUpdate({ target: chats.jid, set: { name: chatName, lastMessageAt: timestamp } });
     const inserted = await db.insert(messages).values({
       id, chatJid: jid, senderJid, senderName, content, fromMe, timestamp,
-      mediaType: media.type, mediaMimeType: media.mimeType, mediaThumbnail: media.thumbnail
+      mediaType: media.type, mediaMimeType: media.mimeType, mediaThumbnail: media.thumbnail,
+      mediaDuration: media.duration, mediaFileName: media.fileName
     }).onConflictDoNothing().returning({ id: messages.id });
     if (!inserted.length) return;
     if (fromMe || Date.now() - timestamp.getTime() > MAX_AGE_MS || timestamp.getTime() > Date.now() + 60_000) return;
