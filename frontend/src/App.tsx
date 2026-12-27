@@ -27,11 +27,11 @@ export default function App() {
   const [connected, setConnected] = useState(Boolean(config.backend && config.key));
   const [tab, setTab] = useState<Tab>("chats");
   const [status, setStatus] = useState<WhatsAppStatus | null>(null);
-  const [drafts, setDrafts] = useState<Output[]>([]);
+  const [drafts] = useState<Output[]>([]);
   const [summaries, setSummaries] = useState<Output[]>([]);
   const [dailyDigests, setDailyDigests] = useState<DailyDigest[]>([]);
   const [chats, setChats] = useState<Chat[]>([]);
-  const [activity, setActivity] = useState<Activity[]>([]);
+  const [activity] = useState<Activity[]>([]);
   const [messageHistory, setMessageHistory] = useState<MessageRecord[]>([]);
   const [historySearch, setHistorySearch] = useState("");
   const [messageSearch, setMessageSearch] = useState("");
