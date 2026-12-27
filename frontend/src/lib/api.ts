@@ -182,6 +182,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     localStorage.setItem(tokenStorageKey(accountId), token);
     localStorage.setItem(sessionIdStorageKey(accountId), loginPayload.sessionId);
     sessionStorage.removeItem(bootstrapStorageKey(accountId));
+    window.dispatchEvent(new Event("wa-auth-established"));
   }
   const response = await fetch(`${config.backend}${path}`, {
     ...init, headers: { ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}), Authorization: `Bearer ${token}`, ...init.headers }
