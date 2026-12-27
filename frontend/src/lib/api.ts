@@ -30,6 +30,28 @@ const ACCOUNT_LABEL_MIGRATION_KEY = "wa-assistant-account-labels-v1";
 const SESSION_TOKEN_PREFIX = "wa-assistant-session:";
 const SESSION_ID_PREFIX = "wa-assistant-session-id:";
 const BOOTSTRAP_KEY_PREFIX = "wa-assistant-bootstrap:";
+const SEND_REQUEST_PREFIX = "wa-assistant-send:";
+async function sendRequestStorageKey(identity: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
+  const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return SEND_REQUEST_PREFIX + hash;
+}
+export async function getSendRequestKey(identity: string): Promise<string> {
+  const storageKey = await sendRequestStorageKey(identity);
+  const existing = sessionStorage.getItem(storageKey);
+  if (existing) return existing;
+  const keys = Object.keys(sessionStorage).filter((key) => key.startsWith(SEND_REQUEST_PREFIX));
+  while (keys.length >= 100) {
+    const oldest = keys.shift();
+    if (oldest) sessionStorage.removeItem(oldest);
+  }
+  const requestId = crypto.randomUUID();
+  sessionStorage.setItem(storageKey, requestId);
+  return requestId;
+}
+export async function clearSendRequestKey(identity: string): Promise<void> {
+  sessionStorage.removeItem(await sendRequestStorageKey(identity));
+}
 export type AccountProfile = { id: string; name: string; backend: string };
 export type DeviceSession = { id: string; deviceName: string; createdAt: string; lastSeenAt: string; expiresAt: string };
 const bootstrapStorageKey = (id: string) => BOOTSTRAP_KEY_PREFIX + id;
