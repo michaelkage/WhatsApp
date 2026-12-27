@@ -578,3 +578,21 @@ button, .primary, .secondary, .quiet-btn, .text-btn { touch-action: manipulation
   .conversation-tabs { padding:6px 7px; }
   .conversation-tabs button { min-height:34px; }
 }
+
+
+/* Compact service diagnostics */
+.system-diagnostics-modal { max-width:620px; }
+.system-diagnostics-actions { display:flex; justify-content:flex-end; margin:10px 0; }
+.system-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:12px 0 18px; }
+.system-metrics article { min-width:0; display:grid; gap:5px; padding:12px; border:1px solid var(--line); border-radius:9px; background:rgba(255,255,255,.025); }
+.system-metrics small,.system-queue-list h3,.system-failed-list h3 { color:var(--muted); font-size:10px; text-transform:uppercase; letter-spacing:.08em; }
+.system-metrics strong { font-size:15px; overflow-wrap:anywhere; }
+.system-queue-list,.system-failed-list { display:grid; gap:7px; margin-top:14px; }
+.system-queue-list h3,.system-failed-list h3 { margin:0 0 3px; }
+.system-queue-list > div { display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border:1px solid var(--line); border-radius:7px; font-size:12px; }
+.system-failed-list article { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px; border:1px solid var(--line); border-radius:8px; }
+.system-failed-list article > div { display:grid; min-width:0; gap:4px; }
+.system-failed-list strong { font-size:11px; overflow-wrap:anywhere; }
+.system-failed-list small { color:var(--muted); font-size:10px; overflow-wrap:anywhere; }
+.system-clean-state { margin-top:16px; color:var(--muted); font-size:12px; }
+@media(max-width:520px) { .system-metrics { grid-template-columns:1fr 1fr; } }
