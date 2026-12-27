@@ -1,11 +1,11 @@
-import { boolean, index, integer, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { boolean, check, index, integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
 
 export const baileysAuth = pgTable("baileys_auth", {
   id: text("id").primaryKey(),
   data: text("data").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
 });
-
 export const chats = pgTable("chats", {
   jid: text("jid").primaryKey(),
   name: text("name").notNull(),
@@ -15,8 +15,11 @@ export const chats = pgTable("chats", {
   customPrompt: text("custom_prompt"),
   lastMessageAt: timestamp("last_message_at", { withTimezone: true }),
   lastReadAt: timestamp("last_read_at", { withTimezone: true })
-}, (t) => [index("chats_last_message_idx").on(t.lastMessageAt)]);
-
+}, (t) => [
+  index("chats_last_message_idx").on(t.lastMessageAt),
+  check("chats_reply_mode_check", sql`${t.replyMode} in ('DRAFT_ONLY','AUTO_REPLY','IGNORE')`),
+  check("chats_summary_threshold_check", sql`${t.autoSummaryThreshold} between 5 and 500`)
+]);
 export const messages = pgTable("messages", {
   id: text("id").primaryKey(),
   chatJid: text("chat_jid").notNull().references(() => chats.jid, { onDelete: "cascade" }),
@@ -30,7 +33,6 @@ export const messages = pgTable("messages", {
   index("messages_chat_time_idx").on(t.chatJid, t.timestamp),
   index("messages_unsummarized_idx").on(t.chatJid, t.isSummarized, t.timestamp)
 ]);
-
 export const aiOutputs = pgTable("ai_outputs", {
   id: serial("id").primaryKey(),
   chatJid: text("chat_jid").notNull().references(() => chats.jid, { onDelete: "cascade" }),
@@ -43,9 +45,10 @@ export const aiOutputs = pgTable("ai_outputs", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
 }, (t) => [
   index("ai_outputs_queue_idx").on(t.type, t.status, t.createdAt),
-  index("ai_outputs_chat_idx").on(t.chatJid, t.createdAt)
+  index("ai_outputs_chat_idx").on(t.chatJid, t.createdAt),
+  check("ai_outputs_type_check", sql`${t.type} in ('DRAFT','SUMMARY')`),
+  check("ai_outputs_status_check", sql`${t.status} in ('PENDING','SENDING','SENT','AUTO_SENT','DISMISSED')`)
 ]);
-
 export const aiActivity = pgTable("ai_activity", {
   id: serial("id").primaryKey(),
   chatJid: text("chat_jid").references(() => chats.jid, { onDelete: "set null" }),
@@ -57,7 +60,6 @@ export const aiActivity = pgTable("ai_activity", {
   detail: text("detail"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
 }, (t) => [index("ai_activity_created_idx").on(t.createdAt)]);
-
 export type Chat = typeof chats.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type AIOutput = typeof aiOutputs.$inferSelect;

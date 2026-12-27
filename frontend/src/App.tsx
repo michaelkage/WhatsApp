@@ -11,7 +11,6 @@ import { api, clearConfig, savedConfig, saveConfig, type Activity, type Chat, ty
 type Tab = "drafts" | "summaries" | "chats" | "activity";
 const fmt = (value: string) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 const modeLabel: Record<ReplyMode, string> = { DRAFT_ONLY: "Draft", AUTO_REPLY: "Auto", IGNORE: "Ignore" };
-
 export default function App() {
   const [config, setConfig] = useState(savedConfig);
   const [backend, setBackend] = useState(config.backend);
@@ -32,22 +31,23 @@ export default function App() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [promptDraft, setPromptDraft] = useState("");
   const [thresholdDraft, setThresholdDraft] = useState("30");
-
   const refresh = useCallback(async () => {
     if (!connected) return;
     try {
       const [s, d, g, c, a] = await Promise.all([
-        api<WhatsAppStatus>("/api/whatsapp/status"),
-        api<Output[]>("/api/outputs?type=DRAFT&status=PENDING"),
-        api<Output[]>("/api/outputs?type=SUMMARY&limit=60"),
-        api<Chat[]>("/api/chats"),
-        api<Activity[]>("/api/activity")
+        api<WhatsAppStatus>("/api/whatsapp/status"), api<Output[]>("/api/outputs?type=DRAFT&status=PENDING"),
+        api<Output[]>("/api/outputs?type=SUMMARY&limit=60"), api<Chat[]>("/api/chats"), api<Activity[]>("/api/activity")
       ]);
       setStatus(s); setDrafts(d); setSummaries(g); setChats(c); setActivity(a); setError("");
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load dashboard"); }
   }, [connected]);
   useEffect(() => { void refresh(); if (!connected) return; const timer = window.setInterval(() => void refresh(), 12_000); return () => window.clearInterval(timer); }, [refresh, connected]);
   const filteredChats = useMemo(() => chats.filter((c) => `${c.name} ${c.jid}`.toLowerCase().includes(search.toLowerCase())), [chats, search]);
+  const summaryGroups = useMemo(() => {
+    const grouped = new Map<string, Output[]>();
+    for (const item of summaries) grouped.set(item.chatName, [...(grouped.get(item.chatName) ?? []), item]);
+    return [...grouped.entries()];
+  }, [summaries]);
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 2600); };
   const run = async (id: string, fn: () => Promise<void>) => {
     setBusy(id); setError("");
@@ -55,20 +55,15 @@ export default function App() {
     catch (e) { setError(e instanceof Error ? e.message : "Something went wrong"); }
     finally { setBusy(null); }
   };
-  if (!connected) return <main className="login-wrap">
-    <div className="login-card">
-      <div className="brand-mark"><MessageCircle size={24} /></div>
-      <div className="eyebrow">PRIVATE INSTANCE / AUTH GATE</div>
-      <h1>Your WhatsApp.<br /><span>Your rules.</span></h1>
-      <p className="muted">Connect to your private assistant dashboard. Your API key stays in this browser.</p>
-      <form onSubmit={(e) => { e.preventDefault(); saveConfig(backend.trim(), key.trim()); setConfig(savedConfig()); setConnected(true); }}>
-        <label>Backend URL</label><input required type="url" placeholder="https://your-api.onrender.com" value={backend} onChange={(e) => setBackend(e.target.value)} />
-        <label>Application API key</label><input required type="password" minLength={24} placeholder="Your APP_API_KEY" value={key} onChange={(e) => setKey(e.target.value)} />
-        <button className="primary full" type="submit"><KeyRound size={16} /> Open dashboard <ChevronRight size={16} /></button>
-      </form>
-      <div className="login-foot"><ShieldCheck size={15} /> No account is created. This is your private control panel.</div>
-    </div>
-  </main>;
+  if (!connected) return <main className="login-wrap"><div className="login-card">
+    <div className="brand-mark"><MessageCircle size={24} /></div><div className="eyebrow">PRIVATE INSTANCE / AUTH GATE</div>
+    <h1>Your WhatsApp.<br /><span>Your rules.</span></h1><p className="muted">Connect to your private assistant dashboard. Your API key stays in this browser.</p>
+    <form onSubmit={(e) => { e.preventDefault(); saveConfig(backend.trim(), key.trim()); setConfig(savedConfig()); setConnected(true); }}>
+      <label>Backend URL</label><input required type="url" placeholder="https://your-api.onrender.com" value={backend} onChange={(e) => setBackend(e.target.value)} />
+      <label>Application API key</label><input required type="password" minLength={24} placeholder="Your APP_API_KEY" value={key} onChange={(e) => setKey(e.target.value)} />
+      <button className="primary full" type="submit"><KeyRound size={16} /> Open dashboard <ChevronRight size={16} /></button>
+    </form><div className="login-foot"><ShieldCheck size={15} /> No account is created. This is your private control panel.</div>
+  </div></main>;
 
   const updateMode = async (chat: Chat, replyMode: ReplyMode) => {
     await api(`/api/chats/${encodeURIComponent(chat.jid)}`, { method: "PATCH", body: JSON.stringify({ replyMode }) });
@@ -99,7 +94,7 @@ export default function App() {
         <span className={status?.state === "connected" ? "state-pill online" : "state-pill"}>{status?.state ?? "checking"}</span>
         {status?.state === "connected" && <button className="quiet-btn" onClick={() => { if (confirm("Log out this WhatsApp session? You will need to link it again.")) void run("logout", async () => { await api("/api/whatsapp/logout", { method: "POST" }); notify("WhatsApp logged out."); }); }}>Log out WhatsApp</button>}
         {status?.state !== "connected" && <div className="pair-area">{status?.qr && <div className="qr"><QRCodeSVG value={status.qr} size={132} bgColor="#ffffff" fgColor="#111815" /></div>}
-          <div className="pair-controls"><small>{status?.qr ? "SCAN WITH WHATSAPP" : "PAIR WITH PHONE NUMBER"}</small><div className="pair-row"><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="2348012345678" /><button className="secondary" disabled={!!busy} onClick={() => void run("pair", async () => { const result = await api<{ code: string }>("/api/whatsapp/pair-code", { method: "POST", body: JSON.stringify({ phoneNumber: phone }) }); setPairCode(result.code); })}>Get code</button></div>{pairCode && <div className="pair-code">{pairCode}</div>}<p>Use your full international number, without the + sign.</p></div>
+          <div className="pair-controls"><small>{status?.qr ? "SCAN WITH WHATSAPP" : "PAIR WITH PHONE NUMBER"}</small><div className="pair-row"><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="2348012345678" /><button className="secondary" disabled={!!busy || status?.state !== "qr_ready"} onClick={() => void run("pair", async () => { const result = await api<{ code: string }>("/api/whatsapp/pair-code", { method: "POST", body: JSON.stringify({ phoneNumber: phone }) }); setPairCode(result.code); })}>Get code</button></div>{pairCode && <div className="pair-code">{pairCode}</div>}<p>Use your full international number, without the + sign. Wait until the QR state appears before requesting a code.</p></div>
         </div>}
       </section>
       {error && <div className="error-banner"><CircleHelp size={16} /> {error}<button onClick={() => setError("")}><X size={15} /></button></div>}
@@ -107,7 +102,7 @@ export default function App() {
         {drafts.length === 0 ? <Empty icon={<Sparkles />} title="Nothing waiting" body="New incoming messages will appear here as editable reply drafts." /> : <div className="draft-list">{drafts.map((item) => <DraftCard key={item.id} item={item} busy={busy === `draft-${item.id}`} onSend={(content) => run(`draft-${item.id}`, async () => { await api(`/api/outputs/${item.id}/send`, { method: "POST", body: JSON.stringify({ editedContent: content }) }); notify("Reply sent."); })} onRegenerate={() => run(`draft-${item.id}`, async () => { await api(`/api/outputs/${item.id}/regenerate`, { method: "POST" }); notify("Draft regenerated."); })} onDismiss={() => run(`draft-${item.id}`, async () => { await api(`/api/outputs/${item.id}/dismiss`, { method: "POST" }); notify("Draft dismissed."); })} />)}</div>}
       </section>}
       {tab === "summaries" && <section className="content"><div className="section-head"><div><div className="eyebrow">GROUP INTELLIGENCE</div><h2>Recent summaries</h2><p>Automatic threshold summaries, daily digests and on-demand recaps.</p></div></div>
-        {summaries.length === 0 ? <Empty icon={<FileText />} title="No summaries yet" body="Group summaries appear when a group reaches its threshold or you request one." /> : <div className="summary-list">{summaries.map((item) => <article className="summary-card" key={item.id}><div className="summary-top"><div><span className="tag">GROUP SUMMARY</span><h3>{item.chatName}</h3></div><time>{fmt(item.createdAt)}</time></div><div className="summary-body">{item.content}</div><div className="summary-foot"><span>{item.model ?? "AI summary"}</span><button className="text-btn" onClick={() => void navigator.clipboard.writeText(item.content)}><FileText size={14} /> Copy summary</button></div></article>)}</div>}
+        {summaries.length === 0 ? <Empty icon={<FileText />} title="No summaries yet" body="Group summaries appear when a group reaches its threshold or you request one." /> : <div className="summary-list">{summaryGroups.map(([name, items]) => <section className="summary-group" key={name}><div className="summary-group-title">{name}<span>{items.length} {items.length === 1 ? "summary" : "summaries"}</span></div>{items.map((item) => <article className="summary-card" key={item.id}><div className="summary-top"><div><span className="tag">GROUP SUMMARY</span><h3>{item.chatName}</h3></div><time>{fmt(item.createdAt)}</time></div><div className="summary-body">{item.content}</div><div className="summary-foot"><span>{item.model ?? "AI summary"}</span><button className="text-btn" onClick={() => void navigator.clipboard.writeText(item.content)}><FileText size={14} /> Copy summary</button></div></article>)}</section>)}</div>}
       </section>}
       {tab === "chats" && <section className="content"><div className="section-head"><div><div className="eyebrow">BEHAVIOUR PER CONVERSATION</div><h2>Your chats</h2><p>Every new chat starts in Draft mode. Auto is always an explicit choice.</p></div></div>
         <div className="search-box"><Search size={16} /><input placeholder="Search names or numbers..." value={search} onChange={(e) => setSearch(e.target.value)} /></div>

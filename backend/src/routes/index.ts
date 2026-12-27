@@ -43,7 +43,6 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     unsummarizedCount: sql<number>`count(*) filter (where ${messages.isSummarized} = false)::int`
   }).from(chats).leftJoin(messages, eq(messages.chatJid, chats.jid))
     .groupBy(chats.jid).orderBy(desc(chats.lastMessageAt)));
-
   app.patch("/api/chats/:jid", async (request, reply) => {
     const params = jidParams.safeParse(request.params);
     const body = z.object({
@@ -107,16 +106,16 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(503).send({ error: "WhatsApp is not connected" });
     }
     const content = body.data.editedContent ?? claimed.content;
-    try {
-      await socket.sendMessage(claimed.chatJid, { text: content });
-      await db.update(aiOutputs).set({ content, status: "SENT" }).where(eq(aiOutputs.id, claimed.id));
-      await db.insert(aiActivity).values({ chatJid: claimed.chatJid, outputId: claimed.id, triggerMessageId: claimed.triggerMessageId, action: "SENT" });
-      return { success: true };
-    } catch (error) {
-      request.log.error(error);
-      await db.update(aiOutputs).set({ status: "PENDING" }).where(eq(aiOutputs.id, claimed.id));
-      return reply.code(502).send({ error: "WhatsApp send failed; verify the conversation before retrying" });
+    try { await socket.sendMessage(claimed.chatJid, { text: content }); }
+    catch (error) {
+      request.log.error({ err: error }, "WhatsApp send outcome uncertain");
+      // Keep SENDING: the transport may have accepted the message before the connection failed.
+      // This prevents an accidental duplicate if the user retries without checking WhatsApp.
+      return reply.code(502).send({ error: "Send outcome is uncertain. Check WhatsApp before taking further action." });
     }
+    await db.update(aiOutputs).set({ content, status: "SENT" }).where(eq(aiOutputs.id, claimed.id));
+    await db.insert(aiActivity).values({ chatJid: claimed.chatJid, outputId: claimed.id, triggerMessageId: claimed.triggerMessageId, action: "SENT" });
+    return { success: true };
   });
   app.post("/api/outputs/:id/regenerate", async (request, reply) => {
     const params = outputParams.safeParse(request.params);

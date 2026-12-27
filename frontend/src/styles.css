@@ -1,7 +1,7 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
+/* Existing dashboard styles */
 :root { font-family: "DM Sans", sans-serif; color: #e9f0eb; background: #090d0b; font-synthesis: none; text-rendering: optimizeLegibility; }
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; min-height: 100vh; }
@@ -88,6 +88,9 @@ textarea { resize: vertical; line-height: 1.55; }
 .summary-top h3 { margin: 8px 0 0; font-size: 13px; }
 .summary-body { color: #bdc9c0; white-space: pre-wrap; line-height: 1.65; font-size: 12px; margin: 15px 0; }
 .summary-foot { border-top: 1px solid #26332c; padding-top: 10px; display: flex; justify-content: space-between; align-items: center; color: #6f8376; font: 9px "DM Mono", monospace; }
+.summary-group { display: grid; gap: 9px; }
+.summary-group-title { display: flex; justify-content: space-between; align-items: center; color: #a7e8bc; font-size: 12px; padding: 8px 2px 0; }
+.summary-group-title span { color: #70877a; font: 9px "DM Mono", monospace; }
 .search-box { max-width: 400px; display: flex; align-items: center; gap: 8px; border: 1px solid #29372f; background: #0c120f; border-radius: 7px; padding-left: 11px; color: #708479; margin-bottom: 14px; }
 .search-box input { border: 0; background: transparent; }
 .chat-main { display: flex; align-items: center; gap: 11px; }
