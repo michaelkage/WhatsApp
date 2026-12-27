@@ -7,9 +7,8 @@ import { aiActivity, aiOutputs, chats, messages } from "../db/schema.js";
 import { draftReply } from "../ai/drafter.js";
 import { aiConfig } from "../ai/provider.js";
 import { summarizeEligibleGroups, summarizeGroup } from "../ai/summarizer.js";
-import { getWhatsAppStatus, logoutWhatsApp, requestPairingCode } from "../whatsapp/socket.js";
+import { getWhatsAppStatus, logoutWhatsApp, requestPairingCode, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
-
 function safeEqual(a: string, b: string): boolean {
   const left = Buffer.from(a); const right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
@@ -20,7 +19,6 @@ async function auth(request: FastifyRequest, reply: FastifyReply): Promise<void>
 }
 const jidParams = z.object({ jid: z.string().min(3).max(180) });
 const outputParams = z.object({ id: z.coerce.number().int().positive() });
-
 export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.get("/health", async (_request, reply) => reply.code(200).send({ status: "ok", whatsapp: getWhatsAppStatus().state }));
   app.addHook("preHandler", async (request, reply) => {
@@ -28,6 +26,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     await auth(request, reply);
   });
   app.get("/api/whatsapp/status", async () => getWhatsAppStatus());
+  app.post("/api/whatsapp/connect", async () => { await startWhatsApp(); return getWhatsAppStatus(); });
   app.post("/api/whatsapp/pair-code", async (request, reply) => {
     const parsed = z.object({ phoneNumber: z.string().min(8).max(24) }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "A valid international phone number is required" });
@@ -109,8 +108,6 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     try { await socket.sendMessage(claimed.chatJid, { text: content }); }
     catch (error) {
       request.log.error({ err: error }, "WhatsApp send outcome uncertain");
-      // Keep SENDING: the transport may have accepted the message before the connection failed.
-      // This prevents an accidental duplicate if the user retries without checking WhatsApp.
       return reply.code(502).send({ error: "Send outcome is uncertain. Check WhatsApp before taking further action." });
     }
     await db.update(aiOutputs).set({ content, status: "SENT" }).where(eq(aiOutputs.id, claimed.id));
@@ -125,7 +122,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const [trigger] = await db.select().from(messages).where(eq(messages.id, output.triggerMessageId ?? "")).limit(1);
     if (!trigger) return reply.code(404).send({ error: "Original message no longer exists" });
     try {
-      const content = await draftReply(output.chatJid, trigger.content);
+      const content = await draftReply(output.chatJid, trigger.content, trigger.id);
       await db.update(aiOutputs).set({ content, provider: aiConfig.provider, model: aiConfig.model }).where(and(eq(aiOutputs.id, output.id), eq(aiOutputs.status, "PENDING")));
       await db.insert(aiActivity).values({ chatJid: output.chatJid, outputId: output.id, action: "DRAFT_REGENERATED", provider: aiConfig.provider, model: aiConfig.model });
       return { content };

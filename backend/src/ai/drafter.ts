@@ -1,14 +1,17 @@
 import { generateText } from "ai";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { chats, messages } from "../db/schema.js";
 import { aiConfig, getAIModel } from "./provider.js";
 import { withAIConcurrency } from "./limit.js";
 
-export async function draftReply(chatJid: string, incomingText: string): Promise<string> {
+export async function draftReply(chatJid: string, incomingText: string, triggerMessageId?: string): Promise<string> {
   const [chat] = await db.select().from(chats).where(eq(chats.jid, chatJid)).limit(1);
   const history = await db.select().from(messages)
-    .where(eq(messages.chatJid, chatJid)).orderBy(desc(messages.timestamp)).limit(18);
+    .where(triggerMessageId
+      ? and(eq(messages.chatJid, chatJid), ne(messages.id, triggerMessageId))
+      : eq(messages.chatJid, chatJid))
+    .orderBy(desc(messages.timestamp)).limit(18);
   const transcript = history.reverse().map((m) =>
     `${m.fromMe ? "Me" : m.senderName}: ${m.content.slice(0, 1500)}`
   ).join("\n");

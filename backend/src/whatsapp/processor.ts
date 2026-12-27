@@ -62,7 +62,7 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
         .catch((error) => console.error("Threshold summary failed:", error));
     }
     if (chat.replyMode === "IGNORE") return;
-    const reply = await draftReply(jid, content);
+    const reply = await draftReply(jid, content, id);
     if (!reply) return;
     const [latestChat] = await db.select({ replyMode: chats.replyMode }).from(chats).where(eq(chats.jid, jid)).limit(1);
     if (!latestChat || latestChat.replyMode === "IGNORE") return;
