@@ -127,7 +127,7 @@ export default function App() {
     const markVisibleMessagesRead = () => {
       const jid = encodeURIComponent(selectedChatJid);
       void api<{ whatsappRead: boolean }>(`/api/chats/${jid}/read`, { method: "POST" })
-        .then(() => setChats((current) => current.map((chat) => chat.jid === selectedChatJid ? { ...chat, unreadCount: 0 } : chat)))
+        .then((result) => { if (result.whatsappRead) setChats((current) => current.map((chat) => chat.jid === selectedChatJid ? { ...chat, unreadCount: 0 } : chat)); })
         .catch(() => undefined);
     };
     markVisibleMessagesRead();
