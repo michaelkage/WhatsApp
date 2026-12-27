@@ -55,6 +55,7 @@ export function getAccountProfiles(): AccountProfile[] {
         localStorage.setItem(ACCOUNT_LABEL_MIGRATION_KEY, "done");
       }
       localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(valid));
+      localStorage.removeItem(API_KEY);
       return valid;
     }
   } catch { /* migrate legacy browser configuration below */ }
