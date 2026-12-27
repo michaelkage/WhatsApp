@@ -89,9 +89,10 @@ The backend will not be able to generate AI replies until a valid provider key i
 ## Uptime and scheduled summaries
 
 - Add the backend `/health` URL to UptimeRobot with a 10-minute interval. The response includes the WhatsApp connection state.
-- Add a daily cron job (for example, cron-job.org) calling `POST https://YOUR-BACKEND/api/cron/daily-digest`.
+- Add a daily cron job (for example, cron-job.org) calling `POST https://YOUR-BACKEND/api/cron/daily-digest` once per day.
+- Add a second cron job calling `POST https://YOUR-BACKEND/api/cron/dispatch` every minute to send due scheduled messages. Both endpoints require the `x-cron-secret: YOUR_CRON_SECRET` header.
 - Add request header `x-cron-secret: YOUR_CRON_SECRET`.
-- The daily endpoint summarizes groups with at least five unsummarized messages from the last 24 hours, then removes messages older than seven days.
+- The daily endpoint creates one consolidated report from the last 24 hours across groups marked **Digest on**, including groups with at least five unsummarized messages, then removes messages older than seven days. The dispatch endpoint sends due scheduled messages and retries dispatches left in a sending state for more than five minutes.
 
 **Hosting limit:** Render Free services can spin down. Periodic health checks may reduce idle spin-down, but do not guarantee an always-on WhatsApp WebSocket. A Render restart interrupts the connection briefly; reconnect is automatic after ordinary disconnects. The V8 heap cap is not a guarantee of total process RSS.
 
@@ -115,6 +116,14 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 - `POST /api/chats/:jid/read`
 - `GET /api/chats/:jid/messages`
 - `POST /api/chats/:jid/summarize`
+- `GET /api/outputs?type=DRAFT&status=PENDING&q=search`
+- `GET /api/digests`
+- `GET /api/scheduled-messages`
+- `POST /api/scheduled-messages`
+- `PATCH /api/scheduled-messages/:id/cancel`
+- `GET /api/automation-rules`
+- `POST /api/automation-rules`
+- `PATCH /api/automation-rules/:id`
 - `GET /api/outputs?type=DRAFT&status=PENDING`
 - `POST /api/outputs/:id/send`
 - `POST /api/outputs/:id/regenerate`
@@ -124,21 +133,22 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 
 ## Product direction
 
-The product is a WhatsApp control workspace, not an AI-only chatbot. The intended feature set is grouped into independent tools:
+The product is a WhatsApp control workspace, not an AI-only chatbot. The login screen includes a guided Neon/Supabase + Render setup flow; the Render Blueprint configures the API, while users create their own database project. The intended feature set is grouped into independent tools:
 
 - **Connection:** phone-number pairing, QR fallback, session status and recovery.
 - **Message history:** searchable text archive with a seven-day retention window.
-- **Automation:** per-chat draft, auto-reply and ignore rules; scheduled messages and reusable triggers are planned next.
+- **Automation:** per-chat draft, auto-reply and ignore settings; durable scheduled messages; keyword-triggered reply drafts that require approval; and a cron dispatcher.
 - **Intelligence:** AI drafts, provider choice and group summaries.
 - **Access:** responsive PWA that can be opened from multiple browsers/devices using the same private credentials. Team accounts and role-based access are future work.
 
-Scheduled messages are not implemented yet. They should use a durable Neon-backed queue and a scheduler/cron dispatcher, not browser timers or in-memory jobs. Multiple dashboard devices do not mean multiple independent Baileys sessions; one backend owns the linked WhatsApp companion session.
+Scheduled messages use a durable PostgreSQL queue and an external cron dispatcher, not browser timers or in-memory jobs. Configure the dispatcher cron at one-minute intervals. Keyword rules only create drafts for individual chats; they do not bypass the normal approval flow. Multiple dashboard devices do not mean multiple independent Baileys sessions; one backend owns the linked WhatsApp companion session.
 
 ## Safety and operational notes
 
 - The listener stores WhatsApp history batches and refreshes chat metadata through app-state sync for already-linked sessions. Historical messages are stored as context but never trigger AI replies. Live reply generation ignores status broadcasts, messages from the account owner, non-text messages and messages older than two minutes.
 - Group summaries can still include text messages from the owner.
 - `IGNORE` stores eligible text messages for context/summary but never generates a reply.
+- Group messages are stored and summarized, but the assistant never generates or sends group replies. The API also rejects attempts to enable group auto-reply or send old group drafts.
 - Automatic replies send only after an explicit per-chat `AUTO_REPLY` setting.
 - Baileys is an unofficial WhatsApp Web client. Use it in accordance with WhatsApp's terms; unofficial clients can be restricted. This project is intended for a personal account.
 - Keep AI prompts and message content private. Never put Neon or AI provider keys in the frontend.
