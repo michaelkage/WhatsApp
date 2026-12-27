@@ -14,9 +14,25 @@ A private control panel for a WhatsApp account, built with Baileys, Fastify, Neo
 - The dashboard can be opened on multiple devices using the same private backend URL and API key; the WhatsApp session itself remains one linked companion-device session.
 - AI calls are concurrency-limited; prompt context is bounded and treated as untrusted data. The selected provider key is validated at startup.
 
+## Guided self-hosting setup
+
+The dashboard login screen includes a setup guide for new installations.
+
+1. Choose **Neon** or **Supabase** as the PostgreSQL provider.
+2. Create a project in that provider's dashboard.
+3. Deploy this repository's Render Blueprint. Render creates the API service and generates `APP_API_KEY` and `CRON_SECRET`.
+4. Add the provider's PostgreSQL connection string to Render as `DATABASE_URL`.
+   - Neon: use the pooled connection string (the hostname contains `-pooler`).
+   - Supabase: use the Session Pooler connection string on port 5432.
+5. Add the selected AI provider key, deploy, then enter the Render service URL and `APP_API_KEY` in the dashboard.
+
+The backend uses the standard Node PostgreSQL driver, so both Neon and Supabase PostgreSQL connection strings are supported. The Render Blueprint configures the API service; it does not silently create a Neon or Supabase project in your name. Users sign in to those providers and approve creation in their own accounts. Database migrations run automatically at backend startup and are safe to repeat.
+
+**Important:** Render is the application host, not the database in this setup. Neon or Supabase stores the WhatsApp session and application data. A Render Postgres database is a separate alternative, but is not needed when using either provider above.
+
 ## Local setup
 
-1. Create a Neon project/database and copy its **pooled** connection string (hostname includes `-pooler`) into `backend/.env` as `DATABASE_URL`.
+1. Create a Neon or Supabase PostgreSQL project and copy its pooled/session-pooler connection string into `backend/.env` as `DATABASE_URL`.
 2. Copy the root `.env.example` to `backend/.env`. Set long random values for `APP_API_KEY` and `CRON_SECRET`; configure the API key for your selected AI provider.
 3. Install dependencies and apply the versioned SQL migrations:
 
@@ -63,7 +79,7 @@ The root `render.yaml` defines one Free web service:
 - Health check: `/health`
 - Frontend CORS origin: `https://michaelkage.github.io`
 
-The Blueprint generates `APP_API_KEY` and `CRON_SECRET`. Supply these required values in the Render service Environment page before expecting the backend to work:
+The Blueprint generates `APP_API_KEY` and `CRON_SECRET`. Database migrations run automatically before the API starts. Supply these required values in the Render service Environment page before expecting the backend to work:
 
 - `DATABASE_URL`: Neon pooled connection string.
 - `GOOGLE_GENERATIVE_AI_API_KEY`: Google AI Studio API key (or configure the provider you selected).
