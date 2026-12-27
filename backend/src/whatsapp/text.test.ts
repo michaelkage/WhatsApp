@@ -1,0 +1,21 @@
+import { describe, expect, it } from "vitest";
+import { extractMessageText, messageTimestampSeconds } from "./text.js";
+
+describe("WhatsApp text extraction", () => {
+  it("extracts a plain conversation", () => {
+    expect(extractMessageText({ conversation: "hello" } as never)).toBe("hello");
+  });
+  it("extracts extended text", () => {
+    expect(extractMessageText({ extendedTextMessage: { text: "reply context" } } as never)).toBe("reply context");
+  });
+  it("unwraps ephemeral messages", () => {
+    expect(extractMessageText({ ephemeralMessage: { message: { conversation: "temporary" } } } as never)).toBe("temporary");
+  });
+  it("ignores empty and unsupported messages", () => {
+    expect(extractMessageText({ stickerMessage: {} } as never)).toBeNull();
+    expect(extractMessageText(null)).toBeNull();
+  });
+  it("reads numeric message timestamps", () => {
+    expect(messageTimestampSeconds({ messageTimestamp: 123, key: {} } as never)).toBe(123);
+  });
+});

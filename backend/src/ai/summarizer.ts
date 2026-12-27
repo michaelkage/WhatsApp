@@ -1,0 +1,46 @@
+import { generateText } from "ai";
+import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
+import { db } from "../db/index.js";
+import { aiActivity, aiOutputs, chats, messages } from "../db/schema.js";
+import { aiConfig, getAIModel } from "./provider.js";
+
+type SummaryReason = "threshold" | "daily" | "manual";
+export async function summarizeGroup(chatJid: string, reason: SummaryReason, minimum = 1): Promise<number | null> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${chatJid}))`);
+    const [chat] = await tx.select().from(chats).where(eq(chats.jid, chatJid)).limit(1);
+    if (!chat?.isGroup) return null;
+    const filters = [eq(messages.chatJid, chatJid), eq(messages.isSummarized, false)];
+    if (reason === "daily") filters.push(gte(messages.timestamp, new Date(Date.now() - 86_400_000)));
+    const pending = await tx.select().from(messages).where(and(...filters)).orderBy(asc(messages.timestamp)).limit(250);
+    if (pending.length < minimum) return null;
+    const transcript = pending.map((m) => `[${m.timestamp.toISOString()}] ${m.senderName}: ${m.content}`).join("\n");
+    const generated = await generateText({
+      model: getAIModel(),
+      system: "Summarize this WhatsApp group conversation factually and concisely. Never invent decisions or action owners. Use exactly these headings: Key Topics, Decisions Made, Action Items / Questions for Me. Under each heading use bullets; write 'None noted' when empty.",
+      prompt: `Group: ${chat.name}\nReason: ${reason}\n\nMessages:\n${transcript}`,
+      maxOutputTokens: aiConfig.maxOutputTokens,
+      abortSignal: AbortSignal.timeout(aiConfig.timeoutMs)
+    });
+    const content = generated.text.trim();
+    const [output] = await tx.insert(aiOutputs).values({
+      chatJid, type: "SUMMARY", status: "PENDING", content,
+      provider: aiConfig.provider, model: aiConfig.model
+    }).returning({ id: aiOutputs.id });
+    await tx.update(messages).set({ isSummarized: true }).where(inArray(messages.id, pending.map((m) => m.id)));
+    await tx.insert(aiActivity).values({
+      chatJid, outputId: output?.id ?? null, action: `SUMMARY_${reason.toUpperCase()}`,
+      provider: aiConfig.provider, model: aiConfig.model, detail: `${pending.length} messages summarized`
+    });
+    return output?.id ?? null;
+  });
+}
+export async function summarizeEligibleGroups(): Promise<number> {
+  const groups = await db.select({ jid: chats.jid }).from(chats).where(eq(chats.isGroup, true));
+  let completed = 0;
+  for (const group of groups) {
+    try { if (await summarizeGroup(group.jid, "daily", 5)) completed++; }
+    catch (error) { console.error("Daily group summary failed:", group.jid, error); }
+  }
+  return completed;
+}

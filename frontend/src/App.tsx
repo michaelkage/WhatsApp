@@ -1,0 +1,140 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
+import {
+  Activity as ActivityIcon, Check, ChevronRight, CircleHelp, FileText, KeyRound,
+  LogOut, MessageCircle, MessageSquareText, RefreshCw, Search, Send,
+  Settings2, ShieldCheck, Smartphone, Sparkles, Wifi, X, LoaderCircle
+} from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
+import { api, clearConfig, savedConfig, saveConfig, type Activity, type Chat, type Output, type ReplyMode, type WhatsAppStatus } from "./lib/api";
+
+type Tab = "drafts" | "summaries" | "chats" | "activity";
+const fmt = (value: string) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+const modeLabel: Record<ReplyMode, string> = { DRAFT_ONLY: "Draft", AUTO_REPLY: "Auto", IGNORE: "Ignore" };
+
+export default function App() {
+  const [config, setConfig] = useState(savedConfig);
+  const [backend, setBackend] = useState(config.backend);
+  const [key, setKey] = useState(config.key);
+  const [connected, setConnected] = useState(Boolean(config.backend && config.key));
+  const [tab, setTab] = useState<Tab>("drafts");
+  const [status, setStatus] = useState<WhatsAppStatus | null>(null);
+  const [drafts, setDrafts] = useState<Output[]>([]);
+  const [summaries, setSummaries] = useState<Output[]>([]);
+  const [chats, setChats] = useState<Chat[]>([]);
+  const [activity, setActivity] = useState<Activity[]>([]);
+  const [search, setSearch] = useState("");
+  const [phone, setPhone] = useState("");
+  const [pairCode, setPairCode] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [toast, setToast] = useState("");
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [promptDraft, setPromptDraft] = useState("");
+  const [thresholdDraft, setThresholdDraft] = useState("30");
+
+  const refresh = useCallback(async () => {
+    if (!connected) return;
+    try {
+      const [s, d, g, c, a] = await Promise.all([
+        api<WhatsAppStatus>("/api/whatsapp/status"),
+        api<Output[]>("/api/outputs?type=DRAFT&status=PENDING"),
+        api<Output[]>("/api/outputs?type=SUMMARY&limit=60"),
+        api<Chat[]>("/api/chats"),
+        api<Activity[]>("/api/activity")
+      ]);
+      setStatus(s); setDrafts(d); setSummaries(g); setChats(c); setActivity(a); setError("");
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not load dashboard"); }
+  }, [connected]);
+  useEffect(() => { void refresh(); if (!connected) return; const timer = window.setInterval(() => void refresh(), 12_000); return () => window.clearInterval(timer); }, [refresh, connected]);
+  const filteredChats = useMemo(() => chats.filter((c) => `${c.name} ${c.jid}`.toLowerCase().includes(search.toLowerCase())), [chats, search]);
+  const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 2600); };
+  const run = async (id: string, fn: () => Promise<void>) => {
+    setBusy(id); setError("");
+    try { await fn(); await refresh(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Something went wrong"); }
+    finally { setBusy(null); }
+  };
+  if (!connected) return <main className="login-wrap">
+    <div className="login-card">
+      <div className="brand-mark"><MessageCircle size={24} /></div>
+      <div className="eyebrow">PRIVATE INSTANCE / AUTH GATE</div>
+      <h1>Your WhatsApp.<br /><span>Your rules.</span></h1>
+      <p className="muted">Connect to your private assistant dashboard. Your API key stays in this browser.</p>
+      <form onSubmit={(e) => { e.preventDefault(); saveConfig(backend.trim(), key.trim()); setConfig(savedConfig()); setConnected(true); }}>
+        <label>Backend URL</label><input required type="url" placeholder="https://your-api.onrender.com" value={backend} onChange={(e) => setBackend(e.target.value)} />
+        <label>Application API key</label><input required type="password" minLength={24} placeholder="Your APP_API_KEY" value={key} onChange={(e) => setKey(e.target.value)} />
+        <button className="primary full" type="submit"><KeyRound size={16} /> Open dashboard <ChevronRight size={16} /></button>
+      </form>
+      <div className="login-foot"><ShieldCheck size={15} /> No account is created. This is your private control panel.</div>
+    </div>
+  </main>;
+
+  const updateMode = async (chat: Chat, replyMode: ReplyMode) => {
+    await api(`/api/chats/${encodeURIComponent(chat.jid)}`, { method: "PATCH", body: JSON.stringify({ replyMode }) });
+    notify(`${chat.name}: ${modeLabel[replyMode]} mode`);
+  };
+  const saveChatSettings = async (chat: Chat) => {
+    await api(`/api/chats/${encodeURIComponent(chat.jid)}`, {
+      method: "PATCH", body: JSON.stringify({ customPrompt: promptDraft.trim() || null, autoSummaryThreshold: Math.max(5, Math.min(500, Number(thresholdDraft) || 30)) })
+    });
+    setExpanded(null); notify("Chat settings saved.");
+  };
+  return <div className="app-shell">
+    <aside className="sidebar">
+      <div className="brand"><div className="brand-mark small"><MessageCircle size={19} /></div><div><strong>wa / assistant</strong><small>PERSONAL INSTANCE</small></div></div>
+      <div className="side-status"><span className={status?.state === "connected" ? "pulse-dot" : "status-dot"} /> <span>{status?.state?.replace("_", " ") ?? "checking"}</span><span className="mono">LIVE</span></div>
+      <nav><div className="nav-label">WORKSPACE</div>
+        <button className={tab === "drafts" ? "nav-item active" : "nav-item"} onClick={() => setTab("drafts")}><MessageSquareText size={17} /> Draft queue <b>{drafts.length}</b></button>
+        <button className={tab === "summaries" ? "nav-item active" : "nav-item"} onClick={() => setTab("summaries")}><FileText size={17} /> Group summaries</button>
+        <button className={tab === "chats" ? "nav-item active" : "nav-item"} onClick={() => setTab("chats")}><Smartphone size={17} /> Chats & rules <b>{chats.length}</b></button>
+        <button className={tab === "activity" ? "nav-item active" : "nav-item"} onClick={() => setTab("activity")}><ActivityIcon size={17} /> AI activity</button>
+      </nav>
+      <div className="sidebar-bottom"><div className="privacy-note"><ShieldCheck size={17} /><span>Replies stay drafts until you approve them. Auto-reply is per chat.</span></div><button className="nav-item" onClick={() => { clearConfig(); setConnected(false); }}><LogOut size={16} /> Disconnect dashboard</button></div>
+    </aside>
+    <main className="main">
+      <header className="topbar"><div><div className="eyebrow">WHATSAPP / CONTROL ROOM</div><h1>{({ drafts: "Draft queue", summaries: "Group summaries", chats: "Chats & rules", activity: "AI activity" } as const)[tab]}</h1></div><div className="top-actions"><span className={status?.state === "connected" ? "connection good" : "connection"}><span className="status-dot" /> {status?.state ?? "loading"}</span><button className="icon-btn" title="Refresh" onClick={() => void refresh()}><RefreshCw size={17} /></button></div></header>
+      <section className="connection-panel">
+        <div className="connection-copy"><div className="connection-icon"><Wifi size={19} /></div><div><strong>WhatsApp connection</strong><p>{status?.state === "connected" ? "Your account is online and listening for new messages." : "Link your personal WhatsApp account to start."}</p></div></div>
+        <span className={status?.state === "connected" ? "state-pill online" : "state-pill"}>{status?.state ?? "checking"}</span>
+        {status?.state === "connected" && <button className="quiet-btn" onClick={() => { if (confirm("Log out this WhatsApp session? You will need to link it again.")) void run("logout", async () => { await api("/api/whatsapp/logout", { method: "POST" }); notify("WhatsApp logged out."); }); }}>Log out WhatsApp</button>}
+        {status?.state !== "connected" && <div className="pair-area">{status?.qr && <div className="qr"><QRCodeSVG value={status.qr} size={132} bgColor="#ffffff" fgColor="#111815" /></div>}
+          <div className="pair-controls"><small>{status?.qr ? "SCAN WITH WHATSAPP" : "PAIR WITH PHONE NUMBER"}</small><div className="pair-row"><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="2348012345678" /><button className="secondary" disabled={!!busy} onClick={() => void run("pair", async () => { const result = await api<{ code: string }>("/api/whatsapp/pair-code", { method: "POST", body: JSON.stringify({ phoneNumber: phone }) }); setPairCode(result.code); })}>Get code</button></div>{pairCode && <div className="pair-code">{pairCode}</div>}<p>Use your full international number, without the + sign.</p></div>
+        </div>}
+      </section>
+      {error && <div className="error-banner"><CircleHelp size={16} /> {error}<button onClick={() => setError("")}><X size={15} /></button></div>}
+      {tab === "drafts" && <section className="content"><div className="section-head"><div><div className="eyebrow">NEEDS YOUR APPROVAL</div><h2>Suggested replies <span className="count">{drafts.length}</span></h2><p>AI suggestions are never sent from this queue without your approval.</p></div></div>
+        {drafts.length === 0 ? <Empty icon={<Sparkles />} title="Nothing waiting" body="New incoming messages will appear here as editable reply drafts." /> : <div className="draft-list">{drafts.map((item) => <DraftCard key={item.id} item={item} busy={busy === `draft-${item.id}`} onSend={(content) => run(`draft-${item.id}`, async () => { await api(`/api/outputs/${item.id}/send`, { method: "POST", body: JSON.stringify({ editedContent: content }) }); notify("Reply sent."); })} onRegenerate={() => run(`draft-${item.id}`, async () => { await api(`/api/outputs/${item.id}/regenerate`, { method: "POST" }); notify("Draft regenerated."); })} onDismiss={() => run(`draft-${item.id}`, async () => { await api(`/api/outputs/${item.id}/dismiss`, { method: "POST" }); notify("Draft dismissed."); })} />)}</div>}
+      </section>}
+      {tab === "summaries" && <section className="content"><div className="section-head"><div><div className="eyebrow">GROUP INTELLIGENCE</div><h2>Recent summaries</h2><p>Automatic threshold summaries, daily digests and on-demand recaps.</p></div></div>
+        {summaries.length === 0 ? <Empty icon={<FileText />} title="No summaries yet" body="Group summaries appear when a group reaches its threshold or you request one." /> : <div className="summary-list">{summaries.map((item) => <article className="summary-card" key={item.id}><div className="summary-top"><div><span className="tag">GROUP SUMMARY</span><h3>{item.chatName}</h3></div><time>{fmt(item.createdAt)}</time></div><div className="summary-body">{item.content}</div><div className="summary-foot"><span>{item.model ?? "AI summary"}</span><button className="text-btn" onClick={() => void navigator.clipboard.writeText(item.content)}><FileText size={14} /> Copy summary</button></div></article>)}</div>}
+      </section>}
+      {tab === "chats" && <section className="content"><div className="section-head"><div><div className="eyebrow">BEHAVIOUR PER CONVERSATION</div><h2>Your chats</h2><p>Every new chat starts in Draft mode. Auto is always an explicit choice.</p></div></div>
+        <div className="search-box"><Search size={16} /><input placeholder="Search names or numbers..." value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+        <div className="chat-list">{filteredChats.map((chat) => <article className="chat-card" key={chat.jid}><div className="chat-main"><div className={chat.isGroup ? "chat-avatar group" : "chat-avatar"}>{chat.isGroup ? <MessageCircle size={18} /> : <Smartphone size={18} />}</div><div className="chat-title"><strong>{chat.name}</strong><small>{chat.isGroup ? "GROUP" : "DIRECT"} · {chat.jid}</small></div><div className="chat-counts">{chat.unreadCount > 0 && <span>{chat.unreadCount} new</span>}{chat.isGroup && <span>{chat.unsummarizedCount} to summarize</span>}</div></div>
+          <div className="chat-controls"><div className="mode-switch">{(["DRAFT_ONLY", "AUTO_REPLY", "IGNORE"] as ReplyMode[]).map((mode) => <button key={mode} className={chat.replyMode === mode ? `selected ${mode.toLowerCase()}` : ""} onClick={() => void run(`mode-${chat.jid}`, () => updateMode(chat, mode))}>{modeLabel[mode]}</button>)}</div><button className="icon-btn" title="Chat settings" onClick={() => { setExpanded(expanded === chat.jid ? null : chat.jid); setPromptDraft(chat.customPrompt ?? ""); setThresholdDraft(String(chat.autoSummaryThreshold)); }}><Settings2 size={17} /></button>{chat.isGroup && <button className="secondary small-btn" onClick={() => void run(`sum-${chat.jid}`, async () => { await api(`/api/chats/${encodeURIComponent(chat.jid)}/summarize`, { method: "POST" }); notify("Summary created."); })}>Summarize now</button>}</div>
+          {expanded === chat.jid && <div className="chat-settings"><label>Custom AI instructions</label><textarea rows={2} value={promptDraft} onChange={(e) => setPromptDraft(e.target.value)} placeholder="Keep replies casual and short..." /><label>Summary threshold (messages)</label><input type="number" min="5" max="500" value={thresholdDraft} onChange={(e) => setThresholdDraft(e.target.value)} /><div className="settings-actions"><button className="text-btn" onClick={() => setExpanded(null)}>Cancel</button><button className="primary" onClick={() => void run(`settings-${chat.jid}`, () => saveChatSettings(chat))}><Check size={15} /> Save settings</button></div></div>}
+        </article>)}</div>
+      </section>}
+      {tab === "activity" && <section className="content"><div className="section-head"><div><div className="eyebrow">TRACEABLE AUTOMATION</div><h2>AI activity ledger</h2><p>What the assistant generated, sent, summarized or dismissed.</p></div></div>
+        <div className="activity-list">{activity.map((event) => <article className="activity-row" key={event.id}><div className="activity-symbol"><ActivityIcon size={16} /></div><div className="activity-info"><strong>{event.action.replaceAll("_", " ")}</strong><small>{event.chatName ?? event.chatJid ?? "WhatsApp"}{event.detail ? ` · ${event.detail}` : ""}</small></div><div className="activity-meta"><span>{event.model ?? event.provider ?? "System"}</span><time>{fmt(event.createdAt)}</time></div></article>)}</div>
+      </section>}
+      <footer className="footer"><span>PRIVATE WHATSAPP ASSISTANT</span><span>Messages retained for 7 days · Session keys stored in Neon</span></footer>
+    </main>
+    {toast && <div className="toast"><Check size={16} /> {toast}</div>}
+  </div>;
+}
+function DraftCard({ item, busy, onSend, onRegenerate, onDismiss }: {
+  item: Output & { triggerMessageContent?: string | null }; busy: boolean;
+  onSend: (content: string) => void; onRegenerate: () => void; onDismiss: () => void;
+}) {
+  const [content, setContent] = useState(item.content);
+  return <article className="draft-card"><div className="draft-head"><div className="contact"><div className="contact-avatar"><MessageCircle size={17} /></div><div><strong>{item.chatName}</strong><small>{item.chatJid}</small></div></div><time>{fmt(item.createdAt)}</time></div>
+    {item.triggerMessageContent && <div className="incoming"><small>INCOMING MESSAGE</small><p>{item.triggerMessageContent}</p></div>}
+    <label className="reply-label">YOUR REPLY <span>EDIT BEFORE SENDING</span></label><textarea value={content} onChange={(e) => setContent(e.target.value)} rows={3} />
+    <div className="draft-actions"><button className="quiet-btn" disabled={busy} onClick={onDismiss}><X size={15} /> Dismiss</button><button className="quiet-btn" disabled={busy} onClick={onRegenerate}><RefreshCw size={15} /> Regenerate</button><button className="primary" disabled={busy || !content.trim()} onClick={() => onSend(content)}>{busy ? <LoaderCircle className="spin" size={15} /> : <Send size={15} />} Send reply</button></div>
+  </article>;
+}
+function Empty({ icon, title, body }: { icon: ReactNode; title: string; body: string }) {
+  return <div className="empty-state"><div>{icon}</div><h3>{title}</h3><p>{body}</p></div>;
+}
