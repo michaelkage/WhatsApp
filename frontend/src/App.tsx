@@ -6,7 +6,7 @@ import {
   Settings2, ShieldCheck, Smartphone, Sparkles, Wifi, X, LoaderCircle, Download, Reply, Trash2, Eye
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { api, clearConfig, savedConfig, saveConfig, getAccountProfiles, getActiveAccountId, addAccountProfile, switchAccountProfile, removeAccountProfile, renameAccountProfile, getCurrentSessionId, type AccountProfile, type Activity, type Chat, type DailyDigest, type DeviceSession, type MessageRecord, type Output, type ReplyMode, type StatusWatcherContact, type WhatsAppStatus } from "./lib/api";
+import { api, clearConfig, savedConfig, saveConfig, getAccountProfiles, getActiveAccountId, addAccountProfile, switchAccountProfile, removeAccountProfile, renameAccountProfile, getCurrentSessionId, getSendRequestKey, clearSendRequestKey, type AccountProfile, type Activity, type Chat, type DailyDigest, type DeviceSession, type MessageRecord, type Output, type ReplyMode, type StatusWatcherContact, type WhatsAppStatus } from "./lib/api";
 import SetupGuide from "./components/SetupGuide";
 import SummaryContent from "./components/SummaryContent";
 import AutomationCenter from "./components/AutomationCenter";
@@ -63,7 +63,6 @@ export default function App() {
   const [composer, setComposer] = useState("");
   const [avatarUrls, setAvatarUrls] = useState<Record<string, string>>({});
   const avatarRequests = useRef(new Set<string>());
-  const sendRequestKeys = useRef(new Map<string, string>());
   const [summarySearch, setSummarySearch] = useState("");
   const [historyScope, setHistoryScope] = useState<{ chatJid: string; senderName: string } | null>(null);
   const [search, setSearch] = useState("");
@@ -532,7 +531,7 @@ export default function App() {
                 {selectedChat.isGroup && !selectedChat.canSend && <div className="send-restricted-note">{permissionLoading ? "Checking group permissions…" : "Only group admins can send messages in this group. You can still read its messages and summaries."}</div>}
                 {selectedChat.canSend && <div className="composer-wrap">
                   {replyTarget && <div className="reply-preview"><div><strong>Replying to {replyTarget.fromMe ? "You" : replyTarget.senderName}</strong><span>{replyTarget.content.slice(0, 120)}</span></div><button type="button" title="Cancel reply" onClick={() => setReplyTarget(null)}>×</button></div>}
-                  <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); const content = composer.trim(); if (!content) return; void run("send-message", async () => { const requestIdentity = [activeAccountId ?? "", selectedChat.jid, content, replyTarget?.id ?? ""].join("\\u0000"); let requestId = sendRequestKeys.current.get(requestIdentity); if (!requestId) { if (sendRequestKeys.current.size >= 100) { const oldestKey = sendRequestKeys.current.keys().next().value; if (oldestKey) sendRequestKeys.current.delete(oldestKey); } requestId = crypto.randomUUID(); sendRequestKeys.current.set(requestIdentity, requestId); } const result = await api<{saved:boolean}>("/api/chats/" + encodeURIComponent(selectedChat.jid) + "/messages", {method:"POST",headers:{"Idempotency-Key":requestId},body:JSON.stringify({content, quotedMessageId: replyTarget?.id})}); const messages = await api<ChatMessage[]>("/api/chats/" + encodeURIComponent(selectedChat.jid) + "/messages?limit=200"); setSelectedMessages(messages); sendRequestKeys.current.delete(requestIdentity); setComposer(""); setReplyTarget(null); notify(result.saved ? "Message sent." : "Message sent, but its local history copy could not be saved."); }); }}>
+                  <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); const content = composer.trim(); if (!content) return; void run("send-message", async () => { const requestIdentity = [activeAccountId ?? "", selectedChat.jid, content, replyTarget?.id ?? ""].join("|"); const requestId = await getSendRequestKey(requestIdentity); const result = await api<{saved:boolean}>("/api/chats/" + encodeURIComponent(selectedChat.jid) + "/messages", {method:"POST",headers:{"Idempotency-Key":requestId},body:JSON.stringify({content, quotedMessageId: replyTarget?.id})}); const messages = await api<ChatMessage[]>("/api/chats/" + encodeURIComponent(selectedChat.jid) + "/messages?limit=200"); setSelectedMessages(messages); await clearSendRequestKey(requestIdentity); setComposer(""); setReplyTarget(null); notify(result.saved ? "Message sent." : "Message sent, but its local history copy could not be saved."); }); }}>
                     <textarea rows={2} value={composer} onChange={(e) => setComposer(e.target.value)} placeholder={status?.state === "connected" ? (replyTarget ? "Write your reply..." : "Type a message...") : "Connect WhatsApp to send messages"} disabled={status?.state !== "connected" || permissionLoading}/>
                     <button className="primary" type="submit" disabled={!composer.trim() || status?.state !== "connected" || permissionLoading || !!busy}>{busy === "send-message" ? <LoaderCircle className="spin" size={15}/> : <Send size={15}/>} Send</button>
                   </form>
