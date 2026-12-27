@@ -40,7 +40,13 @@ async function auth(request: FastifyRequest, reply: FastifyReply): Promise<void>
     gt(apiSessions.expiresAt, new Date()),
     sql`${apiSessions.revokedAt} IS NULL`
   )).limit(1);
-  if (session) return;
+  if (session) {
+    await db.update(apiSessions).set({ lastSeenAt: new Date() }).where(and(
+      eq(apiSessions.id, session.id),
+      lt(apiSessions.lastSeenAt, new Date(Date.now() - 5 * 60_000))
+    ));
+    return;
+  }
   if (!safeEqual(token, process.env.APP_API_KEY ?? "")) await reply.code(401).send({ error: "Unauthorized" });
 }
 let activeMediaDownloads = 0;
