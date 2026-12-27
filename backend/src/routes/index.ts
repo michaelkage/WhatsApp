@@ -210,11 +210,13 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       type: z.enum(["DRAFT", "SUMMARY"]).optional(),
       status: z.enum(["PENDING", "SENT", "AUTO_SENT", "DISMISSED"]).optional(),
       q: z.string().trim().max(120).optional(),
+      chatJid: z.string().min(3).max(180).optional(),
       limit: z.coerce.number().int().min(1).max(100).default(50)
     }).parse(request.query);
     const filters = [];
     if (query.type) filters.push(eq(aiOutputs.type, query.type));
     if (query.status) filters.push(eq(aiOutputs.status, query.status));
+    if (query.chatJid) filters.push(eq(aiOutputs.chatJid, query.chatJid));
     if (query.q) filters.push(or(ilike(aiOutputs.content, `%${query.q}%`), ilike(chats.name, `%${query.q}%`))!);
     return db.select({
       id: aiOutputs.id, chatJid: aiOutputs.chatJid, triggerMessageId: aiOutputs.triggerMessageId,
@@ -299,13 +301,17 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     }
   });
   app.get("/api/activity", async (request) => {
-    const limit = z.coerce.number().int().min(1).max(100).default(40).parse((request.query as { limit?: string }).limit);
+    const query = z.object({
+      chatJid: z.string().min(3).max(180).optional(),
+      limit: z.coerce.number().int().min(1).max(100).default(40)
+    }).parse(request.query);
     return db.select({
       id: aiActivity.id, action: aiActivity.action, detail: aiActivity.detail,
       provider: aiActivity.provider, model: aiActivity.model, createdAt: aiActivity.createdAt,
       chatName: chats.name, chatJid: aiActivity.chatJid
     }).from(aiActivity).leftJoin(chats, eq(aiActivity.chatJid, chats.jid))
-      .orderBy(desc(aiActivity.createdAt)).limit(limit);
+      .where(query.chatJid ? eq(aiActivity.chatJid, query.chatJid) : undefined)
+      .orderBy(desc(aiActivity.createdAt)).limit(query.limit);
   });
   app.post("/api/cron/dispatch", async (request, reply) => {
     const secret = request.headers["x-cron-secret"];
