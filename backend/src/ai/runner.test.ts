@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isRetryableAIError } from "./runner.js";
+import { isRetryableAIError } from "./retry-policy.js";
 
 describe("AI provider retry classification", () => {
   it("retries rate limits and transient server failures", () => {
