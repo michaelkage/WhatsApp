@@ -23,5 +23,6 @@ describe("WhatsApp text extraction", () => {
     expect(messageTimestampSeconds({ messageTimestamp: 0, key: {} } as never)).toBeNaN();
     expect(messageTimestampSeconds({ messageTimestamp: 8_640_000_000_001, key: {} } as never)).toBeNaN();
     expect(messageTimestampSeconds({ messageTimestamp: { toNumber: () => Number.NaN }, key: {} } as never)).toBeNaN();
+    expect(messageTimestampSeconds({ messageTimestamp: { toNumber: () => { throw new Error("invalid protobuf value"); } }, key: {} } as never)).toBeNaN();
   });
 });
