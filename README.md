@@ -110,6 +110,8 @@ Set `AI_PROVIDER` to `google`, `openai` or `anthropic`, set `AI_MODEL`, and prov
 All endpoints except `GET /health` and the cron endpoint require `Authorization: Bearer APP_API_KEY`.
 
 - `GET /health`
+- `POST /api/auth/session` (exchange the backend bootstrap key for a random 30-day device token; only a SHA-256 hash is stored server-side)
+- `GET /api/auth/sessions` and `DELETE /api/auth/sessions/:id` (list and revoke connected dashboard devices)
 - `GET /api/data/export` (private JSON export; excludes WhatsApp credentials, media download keys and original media files)
 - `POST /api/data/clear` (requires `CLEAR_LOCAL_WORKSPACE`; clears local app data but preserves the linked WhatsApp session)
 - `GET /api/operations/queue` (protected queue, process-memory and connection diagnostics; shown in the dashboard System panel)
@@ -188,7 +190,9 @@ Scheduled messages use a durable PostgreSQL queue and an external cron dispatche
 
 ## Dashboard usability and media
 
-- The System panel shows queue counts, process memory, uptime and failed message jobs; failed ingestion jobs can be retried there. It also provides a private JSON export and a two-step local-data clearing action that deliberately preserves the WhatsApp linked-device session. The export omits media download keys and original media binaries.\n\nThe dashboard defaults to 12-hour time display. Use the time-format control in the top bar to switch between 12-hour and 24-hour display; the choice is saved in this browser.
+- The dashboard no longer keeps the backend API key in persistent browser local storage. It exchanges the key for a random, revocable 30-day device session; the raw token is held in tab session storage and the backend stores only its SHA-256 hash. Use **Devices** to inspect active sessions and revoke access from other devices. Existing browser account profiles are migrated automatically; the bootstrap key is removed from persistent local storage.
+
+The System panel shows queue counts, process memory, uptime and failed message jobs; failed ingestion jobs can be retried there. It also provides a private JSON export and a two-step local-data clearing action that deliberately preserves the WhatsApp linked-device session. The export omits media download keys and original media binaries.\n\nThe dashboard defaults to 12-hour time display. Use the time-format control in the top bar to switch between 12-hour and 24-hour display; the choice is saved in this browser.
 - Long-running actions show a visible, indeterminate progress bar and a plain-language status. The app does not invent percentages for operations (such as AI summarization) whose backend progress is not measurable.
 - Group chat previews include the last speaker. Messages in a group conversation show each sender's WhatsApp profile name; opening a group refreshes participant names for its saved history.
 - The account switcher selects which WhatsApp backend is active. Status auto-viewing is selected separately for each direct contact from **Status people**; unselected contacts are never automatically marked as viewed.
