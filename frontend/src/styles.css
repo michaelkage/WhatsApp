@@ -402,10 +402,13 @@ button, .primary, .secondary, .quiet-btn, .text-btn { touch-action: manipulation
 .rule-enabled { color:#a8edbd; background:#1b3825; }
 .rule-paused { color:#c5b88d; background:#302b1d; }
 @media(max-width:900px) {
-  .chat-workspace { grid-template-columns:1fr; }
-  .chat-list-pane { max-height:440px; }
-  .chat-workspace { min-height:0; }
-  .chat-conversation-pane { min-height:360px; }
+  .chat-workspace { grid-template-columns:1fr; min-height:0; }
+  .chat-list-pane { max-height:none; }
+  .chat-conversation-pane { display:none; min-height:calc(100dvh - 260px); }
+  .chat-workspace.conversation-open .chat-list-pane { display:none; }
+  .chat-workspace.conversation-open .chat-conversation-pane { display:flex; }
+  .chat-workspace:not(.conversation-open) .chat-conversation-pane { display:none; }
+  .mobile-back { display:inline-flex; align-items:center; }
 }
 @media(max-width:650px) {
   .chat-main { flex-wrap:wrap; }
