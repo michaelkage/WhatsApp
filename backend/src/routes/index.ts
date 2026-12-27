@@ -57,7 +57,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       senderName: messages.senderName, content: messages.content,
       fromMe: messages.fromMe, timestamp: messages.timestamp
     }).from(messages).innerJoin(chats, eq(messages.chatJid, chats.jid))
-      .where(where).orderBy(desc(messages.timestamp)).limit(query.limit);
+      .where(where ? and(where, eq(chats.isMuted, false)) : eq(chats.isMuted, false)).orderBy(desc(messages.timestamp)).limit(query.limit);
   });
   app.get("/api/chats", async () => db.select({
     jid: chats.jid, name: chats.name, isGroup: chats.isGroup, replyMode: chats.replyMode,
@@ -218,6 +218,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (query.status) filters.push(eq(aiOutputs.status, query.status));
     if (query.chatJid) filters.push(eq(aiOutputs.chatJid, query.chatJid));
     if (query.q) filters.push(or(ilike(aiOutputs.content, `%${query.q}%`), ilike(chats.name, `%${query.q}%`))!);
+    filters.push(eq(chats.isMuted, false));
     return db.select({
       id: aiOutputs.id, chatJid: aiOutputs.chatJid, triggerMessageId: aiOutputs.triggerMessageId,
       type: aiOutputs.type, content: aiOutputs.content, status: aiOutputs.status,
