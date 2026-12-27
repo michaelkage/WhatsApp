@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { and, asc, desc, eq, ilike, lte, or, sql } from "drizzle-orm";
-import { timingSafeEqual } from "node:crypto";
+import { and, asc, desc, eq, ilike, lte, ne, or, sql } from "drizzle-orm";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { aiActivity, aiOutputs, automationRules, chats, dailyDigests, messages, scheduledMessages } from "../db/schema.js";
@@ -61,6 +61,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   });
   app.get("/api/chats", async () => db.select({
     jid: chats.jid, name: chats.name, isGroup: chats.isGroup, replyMode: chats.replyMode,
+    lastMessagePreview: sql<string | null>`(select ${messages.content} from messages where ${messages.chatJid} = ${chats.jid} order by ${messages.timestamp} desc limit 1)`,
+    lastMessageFromMe: sql<boolean | null>`(select ${messages.fromMe} from messages where ${messages.chatJid} = ${chats.jid} order by ${messages.timestamp} desc limit 1)`,
     autoSummaryThreshold: chats.autoSummaryThreshold, customPrompt: chats.customPrompt,
     lastMessageAt: chats.lastMessageAt, lastReadAt: chats.lastReadAt,
     isArchived: chats.isArchived, isMuted: chats.isMuted, digestEnabled: chats.digestEnabled,
@@ -95,8 +97,72 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   });
   app.get("/api/chats/:jid/messages", async (request, reply) => {
     const params = jidParams.safeParse(request.params);
+    const query = z.object({
+      q: z.string().trim().max(120).optional(),
+      limit: z.coerce.number().int().min(1).max(200).default(100)
+    }).safeParse(request.query);
+    if (!params.success || !query.success) return reply.code(400).send({ error: "Invalid chat message query" });
+    const filters = [eq(messages.chatJid, params.data.jid)];
+    if (query.data.q) filters.push(or(
+      ilike(messages.content, `%${query.data.q}%`),
+      ilike(messages.senderName, `%${query.data.q}%`)
+    )!);
+    return db.select().from(messages).where(and(...filters))
+      .orderBy(desc(messages.timestamp)).limit(query.data.limit);
+  });
+  app.get("/api/chats/:jid/avatar", async (request, reply) => {
+    const params = jidParams.safeParse(request.params);
     if (!params.success) return reply.code(400).send({ error: "Invalid chat" });
-    return db.select().from(messages).where(eq(messages.chatJid, params.data.jid)).orderBy(desc(messages.timestamp)).limit(60);
+    const [chat] = await db.select({ isGroup: chats.isGroup }).from(chats)
+      .where(eq(chats.jid, params.data.jid)).limit(1);
+    if (!chat) return reply.code(404).send({ error: "Chat not found" });
+    if (!chat.isGroup) return { url: null };
+    const socket = getSocket();
+    if (!socket) return reply.code(503).send({ error: "WhatsApp is not connected" });
+    try {
+      return { url: await socket.profilePictureUrl(params.data.jid, "image").catch(() => null) };
+    } catch { return { url: null }; }
+  });
+  app.post("/api/chats/:jid/messages", async (request, reply) => {
+    const params = jidParams.safeParse(request.params);
+    const body = z.object({ content: z.string().trim().min(1).max(4000) }).safeParse(request.body);
+    if (!params.success || !body.success) return reply.code(400).send({ error: "Enter a message of up to 4,000 characters." });
+    const [chat] = await db.select({ name: chats.name }).from(chats).where(eq(chats.jid, params.data.jid)).limit(1);
+    if (!chat) return reply.code(404).send({ error: "Chat not found" });
+    const socket = getSocket();
+    if (!socket) return reply.code(503).send({ error: "WhatsApp is not connected" });
+    let sent;
+    try {
+      sent = await socket.sendMessage(params.data.jid, { text: body.data.content });
+    } catch (error) {
+      request.log.error({ err: error }, "Manual WhatsApp message send failed");
+      return reply.code(502).send({ error: "WhatsApp could not send this message. Check your connection and try again." });
+    }
+    const timestamp = new Date();
+    const id = sent?.key?.id || `local-${randomUUID()}`;
+    try {
+      await db.insert(messages).values({
+        id, chatJid: params.data.jid, senderJid: socket.user?.id ?? params.data.jid,
+        senderName: "You", content: body.data.content, fromMe: true, timestamp
+      }).onConflictDoNothing();
+      await db.update(chats).set({ lastMessageAt: timestamp }).where(eq(chats.jid, params.data.jid));
+      return { success: true, saved: true, id, timestamp };
+    } catch (error) {
+      request.log.error({ err: error, messageId: id }, "Message sent but local history persistence failed");
+      return { success: true, saved: false, id, timestamp };
+    }
+  });
+  app.delete("/api/chats/:jid/cleanup", async (request, reply) => {
+    const params = jidParams.safeParse(request.params);
+    if (!params.success) return reply.code(400).send({ error: "Invalid chat" });
+    const [existing] = await db.select({ jid: chats.jid, name: chats.name })
+      .from(chats).where(eq(chats.jid, params.data.jid)).limit(1);
+    if (!existing) return reply.code(404).send({ error: "Chat not found" });
+    await db.transaction(async (tx) => {
+      await tx.delete(aiActivity).where(eq(aiActivity.chatJid, params.data.jid));
+      await tx.delete(chats).where(eq(chats.jid, params.data.jid));
+    });
+    return { success: true, removed: existing.name, scope: "local_database_only" };
   });
   app.post("/api/chats/:jid/history", async (request, reply) => {
     const params = jidParams.safeParse(request.params);
@@ -224,6 +290,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (query.chatJid) filters.push(eq(aiOutputs.chatJid, query.chatJid));
     if (query.q) filters.push(or(ilike(aiOutputs.content, `%${query.q}%`), ilike(chats.name, `%${query.q}%`))!);
     filters.push(eq(chats.isMuted, false));
+    if (query.type === "DRAFT") filters.push(eq(messages.fromMe, false));
+    else filters.push(or(ne(aiOutputs.type, "DRAFT"), eq(messages.fromMe, false))!);
     return db.select({
       id: aiOutputs.id, chatJid: aiOutputs.chatJid, triggerMessageId: aiOutputs.triggerMessageId,
       type: aiOutputs.type, content: aiOutputs.content, status: aiOutputs.status,
@@ -237,9 +305,11 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const params = outputParams.safeParse(request.params);
     const body = z.object({ editedContent: z.string().min(1).max(4000).optional() }).safeParse(request.body ?? {});
     if (!params.success || !body.success) return reply.code(400).send({ error: "Invalid output request" });
-    const [outputChat] = await db.select({ isGroup: chats.isGroup }).from(aiOutputs)
+    const [outputChat] = await db.select({ isGroup: chats.isGroup, fromMe: messages.fromMe }).from(aiOutputs)
       .innerJoin(chats, eq(aiOutputs.chatJid, chats.jid))
+      .leftJoin(messages, eq(aiOutputs.triggerMessageId, messages.id))
       .where(and(eq(aiOutputs.id, params.data.id), eq(aiOutputs.type, "DRAFT"))).limit(1);
+    if (!outputChat || outputChat.fromMe !== false) return reply.code(403).send({ error: "Only replies to incoming messages can be sent from suggestions." });
     if (outputChat?.isGroup) return reply.code(403).send({ error: "Replies cannot be sent to group chats from this assistant." });
     const [claimed] = await db.update(aiOutputs).set({ status: "SENDING" })
       .where(and(eq(aiOutputs.id, params.data.id), eq(aiOutputs.status, "PENDING"), eq(aiOutputs.type, "DRAFT"))).returning();
@@ -265,7 +335,10 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!params.success) return reply.code(400).send({ error: "Invalid output" });
     const [output] = await db.select().from(aiOutputs).where(eq(aiOutputs.id, params.data.id)).limit(1);
     if (!output || output.status !== "PENDING" || output.type !== "DRAFT") return reply.code(409).send({ error: "Draft cannot be regenerated" });
-    const [outputChat] = await db.select({ isGroup: chats.isGroup }).from(chats).where(eq(chats.jid, output.chatJid)).limit(1);
+    const [outputChat] = await db.select({ isGroup: chats.isGroup, fromMe: messages.fromMe }).from(chats)
+      .leftJoin(messages, eq(messages.id, output.triggerMessageId ?? ""))
+      .where(eq(chats.jid, output.chatJid)).limit(1);
+    if (!outputChat || outputChat.fromMe !== false) return reply.code(403).send({ error: "Suggestions can only be generated for incoming messages." });
     if (outputChat?.isGroup) return reply.code(403).send({ error: "Replies cannot be generated for group chats." });
     const [trigger] = await db.select().from(messages).where(eq(messages.id, output.triggerMessageId ?? "")).limit(1);
     if (!trigger) return reply.code(404).send({ error: "Original message no longer exists" });
