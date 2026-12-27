@@ -110,7 +110,10 @@ Set `AI_PROVIDER` to `google`, `openai` or `anthropic`, set `AI_MODEL`, and prov
 All endpoints except `GET /health` and the cron endpoint require `Authorization: Bearer APP_API_KEY`.
 
 - `GET /health`
-- `GET /api/operations/queue` (protected queue, process-memory and connection diagnostics)
+- `GET /api/data/export` (private JSON export; excludes WhatsApp credentials, media download keys and original media files)
+- `POST /api/data/clear` (requires `CLEAR_LOCAL_WORKSPACE`; clears local app data but preserves the linked WhatsApp session)
+- `GET /api/operations/queue` (protected queue, process-memory and connection diagnostics; shown in the dashboard System panel)
+- `GET /api/operations/queue/failed` (recent retained failed ingestion jobs)
 - `POST /api/operations/queue/:id/retry` (retry a retained failed ingestion job)
 - `GET /api/whatsapp/status`
 - `GET /api/settings/status-watcher` / `PATCH /api/settings/status-watcher` (per-backend account status watcher)
