@@ -1,7 +1,7 @@
-import { eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { WAMessage } from "@whiskeysockets/baileys";
 import { db } from "../db/index.js";
-import { aiActivity, aiOutputs, chats, messages } from "../db/schema.js";
+import { aiActivity, aiOutputs, automationRules, chats, messages } from "../db/schema.js";
 import { draftReply } from "../ai/drafter.js";
 import { summarizeThresholdGroup } from "../ai/summarizer.js";
 import { aiConfig } from "../ai/provider.js";
@@ -64,6 +64,23 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
       return;
     }
     if (chat.replyMode === "IGNORE") return;
+    const rules = await db.select().from(automationRules)
+      .where(and(eq(automationRules.chatJid, jid), eq(automationRules.enabled, true)))
+      .orderBy(asc(automationRules.createdAt)).limit(20);
+    const matchingRule = rules.find((rule) =>
+      content.toLocaleLowerCase().includes(rule.triggerKeyword.toLocaleLowerCase())
+    );
+    if (matchingRule) {
+      const [output] = await db.insert(aiOutputs).values({
+        chatJid: jid, triggerMessageId: id, type: "DRAFT", content: matchingRule.responseText,
+        status: "PENDING", provider: "rules", model: "keyword-rule"
+      }).returning({ id: aiOutputs.id });
+      await db.insert(aiActivity).values({
+        chatJid: jid, outputId: output?.id ?? null, triggerMessageId: id,
+        action: "RULE_DRAFT_CREATED", detail: "Matched rule: " + matchingRule.name
+      });
+      return;
+    }
     const reply = await draftReply(jid, content, id);
     if (!reply) return;
     const [latestChat] = await db.select({ replyMode: chats.replyMode }).from(chats).where(eq(chats.jid, jid)).limit(1);
