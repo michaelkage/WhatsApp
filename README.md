@@ -117,6 +117,7 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 - `POST /api/data/clear` (requires `CLEAR_LOCAL_WORKSPACE`; clears local app data but preserves the linked WhatsApp session)
 - `GET /api/operations/queue` (protected queue, process-memory and connection diagnostics; shown in the dashboard System panel)
 - `GET /api/operations/queue/failed` (recent retained failed ingestion jobs)
+- `GET /api/operations/outbound/uncertain` (outbound sends whose WhatsApp delivery result needs manual confirmation)
 - `POST /api/operations/queue/:id/retry` (retry a retained failed ingestion job)
 - `GET /api/whatsapp/status`
 - `GET /api/settings/status-watcher` / `PATCH /api/settings/status-watcher` (per-backend account status watcher)
@@ -145,7 +146,7 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 - `POST /api/automation-rules`
 - `PATCH /api/automation-rules/:id`
 - `GET /api/outputs?type=DRAFT&status=PENDING` (only drafts triggered by incoming messages)
-- `POST /api/outputs/:id/send`
+- `POST /api/outputs/:id/send` (idempotent approved-reply delivery)
 - `POST /api/outputs/:id/regenerate`
 - `POST /api/outputs/:id/dismiss`
 - `GET /api/activity`
@@ -162,7 +163,7 @@ The product is a WhatsApp control workspace, not an AI-only chatbot. The default
 - **Intelligence:** AI drafts, provider choice and group summaries.
 - **Access:** responsive PWA that can be opened from multiple browsers/devices using the same private credentials. Team accounts and role-based access are future work.
 
-Scheduled messages use a durable PostgreSQL queue and an external cron dispatcher, not browser timers or in-memory jobs. Configure the dispatcher cron at one-minute intervals. Keyword rules only create drafts for individual chats; they do not bypass the normal approval flow. Multiple dashboard devices do not mean multiple independent Baileys sessions; one backend owns the linked WhatsApp companion session.
+Scheduled messages use a durable PostgreSQL queue and an external cron dispatcher, not browser timers or in-memory jobs. Configure the dispatcher cron at one-minute intervals. Every manual send, approved AI reply, automatic reply and scheduled send also receives a durable outbound-delivery record with an idempotency key. Repeated requests with the same key return the recorded result instead of sending twice. If the WhatsApp call or process ends with an unknown result, the message is marked **Uncertain** and is never automatically resent; check the WhatsApp conversation before taking action. The System status panel lists these messages. Successful send receipts are retained for 30 days; uncertain records remain until the operator handles them. Keyword rules only create drafts for individual chats; they do not bypass the normal approval flow. Multiple dashboard devices do not mean multiple independent Baileys sessions; one backend owns the linked WhatsApp companion session.
 
 ## Safety and operational notes
 
@@ -193,7 +194,7 @@ Scheduled messages use a durable PostgreSQL queue and an external cron dispatche
 
 - The dashboard no longer keeps the backend API key in persistent browser local storage. It exchanges the key for a random, revocable 30-day device session; the revocable token is held in browser storage and the backend stores only its SHA-256 hash. Use **Devices** to inspect active sessions and revoke access from other devices. For backward compatibility, the backend still accepts the original `APP_API_KEY` as a direct bearer credential. The current dashboard uses revocable sessions; remove legacy direct-key access in a later breaking-change release after all clients have migrated. Existing browser account profiles are migrated automatically; the bootstrap key is removed from persistent local storage.
 
-The System panel shows queue counts, process memory, uptime and failed message jobs; failed ingestion jobs can be retried there. It also provides a private JSON export and a two-step local-data clearing action that deliberately preserves the WhatsApp linked-device session. The export omits media download keys and original media binaries.\n\nThe dashboard defaults to 12-hour time display. Use the time-format control in the top bar to switch between 12-hour and 24-hour display; the choice is saved in this browser.
+The System panel shows incoming-queue counts, outbound-delivery counts, process memory, uptime and failed message jobs; failed ingestion jobs can be retried there. It also lists outbound messages with uncertain delivery so the operator can check WhatsApp before manually deciding what to do next. It also provides a private JSON export and a two-step local-data clearing action that deliberately preserves the WhatsApp linked-device session. The export omits media download keys and original media binaries.\n\nThe dashboard defaults to 12-hour time display. Use the time-format control in the top bar to switch between 12-hour and 24-hour display; the choice is saved in this browser.
 - Long-running actions show a visible, indeterminate progress bar and a plain-language status. The app does not invent percentages for operations (such as AI summarization) whose backend progress is not measurable.
 - Group chat previews include the last speaker. Messages in a group conversation show each sender's WhatsApp profile name; opening a group refreshes participant names for its saved history.
 - The account switcher selects which WhatsApp backend is active. Status auto-viewing is selected separately for each direct contact from **Status people**; unselected contacts are never automatically marked as viewed.
