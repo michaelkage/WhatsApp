@@ -1,11 +1,12 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { aiActivity, aiOutputs, chats, messages } from "../db/schema.js";
 import { draftReply } from "../ai/drafter.js";
-import { aiConfig } from "../ai/provider.js";
+import { generateText } from "ai";
+import { aiConfig, getAIModel } from "../ai/provider.js";
 import { summarizeEligibleGroups, summarizeGroup } from "../ai/summarizer.js";
 import { getWhatsAppStatus, logoutWhatsApp, requestPairingCode, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
@@ -34,6 +35,24 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     catch (error) { return reply.code(409).send({ error: error instanceof Error ? error.message : "Pairing unavailable" }); }
   });
   app.post("/api/whatsapp/logout", async () => { await logoutWhatsApp(); return { success: true }; });
+  app.get("/api/messages", async (request) => {
+    const query = z.object({
+      q: z.string().trim().max(120).optional(),
+      limit: z.coerce.number().int().min(1).max(200).default(100)
+    }).parse(request.query);
+    const search = query.q?.trim();
+    const where = search ? or(
+      ilike(messages.content, `%${search}%`),
+      ilike(messages.senderName, `%${search}%`),
+      ilike(chats.name, `%${search}%`)
+    ) : undefined;
+    return db.select({
+      id: messages.id, chatJid: messages.chatJid, chatName: chats.name,
+      senderName: messages.senderName, content: messages.content,
+      fromMe: messages.fromMe, timestamp: messages.timestamp
+    }).from(messages).innerJoin(chats, eq(messages.chatJid, chats.jid))
+      .where(where).orderBy(desc(messages.timestamp)).limit(query.limit);
+  });
   app.get("/api/chats", async () => db.select({
     jid: chats.jid, name: chats.name, isGroup: chats.isGroup, replyMode: chats.replyMode,
     autoSummaryThreshold: chats.autoSummaryThreshold, customPrompt: chats.customPrompt,
@@ -136,6 +155,27 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!updated) return reply.code(409).send({ error: "Output is no longer pending" });
     await db.insert(aiActivity).values({ chatJid: updated.chatJid, outputId: updated.id, action: "DISMISSED" });
     return { success: true };
+  });
+  app.post("/api/ai/test", async (request, reply) => {
+    const startedAt = Date.now();
+    try {
+      const result = await generateText({
+        model: getAIModel(),
+        system: "You are checking that an AI text-generation provider is reachable. Reply with the exact words: AI connection successful.",
+        prompt: "Return the requested confirmation.",
+        maxOutputTokens: 24,
+        abortSignal: AbortSignal.timeout(aiConfig.timeoutMs)
+      });
+      const latencyMs = Date.now() - startedAt;
+      await db.insert(aiActivity).values({
+        action: "AI_TEST", provider: aiConfig.provider, model: aiConfig.model,
+        detail: `Provider responded in ${latencyMs} ms`
+      });
+      return { success: true, provider: aiConfig.provider, model: aiConfig.model, latencyMs, response: result.text.trim() };
+    } catch (error) {
+      request.log.error({ err: error }, "AI provider test failed");
+      return reply.code(502).send({ error: "AI provider test failed. Check the provider key and model settings in Render." });
+    }
   });
   app.get("/api/activity", async (request) => {
     const limit = z.coerce.number().int().min(1).max(100).default(40).parse((request.query as { limit?: string }).limit);
