@@ -30,7 +30,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.post("/api/whatsapp/pair-code", async (request, reply) => {
     const parsed = z.object({ phoneNumber: z.string().min(8).max(24) }).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "A valid international phone number is required" });
-    try { return { code: await requestPairingCode(parsed.data.phoneNumber) }; }
+    try { return { code: await requestPairingCode(parsed.data.phoneNumber), expiresInSeconds: 60 }; }
     catch (error) { return reply.code(409).send({ error: error instanceof Error ? error.message : "Pairing unavailable" }); }
   });
   app.post("/api/whatsapp/logout", async () => { await logoutWhatsApp(); return { success: true }; });
