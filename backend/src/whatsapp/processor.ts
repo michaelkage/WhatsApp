@@ -51,7 +51,7 @@ async function resolveGroupInfo(jid: string): Promise<GroupInfo> {
   const metadata = await current?.groupMetadata(jid);
   const participantNames = new Map<string, string>();
   const own = current?.user as unknown as Record<string, unknown> | undefined;
-  const normalize = (value: unknown) => String(value ?? "").trim().toLowerCase().replace(/:\\d+@/, "@");
+  const normalize = (value: unknown) => String(value ?? "").trim().toLowerCase().replace(/:\d+@/, "@");
   const ownIds = new Set([own?.id, own?.lid, own?.phoneNumber].filter(Boolean).map(normalize));
   let isAdmin = false;
   for (const participant of metadata?.participants ?? []) {
