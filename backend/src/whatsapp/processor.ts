@@ -44,6 +44,21 @@ function drainQueue(): void {
       .finally(() => { active--; drainQueue(); });
   }
 }
+export async function refreshGroupParticipantNames(jid: string): Promise<boolean> {
+  const info = await resolveGroupInfo(jid);
+  const stored = await db.select({ senderJid: messages.senderJid }).from(messages)
+    .where(eq(messages.chatJid, jid)).orderBy(asc(messages.timestamp)).limit(1000);
+  const updates = new Map<string, string>();
+  for (const row of stored) {
+    const sender = row.senderJid.toLowerCase().replace(/:\d+@/, "@");
+    const name = info.participantNames.get(row.senderJid) || info.participantNames.get(sender);
+    if (name) updates.set(row.senderJid, name);
+  }
+  await Promise.all([...updates.entries()].map(([senderJid, senderName]) =>
+    db.update(messages).set({ senderName }).where(and(eq(messages.chatJid, jid), eq(messages.senderJid, senderJid)))
+  ));
+  return info.canSend;
+}
 async function resolveGroupInfo(jid: string): Promise<GroupInfo> {
   const cached = groupNameCache.get(jid);
   if (cached && cached.expires > Date.now()) return cached;
@@ -58,7 +73,11 @@ async function resolveGroupInfo(jid: string): Promise<GroupInfo> {
     const member = participant as unknown as Record<string, unknown>;
     const id = String(member.id ?? "");
     const name = [member.name, member.notify, member.verifiedName, member.phoneNumber].find((value) => typeof value === "string" && value.trim()) as string | undefined;
-    if (id && name) { participantNames.set(id, name.trim()); participantNames.set(normalize(id), name.trim()); }
+    if (id && name) {
+      participantNames.set(id, name.trim());
+      participantNames.set(normalize(id), name.trim());
+      if (member.phoneNumber) participantNames.set(normalize(member.phoneNumber), name.trim());
+    }
     if ([member.id, member.phoneNumber].some((value) => ownIds.has(normalize(value))) &&
       (member.admin === "admin" || member.admin === "superadmin" || member.isAdmin === true || member.isSuperAdmin === true)) isAdmin = true;
   }
