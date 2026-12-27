@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, gt, ilike, lte, ne, or, sql } from "drizzle-orm";
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import { BufferJSON, downloadContentFromMessage } from "@whiskeysockets/baileys";
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { aiActivity, aiOutputs, automationRules, chats, dailyDigests, messages, scheduledMessages } from "../db/schema.js";
@@ -162,8 +163,44 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       ilike(messages.content, `%${query.data.q}%`),
       ilike(messages.senderName, `%${query.data.q}%`)
     )!);
-    return db.select().from(messages).where(and(...filters))
+    return db.select({
+      id: messages.id, chatJid: messages.chatJid, senderJid: messages.senderJid,
+      senderName: messages.senderName, content: messages.content, fromMe: messages.fromMe,
+      timestamp: messages.timestamp, mediaType: messages.mediaType, mediaMimeType: messages.mediaMimeType,
+      mediaThumbnail: messages.mediaThumbnail, mediaDuration: messages.mediaDuration,
+      mediaFileName: messages.mediaFileName
+    }).from(messages).where(and(...filters))
       .orderBy(desc(messages.timestamp)).limit(query.data.limit);
+  });
+  app.get("/api/chats/:jid/messages/:messageId/media", async (request, reply) => {
+    const params = z.object({ jid: z.string().min(3).max(180), messageId: z.string().min(1).max(200) }).safeParse(request.params);
+    if (!params.success) return reply.code(400).send({ error: "Invalid media request." });
+    const [message] = await db.select({
+      mediaType: messages.mediaType, mediaMimeType: messages.mediaMimeType,
+      mediaFileName: messages.mediaFileName, mediaPayload: messages.mediaPayload
+    }).from(messages).where(and(
+      eq(messages.chatJid, params.data.jid), eq(messages.id, params.data.messageId)
+    )).limit(1);
+    if (!message) return reply.code(404).send({ error: "Message not found." });
+    if (!message.mediaPayload || !message.mediaType) return reply.code(410).send({ error: "This media is no longer available from WhatsApp." });
+    const mediaKind = ({ IMAGE: "image", VIDEO: "video", DOCUMENT: "document", AUDIO: "audio", VOICE_NOTE: "audio", STICKER: "sticker" } as Record<string, string>)[message.mediaType];
+    if (!mediaKind) return reply.code(415).send({ error: "Unsupported media type." });
+    try {
+      const stored = JSON.parse(message.mediaPayload, BufferJSON.reviver) as { type?: string; content?: unknown };
+      if (stored.type !== message.mediaType || !stored.content) return reply.code(410).send({ error: "Media information is incomplete." });
+      const stream = await downloadContentFromMessage(stored.content as never, mediaKind as never);
+      const fallbackMime = message.mediaType === "STICKER" ? "image/webp" :
+        message.mediaType === "IMAGE" ? "image/jpeg" : message.mediaType === "VIDEO" ? "video/mp4" :
+        mediaKind === "audio" ? "audio/ogg" : "application/octet-stream";
+      const safeName = (message.mediaFileName || "whatsapp-media").replace(/[\\r\\n"]/g, "_").slice(0, 120);
+      return reply.type(message.mediaMimeType || fallbackMime)
+        .header("Cache-Control", "private, max-age=60")
+        .header("Content-Disposition", `inline; filename="${safeName}"`)
+        .send(stream);
+    } catch (error) {
+      request.log.warn({ err: error }, "WhatsApp media download failed");
+      return reply.code(502).send({ error: "WhatsApp could not retrieve this media. It may have expired." });
+    }
   });
   app.post("/api/chats/:jid/messages/:messageId/reaction", async (request, reply) => {
     const params = z.object({ jid: z.string().min(3).max(180), messageId: z.string().min(1).max(200) }).safeParse(request.params);
