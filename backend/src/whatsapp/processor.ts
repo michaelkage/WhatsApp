@@ -168,5 +168,5 @@ export async function persistHistoryBatch(
       lastMessageAt: sql`greatest(coalesce(${chats.lastMessageAt}, ${timestamp}), ${timestamp})`
     }).where(eq(chats.jid, jid));
   }
-  console.info("WhatsApp history imported", { chats: historyChats.length, messages: rows.length });
+  if (rows.length > 0) console.info("WhatsApp history messages saved", { chats: historyChats.length, messages: rows.length });
 }
