@@ -12,7 +12,7 @@ const schema = z.object({
   WHATSAPP_ENABLED: z.enum(["true", "false"]).default("true").transform((value) => value === "true"),
   AI_PROVIDER: z.enum(["google", "openai", "anthropic"]).default("google"),
   AI_MODEL: z.string().default("gemini-3.5-flash-lite"),
-  AI_FALLBACK_PROVIDER: z.enum(["google", "openai", "anthropic"]).optional(),
+  AI_FALLBACK_PROVIDER: z.preprocess((value) => value === "" ? undefined : value, z.enum(["google", "openai", "anthropic"]).optional()),
   AI_FALLBACK_MODEL: z.string().optional(),
   GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),
