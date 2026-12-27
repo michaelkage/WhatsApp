@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import { CalendarClock, Check, Clock3, Plus, RefreshCw, ShieldCheck, ToggleLeft, ToggleRight } from "lucide-react";
 import { api, type Chat } from "../lib/api";
 
@@ -44,7 +45,7 @@ export default function AutomationCenter({ chats }: Props) {
 
   useEffect(() => { void refresh().catch((e) => setError(e instanceof Error ? e.message : "Could not load automations")); }, [refresh]);
 
-  const scheduleMessage = async (event: React.FormEvent) => {
+  const scheduleMessage = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true); setError(""); setNotice("");
     try {
