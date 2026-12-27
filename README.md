@@ -1,16 +1,17 @@
-# WhatsApp AI Assistant
+# WhatsApp Control Workspace
 
-A private WhatsApp assistant built with Baileys, Fastify, Neon PostgreSQL and a separate React dashboard. New chats default to **DRAFT_ONLY**: AI suggestions are saved for your approval and are never sent automatically. **AUTO_REPLY** must be enabled per chat.
+A private control panel for a WhatsApp account, built with Baileys, Fastify, Neon PostgreSQL and a separate React PWA. AI is optional: the platform focuses on message history, per-chat automation rules, scheduled operations and multi-device dashboard access. New chats default to **DRAFT_ONLY**: suggestions are saved for approval and never sent automatically. **AUTO_REPLY** must be enabled per chat.
 
 ## Architecture
 
 - `backend/`: Node.js 22+, TypeScript, Fastify and Baileys.
-- `frontend/`: React/Vite dashboard, built as an installable Progressive Web App (PWA).
+- `frontend/`: React/Vite control dashboard, built as an installable Progressive Web App (PWA).
 - GitHub Pages hosts the dashboard at [michaelkage.github.io/WhatsApp](https://michaelkage.github.io/WhatsApp/); the app itself is at [michaelkage.github.io/WhatsApp/app](https://michaelkage.github.io/WhatsApp/app/).
 - Render hosts only the API. Neon PostgreSQL stores Baileys credentials, messages, chat rules and AI outputs.
 - Vercel AI SDK adapters support Google, OpenAI and Anthropic.
 - WhatsApp credentials and Signal keys are stored in Neon. No Baileys auth files are written to disk.
-- Messages are deduplicated by WhatsApp message ID and retained for seven days.
+- Messages are deduplicated by WhatsApp message ID, searchable in the dashboard history, and retained for seven days.
+- The dashboard can be opened on multiple devices using the same private backend URL and API key; the WhatsApp session itself remains one linked companion-device session.
 - AI calls are concurrency-limited; prompt context is bounded and treated as untrusted data. The selected provider key is validated at startup.
 
 ## Local setup
@@ -57,7 +58,7 @@ The root `render.yaml` defines one Free web service:
 - Root directory: `backend`
 - Runtime: Node.js 22
 - Region: Ohio (near the selected Neon database region)
-- Build: `npm install && npm run build`
+- Build: `npm install --include=dev && npm run build`
 - Start: `npm start` (V8 heap capped at 160 MB)
 - Health check: `/health`
 - Frontend CORS origin: `https://michaelkage.github.io`
@@ -89,8 +90,10 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 - `GET /health`
 - `GET /api/whatsapp/status`
 - `POST /api/whatsapp/connect`
-- `POST /api/whatsapp/pair-code` (starts the socket if needed; does not require a QR state)
+- `POST /api/whatsapp/pair-code` (waits for Baileys pairing readiness; does not require scanning a QR code)
 - `POST /api/whatsapp/logout`
+- `POST /api/ai/test`
+- `GET /api/messages?q=search&limit=120`
 - `GET /api/chats`
 - `PATCH /api/chats/:jid`
 - `POST /api/chats/:jid/read`
@@ -102,6 +105,18 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 - `POST /api/outputs/:id/dismiss`
 - `GET /api/activity`
 - `POST /api/cron/daily-digest`
+
+## Product direction
+
+The product is a WhatsApp control workspace, not an AI-only chatbot. The intended feature set is grouped into independent tools:
+
+- **Connection:** phone-number pairing, QR fallback, session status and recovery.
+- **Message history:** searchable text archive with a seven-day retention window.
+- **Automation:** per-chat draft, auto-reply and ignore rules; scheduled messages and reusable triggers are planned next.
+- **Intelligence:** optional AI drafts, provider choice and group summaries.
+- **Access:** responsive PWA that can be opened from multiple browsers/devices using the same private credentials. Team accounts and role-based access are future work.
+
+Scheduled messages are not implemented yet. They should use a durable Neon-backed queue and a scheduler/cron dispatcher, not browser timers or in-memory jobs. Multiple dashboard devices do not mean multiple independent Baileys sessions; one backend owns the linked WhatsApp companion session.
 
 ## Safety and operational notes
 
