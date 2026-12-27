@@ -128,7 +128,9 @@ export async function sendOutboundMessage(
         senderName: "You",
         content: request.content,
         fromMe: true,
-        timestamp
+        timestamp,
+        readAt: null,
+        receiptStatus: "SENT"
       }).onConflictDoNothing();
       await tx.update(chats).set({ lastMessageAt: timestamp }).where(eq(chats.jid, request.chatJid));
       await tx.update(outboundMessages).set({
