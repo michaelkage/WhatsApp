@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, MouseEvent as ReactMouseEvent } from "react";
 import {
   Activity as ActivityIcon, ArrowLeft, Check, CircleHelp, FileText, History as HistoryIcon,
   LogOut, MessageCircle, MessageSquareText, RefreshCw, Search, Send, Images, ArrowDown, Wrench,
@@ -784,7 +784,7 @@ function VoiceNotePlayer({ src, duration }: { src: string; duration?: number | n
     if (audio.paused) void audio.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
     else { audio.pause(); setPlaying(false); }
   };
-  const seek = (event: React.MouseEvent<HTMLDivElement>) => {
+  const seek = (event: ReactMouseEvent<HTMLDivElement>) => {
     const audio = audioRef.current;
     if (!audio || !Number.isFinite(audio.duration)) return;
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -829,7 +829,7 @@ function MediaPreview({ message, url, loading, onLoad }: { message: ChatMessage;
       <img className="image-media media-thumb-preview" src={"data:image/jpeg;base64," + message.mediaThumbnail} alt="Shared media preview" loading="lazy"/>
       <span className="media-thumb-overlay">{loading ? <LoaderCircle className="spin" size={20}/> : type === "VIDEO" ? <Play size={22} fill="currentColor"/> : <Maximize2 size={18}/>}</span>
     </button>}
-    {!url && <button type="button" className="media-load-button" onClick={onLoad} disabled={loading}>{loading ? <><LoaderCircle className="spin" size={14}/> Loading media…</> : <>{type === "VOICE_NOTE" || type === "AUDIO" ? <Volume2 size={14}/> : type === "DOCUMENT" ? <FileText size={14}/> : <Download size={14}/>} {label}</>}</button>}
+    {!url && !(message.mediaThumbnail && (type === "IMAGE" || type === "VIDEO")) && <button type="button" className="media-load-button" onClick={onLoad} disabled={loading}>{loading ? <><LoaderCircle className="spin" size={14}/> Loading media…</> : <>{type === "VOICE_NOTE" || type === "AUDIO" ? <Volume2 size={14}/> : type === "DOCUMENT" ? <FileText size={14}/> : <Download size={14}/>} {label}</>}</button>}
     {url && <a className="media-download-link" href={url} download={message.mediaFileName || (type === "STICKER" ? "whatsapp-sticker.webp" : "whatsapp-media")}><Download size={12}/> Save file</a>}
     <span className="media-caption">{mediaTitle(message)}</span>
     {viewerOpen && url && isImage && <div className="media-lightbox" role="dialog" aria-modal="true" aria-label="Image viewer" onClick={() => setViewerOpen(false)}>
