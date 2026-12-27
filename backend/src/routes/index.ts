@@ -62,6 +62,11 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       whatsapp: getWhatsAppStatus().state
     };
   });
+  app.get("/api/operations/queue/failed", async () => db.select({
+    id: messageJobs.id, attempts: messageJobs.attempts,
+    lastError: messageJobs.lastError, createdAt: messageJobs.createdAt
+  }).from(messageJobs).where(eq(messageJobs.status, "FAILED"))
+    .orderBy(desc(messageJobs.createdAt)).limit(25));
   app.post("/api/operations/queue/:id/retry", async (request, reply) => {
     const params = z.object({ id: z.string().min(1).max(200) }).safeParse(request.params);
     if (!params.success) return reply.code(400).send({ error: "Invalid queue job." });
