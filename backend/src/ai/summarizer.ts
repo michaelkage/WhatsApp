@@ -10,7 +10,7 @@ export async function summarizeGroup(chatJid: string, reason: SummaryReason, min
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${chatJid}))`);
     const [chat] = await tx.select().from(chats).where(eq(chats.jid, chatJid)).limit(1);
-    if (!chat?.isGroup) return null;
+    if (!chat?.isGroup || chat.isMuted) return null;
     const filters = [eq(messages.chatJid, chatJid), eq(messages.isSummarized, false)];
     if (reason === "daily") filters.push(gte(messages.timestamp, new Date(Date.now() - 86_400_000)));
     const [count] = await tx.select({ value: sql<number>`count(*)::int` }).from(messages).where(and(...filters));
@@ -53,7 +53,7 @@ export async function summarizeThresholdGroup(chatJid: string, threshold: number
 }
 export async function summarizeEligibleGroups(): Promise<number> {
   const selectedGroups = await db.select({ jid: chats.jid, name: chats.name })
-    .from(chats).where(and(eq(chats.isGroup, true), eq(chats.digestEnabled, true)))
+    .from(chats).where(and(eq(chats.isGroup, true), eq(chats.digestEnabled, true), eq(chats.isMuted, false)))
     .orderBy(asc(chats.name)).limit(30);
   if (!selectedGroups.length) return 0;
 
