@@ -60,6 +60,8 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
     if (isGroup) {
       void summarizeThresholdGroup(jid, chat.autoSummaryThreshold)
         .catch((error) => console.error("Threshold summary failed:", error));
+      // Group conversations are context for summaries only. Never draft or send group replies.
+      return;
     }
     if (chat.replyMode === "IGNORE") return;
     const reply = await draftReply(jid, content, id);
