@@ -110,7 +110,7 @@ export default function App() {
       setStatus(s); setChats(c); setDailyDigests(dg); setError(""); setDashboardLoaded(true);
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load dashboard"); setDashboardLoaded(true); }
   }, [connected]);
-  useEffect(() => { const onAuthExpired = () => { setKey(""); setConnected(false); setError("Your device session expired or was revoked. Sign in again with this account’s backend API key."); }; const onAuthEstablished = () => setKey("__SESSION__"); window.addEventListener("wa-auth-expired", onAuthExpired); window.addEventListener("wa-auth-established", onAuthEstablished); return () => { window.removeEventListener("wa-auth-expired", onAuthExpired); window.removeEventListener("wa-auth-established", onAuthEstablished); }; }, []);
+  useEffect(() => { const onAuthExpired = () => { setKey(""); setConnected(false); setError("Your device session expired or was revoked. Sign in again with this account’s backend API key."); }; const onAuthEstablished = () => { setKey("__SESSION__"); setConfig((current) => ({ ...current, key: "__SESSION__" })); }; window.addEventListener("wa-auth-expired", onAuthExpired); window.addEventListener("wa-auth-established", onAuthEstablished); return () => { window.removeEventListener("wa-auth-expired", onAuthExpired); window.removeEventListener("wa-auth-established", onAuthEstablished); }; }, []);
   useEffect(() => { void refresh(); if (!connected) return; const timer = window.setInterval(() => void refresh(), 12_000); return () => window.clearInterval(timer); }, [refresh, connected]);
   useEffect(() => {
     setMediaUrls((current) => { Object.values(current).forEach((url) => URL.revokeObjectURL(url)); return {}; });
