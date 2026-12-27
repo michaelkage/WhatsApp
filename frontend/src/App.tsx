@@ -123,12 +123,17 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [connected, selectedChatJid, messageSearch]);
   useEffect(() => {
-    if (!connected || !selectedChatJid) return;
-    const jid = encodeURIComponent(selectedChatJid);
-    void api(`/api/chats/${jid}/read`, { method: "POST" })
-      .then(() => setChats((current) => current.map((chat) => chat.jid === selectedChatJid ? { ...chat, unreadCount: 0 } : chat)))
-      .catch(() => undefined);
-  }, [connected, selectedChatJid]);
+    if (!connected || !selectedChatJid || !mobileConversationOpen) return;
+    const markVisibleMessagesRead = () => {
+      const jid = encodeURIComponent(selectedChatJid);
+      void api<{ whatsappRead: boolean }>(`/api/chats/${jid}/read`, { method: "POST" })
+        .then(() => setChats((current) => current.map((chat) => chat.jid === selectedChatJid ? { ...chat, unreadCount: 0 } : chat)))
+        .catch(() => undefined);
+    };
+    markVisibleMessagesRead();
+    const timer = window.setInterval(markVisibleMessagesRead, 5_000);
+    return () => window.clearInterval(timer);
+  }, [connected, selectedChatJid, mobileConversationOpen]);
   const requestGroupAvatar = useCallback(async (jid: string) => {
     if (avatarRequests.current.has(jid)) return;
     avatarRequests.current.add(jid);
@@ -341,7 +346,7 @@ export default function App() {
           <div className="chat-list chat-list-pane">
             {filteredChats.length === 0 ? <Empty icon={<MessageCircle/>} title="No chats here" body="Try another filter or search."/> : filteredChats.map((chat) =>
               <button type="button" className={selectedChatJid === chat.jid ? "chat-list-item selected-chat" : "chat-list-item"} key={chat.jid}
-                onClick={() => { setSelectedChatJid(chat.jid); setSelectedChatTab("messages"); setMessageSearch(""); setComposer(""); setPromptDraft(chat.customPrompt ?? ""); setThresholdDraft(String(chat.autoSummaryThreshold)); setMobileConversationOpen(true); }}>
+                onClick={() => { setSelectedChatJid(chat.jid); setSelectedChatTab("messages"); setMessageSearch(""); setComposer(""); setReplyTarget(null); setMessageMenuId(null); setPromptDraft(chat.customPrompt ?? ""); setThresholdDraft(String(chat.autoSummaryThreshold)); setMobileConversationOpen(true); }}>
                 <span className={chat.isGroup ? "chat-avatar group" : "chat-avatar"}>
                   {avatarUrls[chat.jid] ? <img src={avatarUrls[chat.jid]} alt="" /> : chat.isGroup ? <MessageCircle size={19}/> : <Smartphone size={18}/>}
                 </span>
