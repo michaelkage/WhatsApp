@@ -3,7 +3,7 @@ import { and, asc, desc, eq, ilike, lte, or, sql } from "drizzle-orm";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import { aiActivity, aiOutputs, chats, dailyDigests, messages } from "../db/schema.js";
+import { aiActivity, aiOutputs, automationRules, chats, dailyDigests, messages, scheduledMessages } from "../db/schema.js";
 import { draftReply } from "../ai/drafter.js";
 import { generateText } from "ai";
 import { aiConfig, getAIModel } from "../ai/provider.js";
