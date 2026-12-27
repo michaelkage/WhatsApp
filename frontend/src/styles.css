@@ -233,3 +233,26 @@ button, .primary, .secondary, .quiet-btn, .text-btn { touch-action: manipulation
   .top-actions { max-width: 62%; }
   .nav-item { font-size: 7px; }
 }
+
+
+/* Readability and stacking fixes: keep transient UI above the mobile nav and prevent cards from clipping content. */
+.toast { z-index: 50; max-width: min(calc(100vw - 28px), 440px); line-height: 1.45; overflow-wrap: anywhere; }
+.error-banner { position: relative; z-index: 20; line-height: 1.5; overflow-wrap: anywhere; }
+.summary-card, .draft-card, .chat-card, .history-message, .activity-row { min-width: 0; overflow-wrap: anywhere; }
+.summary-body { color: #d2ddd5; font-size: 13px; line-height: 1.75; overflow-wrap: anywhere; word-break: normal; }
+.summary-top { align-items: flex-start; flex-wrap: wrap; }
+.summary-top time { white-space: nowrap; }
+.summary-foot { flex-wrap: wrap; gap: 10px; line-height: 1.5; }
+.chat-settings { position: relative; z-index: 2; background: #111815; border: 1px solid #35483b; border-radius: 8px; padding: 14px; }
+.chat-settings textarea { min-height: 76px; }
+@media (max-width: 650px) {
+  .toast { right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); left: 12px; width: auto; justify-content: center; }
+  .error-banner { margin-top: 0; }
+  .summary-card, .draft-card, .chat-card { padding: 14px; }
+  .summary-body { font-size: 13px; line-height: 1.8; }
+  .summary-foot { align-items: flex-start; }
+  .chat-controls { align-items: stretch; }
+  .chat-controls > button { flex: 1 1 auto; }
+  .chat-controls .mode-switch { flex: 1 1 100%; }
+  .chat-settings { margin-top: 14px; }
+}
