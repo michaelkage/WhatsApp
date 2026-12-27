@@ -370,6 +370,7 @@ button, .primary, .secondary, .quiet-btn, .text-btn { touch-action: manipulation
 
 /* WhatsApp-like split conversation workspace */
 .chat-workspace { display:grid; grid-template-columns:minmax(260px,320px) minmax(0,1fr); gap:12px; align-items:stretch; min-height:min(72vh,760px); }
+.mobile-back { display:none; border:0; background:transparent; color:#b7f7d1; font-size:11px; padding:7px 5px; }
 .chat-list-pane { max-height:min(72vh,760px); overflow-y:auto; align-content:start; padding-right:3px; }
 .chat-card { padding:13px; cursor:pointer; transition:background .15s,border-color .15s; border-radius:7px; }
 .chat-card:hover { border-color:#456b50; background:#131d17; }
