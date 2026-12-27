@@ -8,6 +8,20 @@ import { aiConfig } from "../ai/provider.js";
 import { extractMessageText, messageTimestampSeconds } from "./text.js";
 import { getSocket } from "./socket.js";
 const MAX_AGE_MS = 2 * 60_000;
+type MediaDetails = { type: string | null; mimeType: string | null; thumbnail: string | null };
+function extractMediaDetails(message: WAMessage["message"]): MediaDetails {
+  if (!message) return { type: null, mimeType: null, thumbnail: null };
+  const payload = message.imageMessage ? { type: "IMAGE", value: message.imageMessage } :
+    message.videoMessage ? { type: "VIDEO", value: message.videoMessage } :
+    message.documentMessage ? { type: "DOCUMENT", value: message.documentMessage } :
+    message.audioMessage ? { type: "AUDIO", value: message.audioMessage } :
+    message.stickerMessage ? { type: "STICKER", value: message.stickerMessage } : null;
+  if (!payload) return { type: null, mimeType: null, thumbnail: null };
+  const raw = "jpegThumbnail" in payload.value ? payload.value.jpegThumbnail : undefined;
+  const thumbnail = raw && raw.length <= 48_000 ? Buffer.from(raw).toString("base64") : null;
+  return { type: payload.type, mimeType: payload.value.mimetype ?? null, thumbnail };
+}
+
 let active = 0;
 const queue: WAMessage[] = [];
 const MAX_QUEUE = 300;
@@ -39,7 +53,8 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
   if (!jid || !id || jid === "status@broadcast") return;
   const isGroup = jid.endsWith("@g.us");
   if (!isGroup && !jid.endsWith("@s.whatsapp.net") && !jid.endsWith("@lid")) return;
-  const content = extractMessageText(message.message);
+  const media = extractMediaDetails(message.message);
+  const content = extractMessageText(message.message) || (media.type ? `[${media.type}]` : "");
   if (!content) return;
   const fromMe = message.key.fromMe === true;
   const senderJid = message.key.participant ?? jid;
@@ -51,7 +66,8 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
     await db.insert(chats).values({ jid, name: chatName, isGroup, lastMessageAt: timestamp })
       .onConflictDoUpdate({ target: chats.jid, set: { name: chatName, lastMessageAt: timestamp } });
     const inserted = await db.insert(messages).values({
-      id, chatJid: jid, senderJid, senderName, content, fromMe, timestamp
+      id, chatJid: jid, senderJid, senderName, content, fromMe, timestamp,
+      mediaType: media.type, mediaMimeType: media.mimeType, mediaThumbnail: media.thumbnail
     }).onConflictDoNothing().returning({ id: messages.id });
     if (!inserted.length) return;
     if (fromMe || Date.now() - timestamp.getTime() > MAX_AGE_MS || timestamp.getTime() > Date.now() + 60_000) return;
@@ -67,9 +83,16 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
     const rules = await db.select().from(automationRules)
       .where(and(eq(automationRules.chatJid, jid), eq(automationRules.enabled, true)))
       .orderBy(asc(automationRules.createdAt)).limit(20);
-    const matchingRule = rules.find((rule) =>
-      content.toLocaleLowerCase().includes(rule.triggerKeyword.toLocaleLowerCase())
-    );
+    const matchingRule = rules.find((rule) => {
+      const haystack = rule.caseSensitive ? content : content.toLocaleLowerCase();
+      const needle = rule.caseSensitive ? rule.triggerKeyword : rule.triggerKeyword.toLocaleLowerCase();
+      const sender = rule.caseSensitive ? senderName : senderName.toLocaleLowerCase();
+      const senderNeedle = rule.caseSensitive ? (rule.senderContains ?? "") : (rule.senderContains ?? "").toLocaleLowerCase();
+      if (senderNeedle && !sender.includes(senderNeedle)) return false;
+      if (rule.matchType === "EXACT") return haystack.trim() === needle.trim();
+      if (rule.matchType === "STARTS_WITH") return haystack.trimStart().startsWith(needle);
+      return haystack.includes(needle);
+    });
     if (matchingRule) {
       const [output] = await db.insert(aiOutputs).values({
         chatJid: jid, triggerMessageId: id, type: "DRAFT", content: matchingRule.responseText,
@@ -159,7 +182,8 @@ export async function persistHistoryBatch(
     if (!jid || !id || jid === "status@broadcast") continue;
     const isGroup = jid.endsWith("@g.us");
     if (!isGroup && !jid.endsWith("@s.whatsapp.net") && !jid.endsWith("@lid")) continue;
-    const content = extractMessageText(message.message);
+    const media = extractMediaDetails(message.message);
+    const content = extractMessageText(message.message) || (media.type ? `[${media.type}]` : "");
     if (!content) continue;
     const seconds = messageTimestampSeconds(message);
     if (!Number.isFinite(seconds) || seconds <= 0) continue;
@@ -173,7 +197,8 @@ export async function persistHistoryBatch(
     await db.insert(chats).values({ jid, name: chatName, isGroup }).onConflictDoNothing();
     rows.push({
       id, chatJid: jid, senderJid, senderName, content,
-      fromMe: message.key.fromMe === true, timestamp
+      fromMe: message.key.fromMe === true, timestamp,
+      mediaType: media.type, mediaMimeType: media.mimeType, mediaThumbnail: media.thumbnail
     });
     const previous = latestByChat.get(jid);
     if (!previous || timestamp > previous) latestByChat.set(jid, timestamp);
