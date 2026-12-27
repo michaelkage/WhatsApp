@@ -23,7 +23,7 @@ services:
       - key: AI_PROVIDER
         value: google
       - key: AI_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.5-flash-lite
       - key: GOOGLE_GENERATIVE_AI_API_KEY
         sync: false
       - key: WHATSAPP_ENABLED
