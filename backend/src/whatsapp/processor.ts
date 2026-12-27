@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { WAMessage } from "@whiskeysockets/baileys";
 import { db } from "../db/index.js";
 import { aiActivity, aiOutputs, chats, messages } from "../db/schema.js";
@@ -92,4 +92,76 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
       });
     }
   } catch (error) { console.error("Message processing failed:", error); }
+}
+
+
+type HistoryChatRecord = { id?: string; name?: string };
+type HistoryContactRecord = { id?: string; name?: string; notify?: string; verifiedName?: string };
+
+/**
+ * Persist history-sync chunks as context only. Historical messages must never
+ * trigger draft generation or automatic replies.
+ */
+export async function persistHistoryBatch(
+  historyChats: HistoryChatRecord[],
+  historyMessages: WAMessage[],
+  historyContacts: HistoryContactRecord[]
+): Promise<void> {
+  const contactNames = new Map<string, string>();
+  for (const contact of historyContacts) {
+    if (!contact.id) continue;
+    const name = contact.name?.trim() || contact.notify?.trim() || contact.verifiedName?.trim();
+    if (name) contactNames.set(contact.id, name);
+  }
+
+  const chatNames = new Map<string, string>();
+  for (const chat of historyChats) {
+    const jid = chat.id;
+    if (!jid || jid === "status@broadcast") continue;
+    const isGroup = jid.endsWith("@g.us");
+    if (!isGroup && !jid.endsWith("@s.whatsapp.net") && !jid.endsWith("@lid")) continue;
+    const name = chat.name?.trim() || contactNames.get(jid) ||
+      (isGroup ? `Group · ${jid.split("@")[0]}` : jid.split("@")[0] || "Unknown");
+    chatNames.set(jid, name);
+    await db.insert(chats).values({ jid, name, isGroup })
+      .onConflictDoUpdate({ target: chats.jid, set: { name } });
+  }
+
+  const rows: Array<typeof messages.$inferInsert> = [];
+  const latestByChat = new Map<string, Date>();
+  for (const message of historyMessages) {
+    const jid = message.key.remoteJid;
+    const id = message.key.id;
+    if (!jid || !id || jid === "status@broadcast") continue;
+    const isGroup = jid.endsWith("@g.us");
+    if (!isGroup && !jid.endsWith("@s.whatsapp.net") && !jid.endsWith("@lid")) continue;
+    const content = extractMessageText(message.message);
+    if (!content) continue;
+    const seconds = messageTimestampSeconds(message);
+    if (!Number.isFinite(seconds) || seconds <= 0) continue;
+    const timestamp = new Date(seconds * 1000);
+    const senderJid = message.key.participant ?? jid;
+    const senderName = message.pushName?.trim() || contactNames.get(senderJid) ||
+      senderJid.split("@")[0] || "Unknown";
+    const chatName = chatNames.get(jid) || contactNames.get(jid) ||
+      (isGroup ? `Group · ${jid.split("@")[0]}` : jid.split("@")[0] || "Unknown");
+
+    await db.insert(chats).values({ jid, name: chatName, isGroup }).onConflictDoNothing();
+    rows.push({
+      id, chatJid: jid, senderJid, senderName, content,
+      fromMe: message.key.fromMe === true, timestamp
+    });
+    const previous = latestByChat.get(jid);
+    if (!previous || timestamp > previous) latestByChat.set(jid, timestamp);
+  }
+
+  for (let offset = 0; offset < rows.length; offset += 50) {
+    await db.insert(messages).values(rows.slice(offset, offset + 50)).onConflictDoNothing();
+  }
+  for (const [jid, timestamp] of latestByChat) {
+    await db.update(chats).set({
+      lastMessageAt: sql`greatest(coalesce(${chats.lastMessageAt}, ${timestamp}), ${timestamp})`
+    }).where(eq(chats.jid, jid));
+  }
+  console.info("WhatsApp history imported", { chats: historyChats.length, messages: rows.length });
 }
