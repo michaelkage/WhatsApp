@@ -10,7 +10,7 @@ A private control panel for a WhatsApp account, built with Baileys, Fastify, Neo
 - Render hosts only the API. Neon PostgreSQL stores Baileys credentials, messages, chat rules and AI outputs.
 - Vercel AI SDK adapters support Google, OpenAI and Anthropic.
 - WhatsApp credentials and Signal keys are stored in Neon. No Baileys auth files are written to disk.
-- Messages are deduplicated by WhatsApp message ID, searchable in the dashboard history, and retained for seven days.
+- Messages are deduplicated by WhatsApp message ID, searchable in the dashboard history, and retained for seven days. Muted chats are excluded from new AI drafts, automatic group summaries, daily digests, global message history, summary feeds and global activity; they remain available in the Muted management filter.
 - The dashboard can be opened on multiple devices using the same private backend URL and API key; the WhatsApp session itself remains one linked companion-device session.
 - AI calls are concurrency-limited; prompt context is bounded and treated as untrusted data. The selected provider key is validated at startup.
 
@@ -75,7 +75,7 @@ The root `render.yaml` defines one Free web service:
 - Runtime: Node.js 22
 - Region: Ohio (near the selected Neon database region)
 - Build: `npm install --include=dev && npm run build`
-- Start: `npm start` (V8 heap capped at 160 MB)
+- Start: `npm run db:setup && npm start` (versioned migrations run before startup; V8 heap capped at 160 MB)
 - Health check: `/health`
 - Frontend CORS origin: `https://michaelkage.github.io`
 
@@ -92,7 +92,7 @@ The backend will not be able to generate AI replies until a valid provider key i
 - Add a daily cron job (for example, cron-job.org) calling `POST https://YOUR-BACKEND/api/cron/daily-digest` once per day.
 - Add a second cron job calling `POST https://YOUR-BACKEND/api/cron/dispatch` every minute to send due scheduled messages. Both endpoints require the `x-cron-secret: YOUR_CRON_SECRET` header.
 - Add request header `x-cron-secret: YOUR_CRON_SECRET`.
-- The daily endpoint creates one consolidated report from the last 24 hours across groups marked **Digest on**, including groups with at least five unsummarized messages, then removes messages older than seven days. The dispatch endpoint sends due scheduled messages and retries dispatches left in a sending state for more than five minutes.
+- The daily endpoint creates one consolidated report from the last 24 hours across unmuted groups marked **Digest on**, including groups with at least five unsummarized messages, then removes messages older than seven days. Muting a group pauses both threshold summaries and future digest inclusion; unmuting allows new processing to resume. The dispatch endpoint sends due scheduled messages and retries dispatches left in a sending state for more than five minutes.
 
 **Hosting limit:** Render Free services can spin down. Periodic health checks may reduce idle spin-down, but do not guarantee an always-on WhatsApp WebSocket. A Render restart interrupts the connection briefly; reconnect is automatic after ordinary disconnects. The V8 heap cap is not a guarantee of total process RSS.
 
@@ -134,7 +134,7 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 
 ## Product direction
 
-The product is a WhatsApp control workspace, not an AI-only chatbot. The login screen includes a guided Neon/Supabase + Render setup flow; the Render Blueprint configures the API, while users create their own database project. The intended feature set is grouped into independent tools:
+The product is a WhatsApp control workspace, not an AI-only chatbot. The default landing view is the WhatsApp conversation workspace; Draft queue, summaries, digests and automations remain separate tools. The login screen includes a guided Neon/Supabase + Render setup flow; the Render Blueprint configures the API, while users create their own database project. The intended feature set is grouped into independent tools:
 
 - **Connection:** phone-number pairing, QR fallback, session status and recovery.
 - **Message history:** searchable text archive with a seven-day retention window.
