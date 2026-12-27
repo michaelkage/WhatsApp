@@ -55,7 +55,11 @@ export default function App() {
   const [selectedChatJid, setSelectedChatJid] = useState<string | null>(null);
   const [mobileConversationOpen, setMobileConversationOpen] = useState(false);
   const [selectedChatTab, setSelectedChatTab] = useState<"messages" | "media" | "replies" | "summaries" | "activity" | "rules" | "settings">("messages");
-  const [selectedMessages, setSelectedMessages] = useState<ChatMessage[]>([]);\n  const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});\n  const [mediaLoading, setMediaLoading] = useState<Record<string, boolean>>({});\n  const conversationContentRef = useRef<HTMLDivElement | null>(null);\n  const messageSearchRef = useRef<HTMLInputElement | null>(null);
+  const [selectedMessages, setSelectedMessages] = useState<ChatMessage[]>([]);
+  const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
+  const [mediaLoading, setMediaLoading] = useState<Record<string, boolean>>({});
+  const conversationContentRef = useRef<HTMLDivElement | null>(null);
+  const messageSearchRef = useRef<HTMLInputElement | null>(null);
   const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
   const [messageMenuId, setMessageMenuId] = useState<string | null>(null);
   const messageMenuTimer = useRef<number | null>(null);
@@ -436,7 +440,7 @@ export default function App() {
                   <button type="button" onClick={() => setSelectedChatTab("settings")}><Wrench size={14}/> Tools</button>
                 </div>
               </div>}
-              {selectedChatTab === "media" && <div className="conversation-results media-gallery">{selectedMessages.filter((message) => message.mediaType).length ? selectedMessages.filter((message) => message.mediaType).map((message) => <article className="media-gallery-item" key={message.id}><small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small><MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)}/>{message.content && !/^\\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}</article>) : <Empty icon={<Images/>} title="No media in this chat" body="Photos, stickers, videos, voice notes and documents will appear here when available."/>}</div>}
+              {selectedChatTab === "media" && <div className="conversation-results media-gallery">{selectedMessages.filter((message) => message.mediaType).length ? selectedMessages.filter((message) => message.mediaType).map((message) => <article className="media-gallery-item" key={message.id}><small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small><MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)}/>{message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}</article>) : <Empty icon={<Images/>} title="No media in this chat" body="Photos, stickers, videos, voice notes and documents will appear here when available."/>}</div>}
               {selectedChatTab === "replies" && !selectedChat.isGroup && (selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").length ?
                 <div className="conversation-results">{selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").map((item) =>
                   <DraftCard key={item.id} item={item} busy={busy === `draft-${item.id}`}
