@@ -4,13 +4,14 @@ A private WhatsApp assistant built with Baileys, Fastify, Neon PostgreSQL and a 
 
 ## Architecture
 
-- `backend/`: Node.js 22+, TypeScript, Fastify, Baileys 7.3.1, Drizzle ORM 0.45.4 and Neon.
-- `frontend/`: independent React/Vite static app. It does not run inside the API process.
-- Vercel AI SDK 7 with Google, OpenAI and Anthropic provider adapters.
-- WhatsApp credentials and Signal keys are stored in `baileys_auth` in Neon. No Baileys auth files are written to disk.
+- `backend/`: Node.js 22+, TypeScript, Fastify and Baileys.
+- `frontend/`: React/Vite dashboard, built as an installable Progressive Web App (PWA).
+- GitHub Pages hosts the dashboard at [michaelkage.github.io/WhatsApp](https://michaelkage.github.io/WhatsApp/); the app itself is at [michaelkage.github.io/WhatsApp/app](https://michaelkage.github.io/WhatsApp/app/).
+- Render hosts only the API. Neon PostgreSQL stores Baileys credentials, messages, chat rules and AI outputs.
+- Vercel AI SDK adapters support Google, OpenAI and Anthropic.
+- WhatsApp credentials and Signal keys are stored in Neon. No Baileys auth files are written to disk.
 - Messages are deduplicated by WhatsApp message ID and retained for seven days.
 - AI calls are concurrency-limited; prompt context is bounded and treated as untrusted data. The selected provider key is validated at startup.
-- AI activity is recorded in `ai_activity`; model/provider metadata is stored with outputs.
 
 ## Local setup
 
@@ -25,8 +26,6 @@ A private WhatsApp assistant built with Baileys, Fastify, Neon PostgreSQL and a 
    npm run dev
    ```
 
-   The migration runner records applied files in `schema_migrations` and safely skips them on later runs.
-
 4. In another terminal:
 
    ```bash
@@ -38,41 +37,37 @@ A private WhatsApp assistant built with Baileys, Fastify, Neon PostgreSQL and a 
 
 5. Open the Vite URL, enter the backend URL and `APP_API_KEY`, then link WhatsApp by scanning the QR code or requesting a pairing code once the QR state appears.
 
-## Render deployment
+## GitHub Pages dashboard / PWA
 
-Deploy two independent services from this repository:
+The dashboard is built into `docs/app/` and deployed by `.github/workflows/pages.yml` whenever code is pushed to `main`.
 
-### Backend Web Service
+- Site: `https://michaelkage.github.io/WhatsApp/`
+- Installable dashboard: `https://michaelkage.github.io/WhatsApp/app/`
+- On Android, open the dashboard in Chrome and use **Install app** when it appears (or Chrome menu → Install app / Add to Home screen).
+- On iOS, open in Safari and use Share → Add to Home Screen.
+- The service worker caches only the app shell and same-origin static assets. API calls, WhatsApp content, drafts, credentials and other private responses are never cached for offline use.
+- GitHub Pages is public hosting. The dashboard still requires your private backend URL and API key; never put Neon or AI provider secrets in frontend code or GitHub Pages variables.
+
+The Pages build does not need a backend URL baked into it. Enter the Render API URL and generated `APP_API_KEY` in the dashboard login screen.
+
+## Render backend deployment
+
+The root `render.yaml` defines one Free web service:
 
 - Root directory: `backend`
-- Runtime: Node 22
-- Region: Ohio (near the selected Neon database region, AWS us-east-2)
-- Compute plan: Free web service (512 MB RAM)
-- Build command: `npm install && npm run build`
-- Start command: `npm start` (V8 heap capped at 160 MB)
-- Health check path: `/health`
-- Auto-deploy: after GitHub checks pass
+- Runtime: Node.js 22
+- Region: Ohio (near the selected Neon database region)
+- Build: `npm install && npm run build`
+- Start: `npm start` (V8 heap capped at 160 MB)
+- Health check: `/health`
+- Frontend CORS origin: `https://michaelkage.github.io`
 
-Set these environment variables in Render (never commit real values):
+The Blueprint generates `APP_API_KEY` and `CRON_SECRET`. Supply these required values in the Render service Environment page before expecting the backend to work:
 
-- `NODE_ENV=production`
-- `DATABASE_URL`: Neon pooled connection string
-- `APP_API_KEY` and `CRON_SECRET` are generated automatically by the Render Blueprint
-- `FRONTEND_ORIGIN`: exact deployed static-site origin
-- `AI_PROVIDER=google`, `AI_MODEL=gemini-2.5-flash`
-- `GOOGLE_GENERATIVE_AI_API_KEY`: provider key
-- `WHATSAPP_ENABLED=true`
-- `LOG_LEVEL=warn`
+- `DATABASE_URL`: Neon pooled connection string.
+- `GOOGLE_GENERATIVE_AI_API_KEY`: Google AI Studio API key (or configure the provider you selected).
 
-### Frontend Static Site
-
-- Root directory: `frontend`
-- Build command: `npm install && npm run build`
-- Publish directory: `dist`
-- Set `VITE_BACKEND_URL` to the backend service URL.
-- Auto-deploy: after GitHub checks pass.
-
-The frontend stores the backend URL and API key in browser localStorage. Treat the dashboard as private; do not publish the API key or share browser access. Use HTTPS for both services.
+The backend will not be able to generate AI replies until a valid provider key is configured. Do not paste secrets into GitHub files or public Pages settings.
 
 ## Uptime and scheduled summaries
 
@@ -81,7 +76,7 @@ The frontend stores the backend URL and API key in browser localStorage. Treat t
 - Add request header `x-cron-secret: YOUR_CRON_SECRET`.
 - The daily endpoint summarizes groups with at least five unsummarized messages from the last 24 hours, then removes messages older than seven days.
 
-**Hosting note:** periodic health checks can reduce idle spin-down, but free hosting does not guarantee an always-on WhatsApp WebSocket. Reconnect is automatic after ordinary disconnects; a Render restart still interrupts the session briefly. The V8 heap cap is not a guarantee of total process RSS.
+**Hosting limit:** Render Free services can spin down. Periodic health checks may reduce idle spin-down, but do not guarantee an always-on WhatsApp WebSocket. A Render restart interrupts the connection briefly; reconnect is automatic after ordinary disconnects. The V8 heap cap is not a guarantee of total process RSS.
 
 ## AI providers
 
@@ -94,19 +89,19 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 - `GET /health`
 - `GET /api/whatsapp/status`
 - `POST /api/whatsapp/connect`
-- `POST /api/whatsapp/pair-code` — `{ "phoneNumber": "234..." }`
+- `POST /api/whatsapp/pair-code`
 - `POST /api/whatsapp/logout`
 - `GET /api/chats`
-- `PATCH /api/chats/:jid` — `replyMode`, `autoSummaryThreshold`, `customPrompt`
+- `PATCH /api/chats/:jid`
 - `POST /api/chats/:jid/read`
 - `GET /api/chats/:jid/messages`
 - `POST /api/chats/:jid/summarize`
 - `GET /api/outputs?type=DRAFT&status=PENDING`
-- `POST /api/outputs/:id/send` — optional `editedContent`
+- `POST /api/outputs/:id/send`
 - `POST /api/outputs/:id/regenerate`
 - `POST /api/outputs/:id/dismiss`
 - `GET /api/activity`
-- `POST /api/cron/daily-digest` — `x-cron-secret` header
+- `POST /api/cron/daily-digest`
 
 ## Safety and operational notes
 
@@ -114,5 +109,5 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 - Group summaries can still include text messages from the owner.
 - `IGNORE` stores eligible text messages for context/summary but never generates a reply.
 - Automatic replies send only after an explicit per-chat `AUTO_REPLY` setting.
-- Baileys is an unofficial WhatsApp Web client. Use it in accordance with WhatsApp's terms and understand that unofficial clients can be restricted. This project is intended for a personal account.
+- Baileys is an unofficial WhatsApp Web client. Use it in accordance with WhatsApp's terms; unofficial clients can be restricted. This project is intended for a personal account.
 - Keep AI prompts and message content private. Never put Neon or AI provider keys in the frontend.
