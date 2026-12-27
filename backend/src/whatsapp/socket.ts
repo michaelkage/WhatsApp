@@ -17,7 +17,7 @@ let starting = false;
 let stopping = false;
 let manualLogout = false;
 let pairingRequestedAt = 0;
-let lastRecentConversationFetchAt = 0;
+let lastChatResyncAt = 0;
 let pairingRequest: Promise<string> | null = null;
 const PAIRING_CODE_TTL_MS = 60_000;
 const logger = pino({ level: env.LOG_LEVEL === "debug" ? "warn" : "silent" });
@@ -41,6 +41,11 @@ export async function startWhatsApp(): Promise<void> {
     });
     socket = sock;
     sock.ev.on("creds.update", () => { void saveCreds().catch((e) => console.error("Auth save failed:", e)); });
+    sock.ev.on("chats.upsert", (chatUpdates) => {
+      void persistHistoryBatch(chatUpdates, [], []).catch((error) =>
+        console.error("WhatsApp chat metadata sync failed:", error)
+      );
+    });
     sock.ev.on("messaging-history.set", ({ chats, contacts, messages }) => {
       void persistHistoryBatch(chats, messages, contacts).catch((error) =>
         console.error("WhatsApp history import failed:", error)
@@ -54,14 +59,14 @@ export async function startWhatsApp(): Promise<void> {
       if (update.qr && !pairingRequestedAt) { qr = update.qr; state = "qr_ready"; }
       if (update.connection === "open") {
         state = "connected"; qr = null; pairingRequestedAt = 0; pairingRequest = null; reconnectAttempts = 0; lastDisconnectCode = null;
-        // Backfill a bounded snapshot for sessions that were linked before history
-        // persistence was implemented. The database deduplicates repeated chunks.
-        if (Date.now() - lastRecentConversationFetchAt > 6 * 60 * 60 * 1000) {
-          lastRecentConversationFetchAt = Date.now();
+        // Refresh chat-state patches for sessions that were linked before history
+        // persistence existed. This avoids forcing an unlink/re-pair to sync metadata.
+        if (Date.now() - lastChatResyncAt > 6 * 60 * 60 * 1000) {
+          lastChatResyncAt = Date.now();
           const timer = setTimeout(() => {
             if (socket !== sock || state !== "connected") return;
-            void sock.fetchRecentConversations(100, 20).catch((error) =>
-              console.error("Recent conversation sync failed:", error)
+            void sock.resyncAppState(["regular_low", "regular_high"], false).catch((error: unknown) =>
+              console.error("WhatsApp chat-state resync failed:", error)
             );
           }, 2500);
           timer.unref();
