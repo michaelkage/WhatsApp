@@ -412,7 +412,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     }
     const delivery = await sendOutboundMessage(socket, {
       idempotencyKey, chatJid: params.data.jid, content: body.data.content,
-      source: "MANUAL", quoted
+      source: "MANUAL", ...(quoted ? { quoted } : {})
     });
     if (delivery.status === "SENT") {
       return { success: true, saved: delivery.saved !== false, id: delivery.messageId, duplicate: delivery.duplicate === true };
