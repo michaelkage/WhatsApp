@@ -85,6 +85,7 @@ export default function App() {
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
   const [mediaLoading, setMediaLoading] = useState<Record<string, boolean>>({});
   const conversationContentRef = useRef<HTMLDivElement | null>(null);
+  const conversationScrollPending = useRef(false);
   const messageSearchRef = useRef<HTMLInputElement | null>(null);
   const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
   const [quoteReplyEnabled, setQuoteReplyEnabled] = useState(true);
@@ -138,6 +139,15 @@ export default function App() {
     setMediaUrls((current) => { Object.values(current).forEach((url) => URL.revokeObjectURL(url)); return {}; });
     setMediaLoading({});
   }, [selectedChatJid, activeAccountId]);
+  useEffect(() => {
+    if (!conversationScrollPending.current || !selectedMessages.length) return;
+    const frame = window.requestAnimationFrame(() => {
+      const panel = conversationContentRef.current;
+      if (panel) panel.scrollTo({ top: panel.scrollHeight, behavior: "smooth" });
+      conversationScrollPending.current = false;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [selectedMessages]);
   useEffect(() => {
     if (!connected || !selectedChatJid) return;
     const jid = encodeURIComponent(selectedChatJid);
@@ -606,7 +616,7 @@ export default function App() {
             {!filteredChats.length ? <Empty icon={<MessageCircle/>} title="No chats here" body="Try another filter or search."/> : chatSections.map((section) => <section className="chat-list-section" key={section.key}>
               <h3 className={section.key === "unread" ? "chat-list-section-title unread-section-title" : "chat-list-section-title"}>{section.icon}<span>{section.title}</span><b>{section.chats.length}</b></h3>
               {section.chats.map((chat) => <button type="button" className={["chat-list-item", selectedChatJid === chat.jid ? "selected-chat" : "", chat.unreadCount > 0 ? "unread-chat" : ""].filter(Boolean).join(" ")} key={chat.jid}
-                onClick={() => { setSelectedChatJid(chat.jid); setSelectedChatTab("messages"); setMessageSearch(""); setComposer(""); setSelectedMessages([]); setSelectedOutputs([]); setSelectedActivity([]); setSelectedRules([]); setConversationLoading(true); setReplyTarget(null); setQuoteReplyEnabled(true); setMessageMenuId(null); setPromptDraft(chat.customPrompt ?? ""); setThresholdDraft(String(chat.autoSummaryThreshold)); setMobileConversationOpen(true); }}>
+                onClick={() => { setSelectedChatJid(chat.jid); setSelectedChatTab("messages"); setMessageSearch(""); setComposer(""); conversationScrollPending.current = true; setSelectedMessages([]); setSelectedOutputs([]); setSelectedActivity([]); setSelectedRules([]); setConversationLoading(true); setReplyTarget(null); setQuoteReplyEnabled(true); setMessageMenuId(null); setPromptDraft(chat.customPrompt ?? ""); setThresholdDraft(String(chat.autoSummaryThreshold)); setMobileConversationOpen(true); }}>
                 <span className={chat.isGroup ? "chat-avatar group" : "chat-avatar"}>{avatarUrls[chat.jid] ? <img src={avatarUrls[chat.jid]} alt="" /> : chat.isGroup ? <UsersThree size={19} weight="duotone"/> : <ChatsCircle size={19} weight="duotone"/>}</span>
                 <span className="chat-list-copy"><strong>{chat.name}</strong><small>{chat.lastMessageFromMe ? "You: " : chat.isGroup && chat.lastMessageSenderName ? `${chat.lastMessageSenderName}: ` : ""}{chat.lastMessagePreview || (chat.isGroup ? "Group conversation" : "No messages yet")}</small></span>
                 <span className="chat-list-meta">{chat.lastMessageAt && <time>{fmt(chat.lastMessageAt)}</time>}{chat.unreadCount > 0 && <b className="unread-badge" aria-label={chat.unreadCount + " unread messages"}>{chat.unreadCount > 99 ? "99+" : chat.unreadCount}</b>}</span>
@@ -666,7 +676,7 @@ export default function App() {
                 {selectedChat.isGroup && !selectedChat.canSend && <div className="send-restricted-note">{permissionLoading ? "Checking group permissions…" : "Only group admins can send messages in this group. You can still read its messages and summaries."}</div>}
                 {selectedChat.canSend && <div className="composer-wrap">
                   {replyTarget && <div className="reply-preview"><div><strong>{quoteReplyEnabled ? `Replying to ${replyTarget.fromMe ? "You" : replyTarget.senderName}` : `Draft based on ${replyTarget.fromMe ? "your message" : replyTarget.senderName + "'s message"}`}</strong><span>{replyTarget.content.slice(0, 120)}</span><label className="quote-reply-toggle"><input type="checkbox" checked={quoteReplyEnabled} onChange={(event) => setQuoteReplyEnabled(event.target.checked)}/> Quote original in WhatsApp</label></div><button type="button" title="Cancel reply" onClick={() => { setReplyTarget(null); setQuoteReplyEnabled(true); }}>×</button></div>}
-                  <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); const content = composer.trim(); if (!content) return; void run("send-message", async () => { const requestIdentity = [activeAccountId ?? "", selectedChat.jid, content, quoteReplyEnabled ? replyTarget?.id ?? "" : ""].join("|"); const requestId = await getSendRequestKey(requestIdentity); const result = await api<{saved:boolean}>("/api/chats/" + encodeURIComponent(selectedChat.jid) + "/messages", {method:"POST",headers:{"Idempotency-Key":requestId},body:JSON.stringify({content, ...(quoteReplyEnabled && replyTarget ? { quotedMessageId: replyTarget.id } : {})})}); const messages = await api<ChatMessage[]>("/api/chats/" + encodeURIComponent(selectedChat.jid) + "/messages?limit=200"); setSelectedMessages(messages); await clearSendRequestKey(requestIdentity); setComposer(""); setReplyTarget(null); setQuoteReplyEnabled(true); notify(result.saved ? "Message sent." : "Message sent, but its local history copy could not be saved."); }); }}>
+                  <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); const content = composer.trim(); if (!content) return; void run("send-message", async () => { const requestIdentity = [activeAccountId ?? "", selectedChat.jid, content, quoteReplyEnabled ? replyTarget?.id ?? "" : ""].join("|"); const requestId = await getSendRequestKey(requestIdentity); const result = await api<{saved:boolean}>("/api/chats/" + encodeURIComponent(selectedChat.jid) + "/messages", {method:"POST",headers:{"Idempotency-Key":requestId},body:JSON.stringify({content, ...(quoteReplyEnabled && replyTarget ? { quotedMessageId: replyTarget.id } : {})})}); const messages = await api<ChatMessage[]>("/api/chats/" + encodeURIComponent(selectedChat.jid) + "/messages?limit=200"); conversationScrollPending.current = true; setSelectedMessages(messages); await clearSendRequestKey(requestIdentity); setComposer(""); setReplyTarget(null); setQuoteReplyEnabled(true); notify(result.saved ? "Message sent." : "Message sent, but its local history copy could not be saved."); }); }}>
                     <textarea rows={2} value={composer} onChange={(e) => setComposer(e.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder={!isOnline ? "Offline — reconnect before sending" : status?.state === "connected" ? (replyTarget ? "Write your reply..." : "Type a message...") : "Connect WhatsApp to send messages"} aria-label="Message text. Press Ctrl or Command plus Enter to send." disabled={!isOnline || status?.state !== "connected" || permissionLoading}/>
                     <button className="primary" type="submit" disabled={!composer.trim() || !isOnline || status?.state !== "connected" || permissionLoading || !!busy}>{busy === "send-message" ? <LoaderCircle className="spin" size={15}/> : <Send size={15}/>} Send</button>
                   </form>
