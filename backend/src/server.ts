@@ -6,6 +6,7 @@ import { env } from "./config/env.js";
 import { registerRoutes } from "./routes/index.js";
 import { closeDatabase } from "./db/index.js";
 import { startWhatsApp, stopWhatsApp } from "./whatsapp/socket.js";
+import { startMessageWorker, stopMessageWorker } from "./whatsapp/processor.js";
 
 const app = Fastify({
   logger: { level: env.LOG_LEVEL },
@@ -35,6 +36,7 @@ const shutdown = async (signal: string) => {
   app.log.info(`Received ${signal}; shutting down`);
   try { await app.close(); } catch (error) { app.log.error({ err: error }); }
   try { await stopWhatsApp(); } catch (error) { app.log.error({ err: error }); }
+  try { await stopMessageWorker(); } catch (error) { app.log.error({ err: error }); }
   await closeDatabase();
   process.exit(0);
 };
@@ -42,4 +44,5 @@ process.once("SIGTERM", () => void shutdown("SIGTERM"));
 process.once("SIGINT", () => void shutdown("SIGINT"));
 await app.listen({ port: env.PORT, host: env.HOST });
 app.log.info(`API listening on ${env.HOST}:${env.PORT}`);
+await startMessageWorker();
 void startWhatsApp().catch((error) => app.log.error({ err: error }));
