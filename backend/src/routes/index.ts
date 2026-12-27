@@ -7,7 +7,7 @@ import { accountSettings, aiActivity, aiOutputs, automationRuleRuns, automationR
 import { draftReply, draftReplyDetailed } from "../ai/drafter.js";
 import { generateAIText } from "../ai/runner.js";
 import { summarizeEligibleGroups, summarizeGroup } from "../ai/summarizer.js";
-import { areReadReceiptsEnabled, getGroupSendPermission, getSocket, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, setReadReceiptsEnabled, setStatusWatcherContact, setStatusWatcherEnabled, startWhatsApp } from "../whatsapp/socket.js";
+import { areReadReceiptsEnabled, clearStatusWatcherContacts, getGroupSendPermission, getSocket, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, setReadReceiptsEnabled, setStatusWatcherContact, setStatusWatcherEnabled, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
 import { refreshGroupParticipantNames } from "../whatsapp/processor.js";
 import { evaluateSendPolicy } from "../whatsapp/send-policy.js";
@@ -81,7 +81,9 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       await tx.delete(messageJobs);
       await tx.delete(messages);
       await tx.delete(chats);
+      await tx.update(accountSettings).set({ statusWatcherEnabled: false, updatedAt: new Date() });
     });
+    clearStatusWatcherContacts();
     return { success: true, whatsappSessionPreserved: true };
   });
   app.get("/api/operations/queue", async () => {
@@ -558,8 +560,10 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!existing) return reply.code(404).send({ error: "Chat not found" });
     await db.transaction(async (tx) => {
       await tx.delete(aiActivity).where(eq(aiActivity.chatJid, params.data.jid));
+      await tx.delete(statusWatchers).where(eq(statusWatchers.jid, params.data.jid));
       await tx.delete(chats).where(eq(chats.jid, params.data.jid));
     });
+    await setStatusWatcherContact(params.data.jid, false);
     return { success: true, removed: existing.name, scope: "local_database_only" };
   });
   app.post("/api/chats/:jid/history", async (request, reply) => {

@@ -26,6 +26,10 @@ let statusWatcherEnabled = false;
 let readReceiptsEnabled = true;
 function normalizeStatusJid(value: string): string { return value.trim().toLowerCase().replace(/:\d+@/, "@"); }
 export function setStatusWatcherEnabled(enabled: boolean): void { statusWatcherEnabled = enabled; }
+export function clearStatusWatcherContacts(): void {
+  watchedStatusContacts.clear();
+  statusWatcherEnabled = false;
+}
 export function setReadReceiptsEnabled(enabled: boolean): void { readReceiptsEnabled = enabled; }
 export function areReadReceiptsEnabled(): boolean { return readReceiptsEnabled; }
 export async function setStatusWatcherContact(jid: string, enabled: boolean): Promise<void> {
@@ -38,6 +42,11 @@ export async function setStatusWatcherContact(jid: string, enabled: boolean): Pr
   } else {
     await db.delete(statusWatchers).where(eq(statusWatchers.jid, jid));
     watchedStatusContacts.delete(normalizeStatusJid(jid));
+    const remaining = await db.select({ jid: statusWatchers.jid }).from(statusWatchers).limit(1);
+    if (!remaining.length) {
+      statusWatcherEnabled = false;
+      await db.update(accountSettings).set({ statusWatcherEnabled: false, updatedAt: new Date() });
+    }
   }
 }
 const PAIRING_CODE_TTL_MS = 60_000;

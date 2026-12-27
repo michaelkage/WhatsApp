@@ -627,6 +627,7 @@ export default function App() {
                     <textarea rows={2} value={composer} onChange={(e) => setComposer(e.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder={!isOnline ? "Offline — reconnect before sending" : status?.state === "connected" ? (replyTarget ? "Write your reply..." : "Type a message...") : "Connect WhatsApp to send messages"} aria-label="Message text. Press Ctrl or Command plus Enter to send." disabled={!isOnline || status?.state !== "connected" || permissionLoading}/>
                     <button className="primary" type="submit" disabled={!composer.trim() || !isOnline || status?.state !== "connected" || permissionLoading || !!busy}>{busy === "send-message" ? <LoaderCircle className="spin" size={15}/> : <Send size={15}/>} Send</button>
                   </form>
+                  <small className="composer-hint">Ctrl / ⌘ + Enter to send</small>
                 </div>}
                 <div className="conversation-quickbar" aria-label="Conversation quick actions">
                   <button type="button" onClick={() => conversationContentRef.current?.scrollTo({ top: conversationContentRef.current.scrollHeight, behavior: "smooth" })}><ArrowDown size={14}/> Latest</button>
