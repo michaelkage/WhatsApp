@@ -25,6 +25,7 @@ const BACKEND_KEY = "wa-assistant-backend";
 const API_KEY = "wa-assistant-api-key";
 const ACCOUNTS_KEY = "wa-assistant-accounts";
 const ACTIVE_ACCOUNT_KEY = "wa-assistant-active-account";
+const ACCOUNT_LABEL_MIGRATION_KEY = "wa-assistant-account-labels-v1";
 export type AccountProfile = { id: string; name: string; backend: string; key: string };
 const legacyConfig = () => ({
   backend: localStorage.getItem(BACKEND_KEY) ?? import.meta.env.VITE_BACKEND_URL ?? "",
@@ -33,7 +34,15 @@ const legacyConfig = () => ({
 export function getAccountProfiles(): AccountProfile[] {
   try {
     const saved = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) ?? "[]") as AccountProfile[];
-    if (Array.isArray(saved) && saved.length) return saved.filter((item) => item && typeof item.id === "string" && typeof item.backend === "string" && typeof item.key === "string");
+    if (Array.isArray(saved) && saved.length) {
+      const valid = saved.filter((item) => item && typeof item.id === "string" && typeof item.backend === "string" && typeof item.key === "string");
+      if (valid.length >= 2 && localStorage.getItem(ACCOUNT_LABEL_MIGRATION_KEY) !== "done") {
+        valid[1] = { ...valid[1], name: "Molicious" };
+        localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(valid));
+        localStorage.setItem(ACCOUNT_LABEL_MIGRATION_KEY, "done");
+      }
+      return valid;
+    }
   } catch { /* migrate the legacy single-account settings below */ }
   const legacy = legacyConfig();
   if (legacy.backend && legacy.key) {
