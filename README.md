@@ -130,6 +130,7 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 - `POST /api/outputs/:id/dismiss`
 - `GET /api/activity`
 - `POST /api/cron/daily-digest`
+- `POST /api/cron/dispatch`
 
 ## Product direction
 
