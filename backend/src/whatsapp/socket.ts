@@ -1,7 +1,8 @@
-import makeWASocket, { Browsers, DisconnectReason, type WASocket } from "@whiskeysockets/baileys";
+import makeWASocket, { Browsers, DisconnectReason, type WASocket, type WAMessageKey } from "@whiskeysockets/baileys";
 import pino from "pino";
+import { asc, eq } from "drizzle-orm";
 import { db } from "../db/index.js";
-import { baileysAuth } from "../db/schema.js";
+import { baileysAuth, messages } from "../db/schema.js";
 import { useNeonAuthState } from "./dbAuthState.js";
 import { enqueueIncomingMessage, persistHistoryBatch } from "./processor.js";
 import { env } from "../config/env.js";
@@ -18,10 +19,40 @@ let stopping = false;
 let manualLogout = false;
 let pairingRequestedAt = 0;
 let lastChatResyncAt = 0;
+const historyRequestCooldown = new Map<string, number>();
 let pairingRequest: Promise<string> | null = null;
 const PAIRING_CODE_TTL_MS = 60_000;
 const logger = pino({ level: env.LOG_LEVEL === "debug" ? "warn" : "silent" });
 export function getSocket(): WASocket | null { return socket; }
+export async function requestOlderHistory(jid: string, count = 50): Promise<string> {
+  const current = socket;
+  if (!current || state !== "connected") throw new Error("WhatsApp is not connected.");
+  const lastRequest = historyRequestCooldown.get(jid) ?? 0;
+  if (Date.now() - lastRequest < 30_000) {
+    throw new Error("A history request for this chat was just sent. Wait 30 seconds before trying again.");
+  }
+  const [oldest] = await db.select({
+    id: messages.id, senderJid: messages.senderJid,
+    fromMe: messages.fromMe, timestamp: messages.timestamp
+  }).from(messages).where(eq(messages.chatJid, jid))
+    .orderBy(asc(messages.timestamp)).limit(1);
+  if (!oldest) throw new Error("There are no saved messages in this chat to use as a history starting point.");
+  const key: WAMessageKey = { remoteJid: jid, id: oldest.id, fromMe: oldest.fromMe };
+  if (jid.endsWith("@g.us") && !oldest.fromMe) key.participant = oldest.senderJid;
+  try {
+    const requestId = await current.fetchMessageHistory(count, key, oldest.timestamp.getTime());
+    historyRequestCooldown.set(jid, Date.now());
+    if (historyRequestCooldown.size > 500) {
+      for (const [chatJid, requestedAt] of historyRequestCooldown) {
+        if (Date.now() - requestedAt > 60_000) historyRequestCooldown.delete(chatJid);
+      }
+    }
+    return requestId;
+  } catch (error) {
+    historyRequestCooldown.delete(jid);
+    throw error;
+  }
+}
 export function getWhatsAppStatus() { return { state, qr: state === "qr_ready" ? qr : null, reconnectInSeconds: reconnectTimer ? Math.max(0, Math.ceil((reconnectAt - Date.now()) / 1000)) : 0, lastDisconnectCode }; }
 export async function startWhatsApp(): Promise<void> {
   if (reconnectTimer) clearTimeout(reconnectTimer);
