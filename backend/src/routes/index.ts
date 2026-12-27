@@ -70,13 +70,16 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     return db.select({
       id: messages.id, chatJid: messages.chatJid, chatName: chats.name,
       senderName: messages.senderName, content: messages.content,
-      fromMe: messages.fromMe, timestamp: messages.timestamp
+      fromMe: messages.fromMe, timestamp: messages.timestamp, mediaType: messages.mediaType,
+      mediaMimeType: messages.mediaMimeType, mediaThumbnail: messages.mediaThumbnail,
+      mediaDuration: messages.mediaDuration, mediaFileName: messages.mediaFileName
     }).from(messages).innerJoin(chats, eq(messages.chatJid, chats.jid))
       .where(where ? and(where, eq(chats.isMuted, false)) : eq(chats.isMuted, false)).orderBy(desc(messages.timestamp)).limit(query.limit);
   });
   app.get("/api/chats", async () => db.select({
     jid: chats.jid, name: chats.name, isGroup: chats.isGroup, replyMode: chats.replyMode,
     lastMessagePreview: sql<string | null>`(select ${messages.content} from messages where ${messages.chatJid} = ${chats.jid} order by ${messages.timestamp} desc limit 1)`,
+    lastMessageSenderName: sql<string | null>`(select ${messages.senderName} from messages where ${messages.chatJid} = ${chats.jid} order by ${messages.timestamp} desc limit 1)`,
     lastMessageFromMe: sql<boolean | null>`(select ${messages.fromMe} from messages where ${messages.chatJid} = ${chats.jid} order by ${messages.timestamp} desc limit 1)`,
     autoSummaryThreshold: chats.autoSummaryThreshold, customPrompt: chats.customPrompt,
     lastMessageAt: chats.lastMessageAt, lastReadAt: chats.lastReadAt,
