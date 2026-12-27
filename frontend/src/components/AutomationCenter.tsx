@@ -118,7 +118,7 @@ export default function AutomationCenter({ chats, timeFormat }: Props) {
           <label>Send to</label>
           <select required value={chatJid} onChange={(event) => setChatJid(event.target.value)}>
             <option value="">Choose a chat</option>
-            {chats.map((chat) => <option value={chat.jid} key={chat.jid}>{chat.name}{chat.isGroup ? " · Group" : ""}</option>)}
+            {chats.filter((chat) => chat.canSend).map((chat) => <option value={chat.jid} key={chat.jid}>{chat.name}{chat.isGroup ? " · Group" : ""}</option>)}
           </select>
           <label>Message</label>
           <textarea required rows={4} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Write the message you want sent..."/>
