@@ -57,8 +57,7 @@ Set these environment variables in Render (never commit real values):
 
 - `NODE_ENV=production`
 - `DATABASE_URL`: Neon pooled connection string
-- `APP_API_KEY`: long random secret (at least 24 characters)
-- `CRON_SECRET`: a different long random secret
+- `APP_API_KEY` and `CRON_SECRET` are generated automatically by the Render Blueprint
 - `FRONTEND_ORIGIN`: exact deployed static-site origin
 - `AI_PROVIDER=google`, `AI_MODEL=gemini-2.5-flash`
 - `GOOGLE_GENERATIVE_AI_API_KEY`: provider key

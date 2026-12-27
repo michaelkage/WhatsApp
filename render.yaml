@@ -15,9 +15,9 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: APP_API_KEY
-        sync: false
+        generateValue: true
       - key: CRON_SECRET
-        sync: false
+        generateValue: true
       - key: FRONTEND_ORIGIN
         sync: false
       - key: AI_PROVIDER
