@@ -45,7 +45,7 @@ function drainQueue(): void {
   }
 }
 export async function refreshGroupParticipantNames(jid: string): Promise<boolean> {
-  const info = await resolveGroupInfo(jid);
+  const info = await resolveGroupInfo(jid, true);
   const stored = await db.select({ senderJid: messages.senderJid }).from(messages)
     .where(eq(messages.chatJid, jid)).orderBy(asc(messages.timestamp)).limit(1000);
   const updates = new Map<string, string>();
@@ -59,9 +59,9 @@ export async function refreshGroupParticipantNames(jid: string): Promise<boolean
   ));
   return info.canSend;
 }
-async function resolveGroupInfo(jid: string): Promise<GroupInfo> {
+async function resolveGroupInfo(jid: string, forceRefresh = false): Promise<GroupInfo> {
   const cached = groupNameCache.get(jid);
-  if (cached && cached.expires > Date.now()) return cached;
+  if (!forceRefresh && cached && cached.expires > Date.now()) return cached;
   const current = getSocket();
   const metadata = await current?.groupMetadata(jid);
   const participantNames = new Map<string, string>();
