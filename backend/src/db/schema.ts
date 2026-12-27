@@ -15,7 +15,7 @@ export const chats = pgTable("chats", {
   isArchived: boolean("is_archived").notNull().default(false),
   isMuted: boolean("is_muted").notNull().default(false),
   digestEnabled: boolean("digest_enabled").notNull().default(true),
-  canSend: boolean("can_send").notNull().default(true)
+  canSend: boolean("can_send").notNull().default(false)
 }, (t) => [
   index("chats_last_message_idx").on(t.lastMessageAt),
   check("chats_reply_mode_check", sql`${t.replyMode} in ('DRAFT_ONLY','AUTO_REPLY','IGNORE')`),
