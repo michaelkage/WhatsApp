@@ -38,7 +38,7 @@ export async function getGroupSendPermission(jid: string): Promise<boolean> {
   const metadata = await current.groupMetadata(jid);
   if (!metadata.announce) return true;
   const own = current.user as unknown as Record<string, unknown>;
-  const normalize = (value: unknown) => String(value ?? "").trim().toLowerCase().replace(/:\\d+@/, "@");
+  const normalize = (value: unknown) => String(value ?? "").trim().toLowerCase().replace(/:\d+@/, "@");
   const ownIds = new Set([own.id, own.lid, own.phoneNumber].filter(Boolean).map(normalize));
   return metadata.participants.some((participant) => {
     const member = participant as unknown as Record<string, unknown>;
