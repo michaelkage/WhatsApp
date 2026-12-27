@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Activity as ActivityIcon, Check, CircleHelp, FileText, History as HistoryIcon,
-  LogOut, MessageCircle, MessageSquareText, RefreshCw, Search, Send,
+  LogOut, MessageCircle, MessageSquareText, RefreshCw, Search, Send, Images, ArrowDown, Wrench,
   Settings2, ShieldCheck, Smartphone, Sparkles, Wifi, X, LoaderCircle, Download, Reply, Trash2, Eye
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -54,8 +54,8 @@ export default function App() {
   const [chatFilter, setChatFilter] = useState<"active" | "archived" | "muted">("active");
   const [selectedChatJid, setSelectedChatJid] = useState<string | null>(null);
   const [mobileConversationOpen, setMobileConversationOpen] = useState(false);
-  const [selectedChatTab, setSelectedChatTab] = useState<"messages" | "replies" | "summaries" | "activity" | "rules" | "settings">("messages");
-  const [selectedMessages, setSelectedMessages] = useState<ChatMessage[]>([]);
+  const [selectedChatTab, setSelectedChatTab] = useState<"messages" | "media" | "replies" | "summaries" | "activity" | "rules" | "settings">("messages");
+  const [selectedMessages, setSelectedMessages] = useState<ChatMessage[]>([]);\n  const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});\n  const [mediaLoading, setMediaLoading] = useState<Record<string, boolean>>({});\n  const conversationContentRef = useRef<HTMLDivElement | null>(null);\n  const messageSearchRef = useRef<HTMLInputElement | null>(null);
   const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
   const [messageMenuId, setMessageMenuId] = useState<string | null>(null);
   const messageMenuTimer = useRef<number | null>(null);
@@ -259,6 +259,28 @@ export default function App() {
     });
     notify("Chat settings saved.");
   };
+  const loadMessageMedia = async (message: ChatMessage) => {
+    if (mediaUrls[message.id] || mediaLoading[message.id]) return;
+    setMediaLoading((current) => ({ ...current, [message.id]: true }));
+    try {
+      const response = await fetch(`${backend.replace(/\\/$/, "")}/api/chats/${encodeURIComponent(selectedChatJid ?? "")}/messages/${encodeURIComponent(message.id)}/media`, {
+        headers: { Authorization: `Bearer ${key}` }
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({})) as { error?: string };
+        throw new Error(result.error || "Could not load this media.");
+      }
+      const length = Number(response.headers.get("content-length") || 0);
+      if (length > 20 * 1024 * 1024) throw new Error("This file is larger than the 20 MB preview limit.");
+      const blob = await response.blob();
+      if (blob.size > 20 * 1024 * 1024) throw new Error("This file is larger than the 20 MB preview limit.");
+      setMediaUrls((current) => ({ ...current, [message.id]: URL.createObjectURL(blob) }));
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Could not load media.");
+    } finally {
+      setMediaLoading((current) => ({ ...current, [message.id]: false }));
+    }
+  };
   const reactToMessage = async (message: ChatMessage, emoji: string) => {
     setMessageMenuId(null);
     try {
@@ -370,9 +392,9 @@ export default function App() {
                 <button key={panel} className={selectedChatTab === panel ? "active" : ""} onClick={() => setSelectedChatTab(panel)}>{panel}</button>
               )}
             </div>
-            <div className="conversation-content">{conversationLoading && <div className="conversation-loading" role="status"><div className="request-progress-track"><span/></div><span>Loading this conversation…</span></div>}
+            <div className="conversation-content" ref={conversationContentRef}>{conversationLoading && <div className="conversation-loading" role="status"><div className="request-progress-track"><span/></div><span>Loading this conversation…</span></div>}
               {selectedChatTab === "messages" && <div className="chat-message-panel">
-                <div className="chat-message-tools"><div className="search-box"><Search size={15}/><input value={messageSearch} onChange={(e) => setMessageSearch(e.target.value)} placeholder="Search this conversation..."/></div>
+                <div className="chat-message-tools"><div className="search-box"><Search size={15}/><input ref={messageSearchRef} value={messageSearch} onChange={(e) => setMessageSearch(e.target.value)} placeholder="Search this conversation..."/></div>
                   <button className="quiet-btn small-btn" disabled={!!busy} onClick={() => void run(`history-${selectedChat.jid}`, async () => { const result = await api<{requested:number}>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/history`, {method:"POST",body:JSON.stringify({count:50})}); notify(`Asked WhatsApp for up to ${result.requested} older messages.`); window.setTimeout(() => { if (selectedChatJid === selectedChat.jid) void api<ChatMessage[]>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/messages?limit=200`).then(setSelectedMessages); }, 4500); })}><HistoryIcon size={14}/> Load older</button>
                 </div>
                 {selectedMessages.length ? <div className="conversation-messages">{selectedMessages.slice().reverse().map((message) =>
@@ -383,7 +405,7 @@ export default function App() {
                   onTouchMove={() => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); }}
                   onTouchCancel={() => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); }}>
                   <small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small>
-                  {message.mediaType && <div className="message-media-placeholder">{message.mediaThumbnail && ["IMAGE", "VIDEO", "DOCUMENT"].includes(message.mediaType ?? "") ? <img className="message-media-thumb" src={"data:image/jpeg;base64," + message.mediaThumbnail} alt="Shared media preview"/> : <span className="message-media-icon">{message.mediaType === "VOICE_NOTE" ? "🎙️" : message.mediaType === "STICKER" ? "🏷️" : message.mediaType === "IMAGE" ? "🖼️" : message.mediaType === "VIDEO" ? "▶" : message.mediaType === "DOCUMENT" ? "📄" : "♪"}</span>}<span>{mediaTitle(message)}</span></div>}
+                  {message.mediaType && <MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)}/>}
                   {message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}
                   {messageMenuId === message.id && <div className="message-actions-menu" onClick={(event) => event.stopPropagation()}>
                     <div className="message-action-buttons">
@@ -407,7 +429,14 @@ export default function App() {
                     <button className="primary" type="submit" disabled={!composer.trim() || status?.state !== "connected" || permissionLoading || !!busy}>{busy === "send-message" ? <LoaderCircle className="spin" size={15}/> : <Send size={15}/>} Send</button>
                   </form>
                 </div>}
+                <div className="conversation-quickbar" aria-label="Conversation quick actions">
+                  <button type="button" onClick={() => conversationContentRef.current?.scrollTo({ top: conversationContentRef.current.scrollHeight, behavior: "smooth" })}><ArrowDown size={14}/> Latest</button>
+                  <button type="button" onClick={() => setSelectedChatTab("media")}><Images size={14}/> Media</button>
+                  <button type="button" onClick={() => messageSearchRef.current?.focus()}><Search size={14}/> Search</button>
+                  <button type="button" onClick={() => setSelectedChatTab("settings")}><Wrench size={14}/> Tools</button>
+                </div>
               </div>}
+              {selectedChatTab === "media" && <div className="conversation-results media-gallery">{selectedMessages.filter((message) => message.mediaType).length ? selectedMessages.filter((message) => message.mediaType).map((message) => <article className="media-gallery-item" key={message.id}><small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small><MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)}/>{message.content && !/^\\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}</article>) : <Empty icon={<Images/>} title="No media in this chat" body="Photos, stickers, videos, voice notes and documents will appear here when available."/>}</div>}
               {selectedChatTab === "replies" && !selectedChat.isGroup && (selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").length ?
                 <div className="conversation-results">{selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").map((item) =>
                   <DraftCard key={item.id} item={item} busy={busy === `draft-${item.id}`}
@@ -448,6 +477,18 @@ export default function App() {
   </div>;
 }
 
+function MediaPreview({ message, url, loading, onLoad }: { message: ChatMessage; url?: string; loading: boolean; onLoad: () => void }) {
+  const type = message.mediaType ?? "";
+  const label = type === "STICKER" ? "View sticker" : type === "IMAGE" ? "View photo" : type === "VIDEO" ? "Load video" : type === "DOCUMENT" ? "Open document" : "Play audio";
+  return <div className="media-preview">
+    {url && (type === "IMAGE" || type === "STICKER") && <img className={type === "STICKER" ? "sticker-media" : "image-media"} src={url} alt={type === "STICKER" ? "WhatsApp sticker" : "Shared image"} loading="lazy"/>}
+    {url && type === "VIDEO" && <video className="video-media" src={url} controls preload="metadata" playsInline/>}
+    {url && (type === "AUDIO" || type === "VOICE_NOTE") && <audio src={url} controls preload="none"/>}
+    {url && type === "DOCUMENT" && <a className="document-media-link" href={url} target="_blank" rel="noreferrer">{message.mediaFileName || "Open shared document"}</a>}
+    {!url && <button type="button" className="media-load-button" onClick={onLoad} disabled={loading}>{loading ? "Loading media…" : label}</button>}
+    <span className="media-caption">{mediaTitle(message)}</span>
+  </div>;
+}
 function DraftCard({ item, busy, onSend, onRegenerate, onDismiss }: {
   item: Output & { triggerMessageContent?: string | null }; busy: boolean;
   onSend: (content: string) => void; onRegenerate: () => void; onDismiss: () => void;
