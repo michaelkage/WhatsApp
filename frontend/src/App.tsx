@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import {
   Activity as ActivityIcon, Check, CircleHelp, FileText, History as HistoryIcon,
   LogOut, MessageCircle, MessageSquareText, RefreshCw, Search, Send,
-  Settings2, ShieldCheck, Smartphone, Sparkles, Wifi, X, LoaderCircle, Download
+  Settings2, ShieldCheck, Smartphone, Sparkles, Wifi, X, LoaderCircle, Download, Reply, Trash2, Eye
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { api, clearConfig, savedConfig, saveConfig, getAccountProfiles, getActiveAccountId, addAccountProfile, switchAccountProfile, removeAccountProfile, type AccountProfile, type Activity, type Chat, type DailyDigest, type MessageRecord, type Output, type ReplyMode, type WhatsAppStatus } from "./lib/api";
@@ -21,7 +21,7 @@ interface InstallPromptEvent extends Event {
 const TIME_FORMAT_KEY = "wa-assistant-time-format";
 type TimeFormat = "12h" | "24h";
 const fmt = (value: string) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: localStorage.getItem(TIME_FORMAT_KEY) !== "24h" }).format(new Date(value));
-const busyDescription = (id: string) => id.startsWith("sum-") ? "Summarising group messages…" : id === "send-message" ? "Sending your message…" : id.startsWith("reaction-") ? "Sending reaction…" : id.startsWith("history-") ? "Requesting older messages…" : id.startsWith("draft-") ? "Updating reply suggestion…" : id === "pair" ? "Preparing WhatsApp pairing code…" : id === "ai-test" ? "Checking AI connection…" : id === "logout" ? "Logging out of WhatsApp…" : id.startsWith("cleanup-") ? "Cleaning this chat from the local database…" : "Saving your changes…";
+const busyDescription = (id: string) => id.startsWith("sum-") ? "Summarising group messages…" : id === "send-message" ? "Sending your message…" : id.startsWith("generate-") ? "Writing a reply with conversation context…" : id.startsWith("history-") ? "Requesting older messages…" : id.startsWith("draft-") ? "Updating reply suggestion…" : id === "pair" ? "Preparing WhatsApp pairing code…" : id === "ai-test" ? "Checking AI connection…" : id === "logout" ? "Logging out of WhatsApp…" : id.startsWith("cleanup-") ? "Cleaning this chat from the local database…" : "Saving your changes…";
 const mediaTitle = (message: ChatMessage) => message.mediaType === "IMAGE" ? "Picture" : message.mediaType === "VOICE_NOTE" ? "Voice note" + (message.mediaDuration ? " · " + message.mediaDuration + " seconds" : "") : message.mediaType === "STICKER" ? "Sticker" : message.mediaType === "VIDEO" ? "Video" + (message.mediaDuration ? " · " + message.mediaDuration + " seconds" : "") : message.mediaType === "DOCUMENT" ? "Document" + (message.mediaFileName ? " · " + message.mediaFileName : "") : message.mediaType === "AUDIO" ? "Audio" : "";
 const modeLabel: Record<ReplyMode, string> = { DRAFT_ONLY: "Draft", AUTO_REPLY: "Auto", IGNORE: "Ignore" };
 export default function App() {
@@ -56,6 +56,10 @@ export default function App() {
   const [mobileConversationOpen, setMobileConversationOpen] = useState(false);
   const [selectedChatTab, setSelectedChatTab] = useState<"messages" | "replies" | "summaries" | "activity" | "rules" | "settings">("messages");
   const [selectedMessages, setSelectedMessages] = useState<ChatMessage[]>([]);
+  const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
+  const [messageMenuId, setMessageMenuId] = useState<string | null>(null);
+  const messageMenuTimer = useRef<number | null>(null);
+  const [permissionLoading, setPermissionLoading] = useState(false);
   const [selectedOutputs, setSelectedOutputs] = useState<Output[]>([]);
   const [selectedActivity, setSelectedActivity] = useState<Activity[]>([]);
   const [selectedRules, setSelectedRules] = useState<ChatRule[]>([]);
@@ -67,6 +71,7 @@ export default function App() {
   const [busy, setBusy] = useState<string | null>(null);
   const [busyLabel, setBusyLabel] = useState("");
   const [timeFormat, setTimeFormat] = useState<TimeFormat>(() => localStorage.getItem(TIME_FORMAT_KEY) === "24h" ? "24h" : "12h");
+  const [statusWatcherEnabled, setStatusWatcherEnabled] = useState(false);
   const [dashboardLoaded, setDashboardLoaded] = useState(false);
   const [conversationLoading, setConversationLoading] = useState(false);
   const [summaryLoading, setSummaryLoading] = useState(false);
@@ -89,6 +94,14 @@ export default function App() {
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load dashboard"); setDashboardLoaded(true); }
   }, [connected]);
   useEffect(() => { void refresh(); if (!connected) return; const timer = window.setInterval(() => void refresh(), 12_000); return () => window.clearInterval(timer); }, [refresh, connected]);
+  useEffect(() => {
+    if (!connected) return;
+    let active = true;
+    void api<{ enabled: boolean }>("/api/settings/status-watcher")
+      .then((result) => { if (active) setStatusWatcherEnabled(result.enabled); })
+      .catch(() => { if (active) setStatusWatcherEnabled(false); });
+    return () => { active = false; };
+  }, [connected, activeAccountId]);
   useEffect(() => {
     if (!connected || !selectedChatJid) return;
     const jid = encodeURIComponent(selectedChatJid);
@@ -199,6 +212,18 @@ export default function App() {
     }
   }, [filteredChats, selectedChatJid]);
   const selectedChat = chats.find((chat) => chat.jid === selectedChatJid) ?? null;
+  useEffect(() => {
+    if (!connected || !selectedChatJid) { setPermissionLoading(false); return; }
+    const selected = chats.find((chat) => chat.jid === selectedChatJid);
+    if (!selected?.isGroup) { setPermissionLoading(false); return; }
+    let active = true;
+    setPermissionLoading(true);
+    void api<{ canSend: boolean }>("/api/chats/" + encodeURIComponent(selectedChatJid) + "/permissions")
+      .then(({ canSend }) => { if (active) setChats((current) => current.map((chat) => chat.jid === selectedChatJid ? { ...chat, canSend } : chat)); })
+      .catch(() => { if (active) setChats((current) => current.map((chat) => chat.jid === selectedChatJid ? { ...chat, canSend: false } : chat)); })
+      .finally(() => { if (active) setPermissionLoading(false); });
+    return () => { active = false; };
+  }, [connected, selectedChatJid]);
   const summaryGroups = useMemo(() => {
     const grouped = new Map<string, Output[]>();
     for (const item of summaries) grouped.set(item.chatName, [...(grouped.get(item.chatName) ?? []), item]);
@@ -229,6 +254,32 @@ export default function App() {
     });
     notify("Chat settings saved.");
   };
+  const reactToMessage = async (message: ChatMessage, emoji: string) => {
+    setMessageMenuId(null);
+    try {
+      await api("/api/chats/" + encodeURIComponent(selectedChatJid ?? "") + "/messages/" + encodeURIComponent(message.id) + "/reaction", { method: "POST", body: JSON.stringify({ emoji }) });
+      notify("Reaction sent.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not send reaction"); }
+  };
+  const generateMessageReply = (message: ChatMessage) => {
+    setMessageMenuId(null);
+    void run("generate-" + message.id, async () => {
+      const result = await api<{ content: string }>("/api/chats/" + encodeURIComponent(selectedChatJid ?? "") + "/messages/" + encodeURIComponent(message.id) + "/generate-reply", { method: "POST" });
+      setReplyTarget(message);
+      setComposer(result.content);
+      notify("Reply drafted with recent conversation context. Review before sending.");
+    });
+  };
+  const deleteChatMessage = (message: ChatMessage, scope: "me" | "everyone") => {
+    setMessageMenuId(null);
+    if (scope === "everyone" && !confirm("Delete this message for everyone in the chat?")) return;
+    void run("delete-" + message.id, async () => {
+      await api("/api/chats/" + encodeURIComponent(selectedChatJid ?? "") + "/messages/" + encodeURIComponent(message.id), { method: "DELETE", body: JSON.stringify({ scope }) });
+      setSelectedMessages((current) => scope === "me" ? current.filter((item) => item.id !== message.id) : current.map((item) => item.id === message.id ? { ...item, content: "[Message deleted]", mediaType: null, mediaThumbnail: null } : item));
+      if (replyTarget?.id === message.id) setReplyTarget(null);
+      notify(scope === "me" ? "Message deleted for you." : "Delete request sent to WhatsApp.");
+    });
+  };
   return <div className="app-shell">
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark small"><MessageCircle size={19} /></div><div><strong>wa / assistant</strong><small>PERSONAL INSTANCE</small></div></div>
@@ -241,7 +292,7 @@ export default function App() {
       <div className="sidebar-bottom"><div className="privacy-note"><ShieldCheck size={17} /><span>Replies stay drafts until you approve them. Auto-reply is per chat.</span></div><button className="nav-item" onClick={() => { clearConfig(); setConnected(false); }}><LogOut size={16} /> Disconnect dashboard</button></div>
     </aside>
     <main className="main">
-      <header className="topbar"><div><div className="eyebrow">WHATSAPP / CONTROL ROOM</div><h1>{({ drafts: "Draft queue", summaries: "Group summaries", digests: "Daily digests", automations: "Automations", chats: "WhatsApp", history: "Message history", activity: "Activity" } as const)[tab]}</h1></div><div className="top-actions">{accounts.length > 0 && <><select className="account-switcher" aria-label="Active WhatsApp account" value={activeAccountId ?? ""} onChange={(event) => { const account = switchAccountProfile(event.target.value); if (!account) return; const next = savedConfig(); setActiveAccountId(account.id); setConfig(next); setBackend(next.backend); setKey(next.key); setStatus(null); setChats([]); setDailyDigests([]); setSelectedMessages([]); setSelectedOutputs([]); setSelectedActivity([]); setSelectedRules([]); setError(""); setSelectedChatJid(null); setMobileConversationOpen(false); setDashboardLoaded(false); void refresh(); }}><option value="" disabled>Choose account</option>{accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select><button className="secondary account-manage-btn" onClick={() => setAccountManagerOpen(true)}>Manage</button></>}<button className="secondary time-format-btn" title="Change time display format" onClick={() => { const next: TimeFormat = timeFormat === "12h" ? "24h" : "12h"; localStorage.setItem(TIME_FORMAT_KEY, next); setTimeFormat(next); }}>{timeFormat} time</button><button className="secondary ai-test-btn" disabled={!!busy} onClick={() => void run("ai-test", async () => { const result = await api<{ success: boolean; provider: string; model: string; latencyMs: number; response: string }>("/api/ai/test", { method: "POST" }); notify(`AI ready · ${result.provider} · ${result.latencyMs} ms`); })}><Sparkles size={14} /> Test AI</button>{installPrompt && <button className="secondary install-btn" onClick={() => void installApp()}><Download size={14} /> Install</button>}<span className={status?.state === "connected" ? "connection good" : "connection"}><span className="status-dot" /> {status?.state ?? "loading"}</span><button className="icon-btn" title="Refresh" onClick={() => { setBusy("refresh"); setBusyLabel("Refreshing your WhatsApp workspace…"); void refresh().finally(() => { setBusy(null); setBusyLabel(""); }); }}><RefreshCw size={17} /></button></div></header>
+      <header className="topbar"><div><div className="eyebrow">WHATSAPP / CONTROL ROOM</div><h1>{({ drafts: "Draft queue", summaries: "Group summaries", digests: "Daily digests", automations: "Automations", chats: "WhatsApp", history: "Message history", activity: "Activity" } as const)[tab]}</h1></div><div className="top-actions">{accounts.length > 0 && <><select className="account-switcher" aria-label="Active WhatsApp account" value={activeAccountId ?? ""} onChange={(event) => { const account = switchAccountProfile(event.target.value); if (!account) return; const next = savedConfig(); setActiveAccountId(account.id); setConfig(next); setBackend(next.backend); setKey(next.key); setStatus(null); setStatusWatcherEnabled(false); setChats([]); setDailyDigests([]); setSelectedMessages([]); setReplyTarget(null); setSelectedOutputs([]); setSelectedActivity([]); setSelectedRules([]); setError(""); setSelectedChatJid(null); setMobileConversationOpen(false); setDashboardLoaded(false); void refresh(); }}><option value="" disabled>Choose account</option>{accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select><button className="secondary account-manage-btn" onClick={() => setAccountManagerOpen(true)}>Manage</button></>}<button className={statusWatcherEnabled ? "secondary status-watcher-btn enabled" : "secondary status-watcher-btn"} title="Automatically view every status received by this WhatsApp account" aria-pressed={statusWatcherEnabled} onClick={() => void run("status-watcher", async () => { const result = await api<{ enabled: boolean }>("/api/settings/status-watcher", { method: "PATCH", body: JSON.stringify({ enabled: !statusWatcherEnabled }) }); setStatusWatcherEnabled(result.enabled); notify(result.enabled ? "Status watcher enabled for this account." : "Status watcher paused for this account."); })}><Eye size={14}/> Status watcher {statusWatcherEnabled ? "On" : "Off"}</button><button className="secondary time-format-btn" title="Change time display format" onClick={() => { const next: TimeFormat = timeFormat === "12h" ? "24h" : "12h"; localStorage.setItem(TIME_FORMAT_KEY, next); setTimeFormat(next); }}>{timeFormat} time</button><button className="secondary ai-test-btn" disabled={!!busy} onClick={() => void run("ai-test", async () => { const result = await api<{ success: boolean; provider: string; model: string; latencyMs: number; response: string }>("/api/ai/test", { method: "POST" }); notify(`AI ready · ${result.provider} · ${result.latencyMs} ms`); })}><Sparkles size={14} /> Test AI</button>{installPrompt && <button className="secondary install-btn" onClick={() => void installApp()}><Download size={14} /> Install</button>}<span className={status?.state === "connected" ? "connection good" : "connection"}><span className="status-dot" /> {status?.state ?? "loading"}</span><button className="icon-btn" title="Refresh" onClick={() => { setBusy("refresh"); setBusyLabel("Refreshing your WhatsApp workspace…"); void refresh().finally(() => { setBusy(null); setBusyLabel(""); }); }}><RefreshCw size={17} /></button></div></header>
       {busy && <div className="request-progress" role="status" aria-live="polite"><div className="request-progress-track"><span/></div><span>{busyLabel || "Working…"}</span></div>}
       {!dashboardLoaded && <div className="request-progress" role="status"><div className="request-progress-track"><span/></div><span>Connecting to your WhatsApp workspace…</span></div>}
       <section className="connection-panel">
@@ -320,13 +371,37 @@ export default function App() {
                   <button className="quiet-btn small-btn" disabled={!!busy} onClick={() => void run(`history-${selectedChat.jid}`, async () => { const result = await api<{requested:number}>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/history`, {method:"POST",body:JSON.stringify({count:50})}); notify(`Asked WhatsApp for up to ${result.requested} older messages.`); window.setTimeout(() => { if (selectedChatJid === selectedChat.jid) void api<ChatMessage[]>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/messages?limit=200`).then(setSelectedMessages); }, 4500); })}><HistoryIcon size={14}/> Load older</button>
                 </div>
                 {selectedMessages.length ? <div className="conversation-messages">{selectedMessages.slice().reverse().map((message) =>
-                  <article className={message.fromMe ? "conversation-bubble mine" : "conversation-bubble"} key={message.id}><small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small>{message.mediaType && <div className="message-media-placeholder">{message.mediaThumbnail && ["IMAGE", "VIDEO", "DOCUMENT"].includes(message.mediaType ?? "") ? <img className="message-media-thumb" src={`data:image/jpeg;base64,${message.mediaThumbnail}`} alt="Shared media preview"/> : <span className="message-media-icon">{message.mediaType === "VOICE_NOTE" ? "🎙️" : message.mediaType === "STICKER" ? "🏷️" : message.mediaType === "IMAGE" ? "🖼️" : message.mediaType === "VIDEO" ? "▶" : message.mediaType === "DOCUMENT" ? "📄" : "♪"}</span>}<span>{mediaTitle(message)}</span></div>}{message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}<button className="message-reaction" title="React with a thumbs up" onClick={() => void run(`reaction-${message.id}`, async () => { await api(`/api/chats/${encodeURIComponent(selectedChat.jid)}/messages/${encodeURIComponent(message.id)}/reaction`, {method:"POST",body:JSON.stringify({emoji:"👍"})}); notify("Reaction sent."); })}>👍</button></article>
+                  <article className={message.fromMe ? "conversation-bubble mine" : "conversation-bubble"} key={message.id}
+                  onContextMenu={(event) => { event.preventDefault(); setMessageMenuId(message.id); }}
+                  onTouchStart={() => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); messageMenuTimer.current = window.setTimeout(() => setMessageMenuId(message.id), 520); }}
+                  onTouchEnd={() => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); }}
+                  onTouchMove={() => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); }}
+                  onTouchCancel={() => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); }}>
+                  <small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small>
+                  {message.mediaType && <div className="message-media-placeholder">{message.mediaThumbnail && ["IMAGE", "VIDEO", "DOCUMENT"].includes(message.mediaType ?? "") ? <img className="message-media-thumb" src={"data:image/jpeg;base64," + message.mediaThumbnail} alt="Shared media preview"/> : <span className="message-media-icon">{message.mediaType === "VOICE_NOTE" ? "🎙️" : message.mediaType === "STICKER" ? "🏷️" : message.mediaType === "IMAGE" ? "🖼️" : message.mediaType === "VIDEO" ? "▶" : message.mediaType === "DOCUMENT" ? "📄" : "♪"}</span>}<span>{mediaTitle(message)}</span></div>}
+                  {message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}
+                  {messageMenuId === message.id && <div className="message-actions-menu" onClick={(event) => event.stopPropagation()}>
+                    <div className="message-action-buttons">
+                      {selectedChat.canSend && <button onClick={() => { setReplyTarget(message); setMessageMenuId(null); }}><Reply size={13}/> Reply</button>}
+                      {!selectedChat.isGroup && !message.fromMe && <button onClick={() => generateMessageReply(message)}><Sparkles size={13}/> Generate reply</button>}
+                    </div>
+                    <div className="message-reaction-options">{["❤️", "😂", "👍", "😮", "😢", "🙏"].map((emoji) => <button key={emoji} title={"React " + emoji} onClick={() => void reactToMessage(message, emoji)}>{emoji}</button>)}</div>
+                    <div className="message-action-buttons">
+                      <button onClick={() => deleteChatMessage(message, "me")}><Trash2 size={13}/> Delete for me</button>
+                      {message.fromMe && <button className="danger-action" onClick={() => deleteChatMessage(message, "everyone")}><Trash2 size={13}/> Delete for everyone</button>}
+                    </div>
+                  </div>}
+                </article>
                 )}</div> : <Empty icon={<MessageCircle/>} title={messageSearch ? "No matching messages" : "No messages in this chat yet"} body={messageSearch ? "Try another word or phrase." : "Messages from this conversation will appear here."}/>}
                 {!selectedChat.isGroup && selectedOutputs.some((item) => item.type === "DRAFT" && item.status === "PENDING") && <button className="secondary full" onClick={() => setSelectedChatTab("replies")}>View suggested replies ({selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").length})</button>}
-                <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); const content = composer.trim(); if (!content) return; void run("send-message", async () => { const result = await api<{saved:boolean}>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/messages`, {method:"POST",body:JSON.stringify({content})}); setComposer(""); const messages = await api<ChatMessage[]>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/messages?limit=200`); setSelectedMessages(messages); notify(result.saved ? "Message sent." : "Message sent, but its local history copy could not be saved."); }); }}>
-                  <textarea rows={2} value={composer} onChange={(e) => setComposer(e.target.value)} placeholder={status?.state === "connected" ? "Type a message..." : "Connect WhatsApp to send messages"} disabled={status?.state !== "connected"}/>
-                  <button className="primary" type="submit" disabled={!composer.trim() || status?.state !== "connected" || !!busy}>{busy === "send-message" ? <LoaderCircle className="spin" size={15}/> : <Send size={15}/>} Send</button>
-                </form>
+                {selectedChat.isGroup && !selectedChat.canSend && <div className="send-restricted-note">{permissionLoading ? "Checking group permissions…" : "Only group admins can send messages in this group. You can still read its messages and summaries."}</div>}
+                {selectedChat.canSend && <div className="composer-wrap">
+                  {replyTarget && <div className="reply-preview"><div><strong>Replying to {replyTarget.fromMe ? "You" : replyTarget.senderName}</strong><span>{replyTarget.content.slice(0, 120)}</span></div><button type="button" title="Cancel reply" onClick={() => setReplyTarget(null)}>×</button></div>}
+                  <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); const content = composer.trim(); if (!content) return; void run("send-message", async () => { const result = await api<{saved:boolean}>("/api/chats/" + encodeURIComponent(selectedChat.jid) + "/messages", {method:"POST",body:JSON.stringify({content, quotedMessageId: replyTarget?.id})}); setComposer(""); setReplyTarget(null); const messages = await api<ChatMessage[]>("/api/chats/" + encodeURIComponent(selectedChat.jid) + "/messages?limit=200"); setSelectedMessages(messages); notify(result.saved ? "Message sent." : "Message sent, but its local history copy could not be saved."); }); }}>
+                    <textarea rows={2} value={composer} onChange={(e) => setComposer(e.target.value)} placeholder={status?.state === "connected" ? (replyTarget ? "Write your reply..." : "Type a message...") : "Connect WhatsApp to send messages"} disabled={status?.state !== "connected" || permissionLoading}/>
+                    <button className="primary" type="submit" disabled={!composer.trim() || status?.state !== "connected" || permissionLoading || !!busy}>{busy === "send-message" ? <LoaderCircle className="spin" size={15}/> : <Send size={15}/>} Send</button>
+                  </form>
+                </div>}
               </div>}
               {selectedChatTab === "replies" && !selectedChat.isGroup && (selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").length ?
                 <div className="conversation-results">{selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").map((item) =>
