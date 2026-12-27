@@ -81,7 +81,7 @@ The backend will not be able to generate AI replies until a valid provider key i
 
 ## AI providers
 
-Set `AI_PROVIDER` to `google`, `openai` or `anthropic`, set `AI_MODEL`, and provide the matching API key. Only the selected provider key is needed. The default is Gemini 2.5 Flash.
+Set `AI_PROVIDER` to `google`, `openai` or `anthropic`, set `AI_MODEL`, and provide the matching API key. Only the selected provider key is needed. The default is Gemini 3.5 Flash-Lite.
 
 ## API
 
@@ -120,7 +120,7 @@ Scheduled messages are not implemented yet. They should use a durable Neon-backe
 
 ## Safety and operational notes
 
-- The listener ignores status broadcasts, messages from the account owner, non-text messages and messages older than two minutes for reply generation.
+- The listener imports WhatsApp history batches and requests a bounded recent-conversation snapshot after connection (up to 100 chats × 20 messages). Historical messages are stored as context but never trigger AI replies. Live reply generation ignores status broadcasts, messages from the account owner, non-text messages and messages older than two minutes.
 - Group summaries can still include text messages from the owner.
 - `IGNORE` stores eligible text messages for context/summary but never generates a reply.
 - Automatic replies send only after an explicit per-chat `AUTO_REPLY` setting.
