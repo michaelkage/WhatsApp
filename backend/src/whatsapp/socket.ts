@@ -42,6 +42,7 @@ export async function requestOlderHistory(jid: string, count = 50): Promise<stri
   try {
     const requestId = await current.fetchMessageHistory(count, key, oldest.timestamp.getTime());
     historyRequestCooldown.set(jid, Date.now());
+    console.info("WhatsApp older-history request accepted", { requestedMessages: count });
     if (historyRequestCooldown.size > 500) {
       for (const [chatJid, requestedAt] of historyRequestCooldown) {
         if (Date.now() - requestedAt > 60_000) historyRequestCooldown.delete(chatJid);
