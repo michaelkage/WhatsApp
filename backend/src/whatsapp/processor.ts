@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { BufferJSON, type WAMessage } from "@whiskeysockets/baileys";
 import { db, pool } from "../db/index.js";
-import { aiActivity, aiOutputs, automationRules, chats, messageJobs, messages } from "../db/schema.js";
+import { aiActivity, aiOutputs, automationRules, chats, messageJobs, messages, outboundMessages } from "../db/schema.js";
 import { draftReplyDetailed } from "../ai/drafter.js";
 import { summarizeThresholdGroup } from "../ai/summarizer.js";
 import { extractMessageText, messageTimestampSeconds } from "./text.js";
@@ -218,9 +218,26 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
       mediaDuration: media.duration, mediaFileName: media.fileName, mediaPayload: media.payload
     }).onConflictDoNothing().returning({ id: messages.id });
     if (!inserted.length) {
-      const [existingOutput] = await db.select({ id: aiOutputs.id }).from(aiOutputs)
-        .where(and(eq(aiOutputs.triggerMessageId, id), eq(aiOutputs.type, "DRAFT"))).limit(1);
-      if (existingOutput) return;
+      const [existingOutput] = await db.select({ id: aiOutputs.id, status: aiOutputs.status })
+        .from(aiOutputs).where(and(eq(aiOutputs.triggerMessageId, id), eq(aiOutputs.type, "DRAFT"))).limit(1);
+      if (existingOutput) {
+        if (existingOutput.status === "SENDING") {
+          const [delivery] = await db.select({
+            status: outboundMessages.status, source: outboundMessages.source
+          }).from(outboundMessages).where(or(
+            eq(outboundMessages.idempotencyKey, `auto-reply:${id}`),
+            eq(outboundMessages.idempotencyKey, `ai-output:${existingOutput.id}`)
+          )).limit(1);
+          if (delivery?.status === "SENT") {
+            await db.update(aiOutputs).set({
+              status: delivery.source === "AUTO_REPLY" ? "AUTO_SENT" : "SENT"
+            }).where(eq(aiOutputs.id, existingOutput.id));
+          } else {
+            await db.update(aiOutputs).set({ status: "UNCERTAIN" }).where(eq(aiOutputs.id, existingOutput.id));
+          }
+        }
+        return;
+      }
     }
     if (fromMe || Date.now() - timestamp.getTime() > MAX_AGE_MS || timestamp.getTime() > Date.now() + 60_000) return;
     const [chat] = await db.select().from(chats).where(eq(chats.jid, jid)).limit(1);
@@ -278,7 +295,7 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
       if (!output) return;
       await socket.sendPresenceUpdate("composing", jid);
       await new Promise((resolve) => setTimeout(resolve, 3_500));
-      let delivery;
+      let delivery: Awaited<ReturnType<typeof sendOutboundMessage>>;
       try {
         delivery = await sendOutboundMessage(getSocket(), {
           idempotencyKey: `auto-reply:${id}`,
