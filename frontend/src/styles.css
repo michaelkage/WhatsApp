@@ -268,3 +268,61 @@ button, .primary, .secondary, .quiet-btn, .text-btn { touch-action: manipulation
 .summary-section ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
 .summary-section li { color: #d2ddd5; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
 .summary-section li::marker { color: #78b88b; }
+
+
+/* Guided self-hosting and connection onboarding */
+.setup-wrap { min-height:100vh; padding:34px 18px 48px; background:#090d0b; color:#e9f0eb; }
+.setup-shell { width:min(100%,920px); margin:0 auto; }
+.setup-brand { display:flex; align-items:center; gap:17px; }
+.setup-brand h1 { margin:7px 0 0; font-size:clamp(30px,5vw,46px); line-height:1.02; letter-spacing:-1.8px; }
+.setup-brand h1 span { color:#b7f7d1; }
+.setup-intro { max-width:650px; margin:19px 0 25px; color:#94a69a; font-size:13px; line-height:1.7; }
+.setup-grid { display:grid; grid-template-columns:1fr 1fr; gap:13px; }
+.setup-panel { min-width:0; border:1px solid #29372f; background:#101713; border-radius:11px; padding:19px; }
+.setup-panel-head { display:flex; align-items:flex-start; gap:12px; margin-bottom:17px; }
+.setup-step { display:grid; place-items:center; flex:0 0 29px; height:29px; border:1px solid #41614b; border-radius:7px; color:#b7f7d1; background:#1a2a20; font:10px "DM Mono",monospace; }
+.setup-panel-head h2 { margin:1px 0 5px; font-size:15px; letter-spacing:-.2px; }
+.setup-panel-head p { margin:0; color:#83958a; font-size:11px; line-height:1.55; }
+.provider-switch { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+.provider-switch button { display:flex; align-items:center; gap:7px; padding:10px; border:1px solid #2b3931; border-radius:7px; color:#9bada1; background:#0c120f; font-size:11px; }
+.provider-switch button.selected { border-color:#5a906b; color:#c5f7d5; background:#1a2d21; }
+.provider-switch small { margin-left:auto; color:#8dd9a7; font-size:8px; }
+.provider-detail { margin-top:12px; padding:13px; border:1px solid #29372f; border-radius:8px; background:#0c120f; }
+.provider-detail strong { font-size:12px; }
+.provider-detail p { margin:6px 0 10px; color:#8fa095; font-size:10px; line-height:1.6; }
+.setup-link { display:inline-flex; align-items:center; gap:6px; color:#b7f7d1; font-size:10px; text-decoration:none; }
+.setup-link:hover { text-decoration:underline; }
+.setup-note { display:flex; align-items:flex-start; gap:9px; margin-top:12px; padding:10px; border-radius:7px; background:#19271e; color:#a7c8b0; font-size:10px; line-height:1.55; }
+.setup-note svg { flex:0 0 auto; color:#a9efc0; }
+.blueprint-row { display:flex; align-items:center; gap:10px; padding:12px; border:1px solid #355441; border-radius:8px; background:#142019; }
+.blueprint-icon { display:grid; place-items:center; width:36px; height:36px; border-radius:8px; background:#254432; color:#b7f7d1; }
+.blueprint-row > div:nth-child(2) { flex:1; min-width:0; }
+.blueprint-row strong,.blueprint-row small { display:block; }
+.blueprint-row strong { font-size:11px; }
+.blueprint-row small { margin-top:4px; color:#8da195; font-size:9px; }
+.blueprint-row a { color:#b7f7d1; }
+.setup-steps { display:grid; gap:8px; margin:14px 0 0; padding-left:19px; color:#aab9af; font-size:10px; line-height:1.55; }
+.setup-steps code { color:#c6f7d5; font-size:9px; }
+.setup-connect { margin-top:13px; }
+.setup-connect form { display:grid; gap:8px; max-width:550px; }
+.setup-connect label { margin-top:4px; color:#91a397; font:9px "DM Mono",monospace; letter-spacing:.06em; text-transform:uppercase; }
+.setup-connect input { min-height:42px; }
+.setup-connect .primary { min-height:43px; }
+.setup-footer { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:12px; color:#75887b; font-size:9px; }
+.setup-footer > span { display:flex; align-items:center; gap:6px; }
+.setup-footer svg { color:#9de8b5; }
+.setup-disclaimer { max-width:760px; margin:14px auto 0; color:#617368; font-size:9px; line-height:1.65; text-align:center; }
+.chat-filters { display:flex; flex-wrap:wrap; gap:6px; margin:-4px 0 13px; }
+.chat-filters button { display:flex; align-items:center; gap:8px; padding:7px 10px; border:1px solid #29372f; border-radius:6px; background:#101713; color:#8fa095; font-size:10px; }
+.chat-filters button.selected { border-color:#456b50; background:#1a2d21; color:#c0f2ce; }
+.chat-filters span { color:#71927c; font:9px "DM Mono",monospace; }
+.group-replies-off { color:#d7c18e; border:1px solid #55492c; background:#302a1b; border-radius:5px; padding:6px 8px; font-size:9px; white-space:nowrap; }
+@media (max-width:700px) {
+  .setup-wrap { padding:23px 13px 35px; }
+  .setup-grid { grid-template-columns:1fr; }
+  .setup-panel { padding:15px; }
+  .setup-brand { align-items:flex-start; }
+  .setup-brand .brand-mark { flex:0 0 43px; width:43px; height:43px; }
+  .setup-footer { align-items:flex-start; }
+  .chat-controls { flex-wrap:wrap; justify-content:flex-start; }
+}
