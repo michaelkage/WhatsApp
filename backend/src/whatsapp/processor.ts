@@ -15,9 +15,9 @@ function extractMediaDetails(message: WAMessage["message"]): MediaDetails {
   const payload = content.imageMessage ? { type: "IMAGE", value: content.imageMessage } :
     content.videoMessage ? { type: "VIDEO", value: content.videoMessage } :
     content.documentMessage ? { type: "DOCUMENT", value: content.documentMessage } :
-    content.audioMessage ? { type: "AUDIO", value: content.audioMessage } :
+    content.audioMessage ? { type: content.audioMessage.ptt ? "VOICE_NOTE" : "AUDIO", value: content.audioMessage } :
     content.stickerMessage ? { type: "STICKER", value: content.stickerMessage } : null;
-  if (!payload) return { type: null, mimeType: null, thumbnail: null, duration: null, fileName: null };
+  if (!payload) return { type: null, mimeType: null, thumbnail: null, duration: null, fileName: null, payload: null };
   const raw = "jpegThumbnail" in payload.value ? payload.value.jpegThumbnail : undefined;
   const thumbnail = raw && raw.length <= 48_000 ? Buffer.from(raw).toString("base64") : null;
   const details = payload.value as { seconds?: number; fileName?: string };
