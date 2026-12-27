@@ -38,7 +38,7 @@ export interface AITextRequest {
  * one retry for transient provider failures, and an explicitly configured
  * fallback provider. No fallback model or provider is guessed.
  */
-export async function generateAIText(request: AITextRequest) {
+export async function generateAIText(request: AITextRequest): Promise<{ text: string; provider: string; model: string }> {
   return withAIConcurrency(async () => {
     let primaryError: unknown;
     for (let attempt = 0; attempt < MAX_PRIMARY_ATTEMPTS; attempt++) {
@@ -51,7 +51,7 @@ export async function generateAIText(request: AITextRequest) {
           maxOutputTokens: request.maxOutputTokens,
           abortSignal: requestSignal(request.signal)
         });
-        return { ...result, provider: aiConfig.provider, model: aiConfig.model };
+        return { text: result.text, provider: aiConfig.provider, model: aiConfig.model };
       } catch (error) {
         request.signal?.throwIfAborted();
         primaryError = error;
@@ -69,7 +69,7 @@ export async function generateAIText(request: AITextRequest) {
         maxOutputTokens: request.maxOutputTokens,
         abortSignal: requestSignal(request.signal)
       });
-      return { ...result, provider: aiConfig.fallbackProvider, model: aiConfig.fallbackModel };
+      return { text: result.text, provider: aiConfig.fallbackProvider, model: aiConfig.fallbackModel };
     }
 
     throw primaryError instanceof Error ? primaryError : new Error("AI generation failed");
