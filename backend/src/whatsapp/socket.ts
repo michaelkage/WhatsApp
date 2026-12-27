@@ -64,11 +64,11 @@ export async function startWhatsApp(): Promise<void> {
         console.error("WhatsApp history import failed:", error)
       );
     });
-    sock.ev.on("messaging-history.error", (event) => {
-      console.error("WhatsApp history sync chunk failed", {
+    sock.ev.on("messaging-history.status", (event) => {
+      console.info("WhatsApp history sync progress", {
         syncType: event.syncType,
-        chunkOrder: event.chunkOrder,
-        attempts: event.attempts
+        status: event.status,
+        explicit: event.explicit
       });
     });
     sock.ev.on("messages.upsert", ({ messages, type }) => {
@@ -87,16 +87,6 @@ export async function startWhatsApp(): Promise<void> {
             if (socket !== sock || state !== "connected") return;
             void sock.resyncAppState(["regular_low", "regular_high"], false).catch((error: unknown) =>
               console.error("WhatsApp chat-state resync failed:", error)
-            );
-            // A linked session does not replay its initial history on reconnect.
-            // Ask the phone for a bounded recent-conversation snapshot instead.
-            void sock.fetchRecentConversations(10, 10).then(() => {
-              console.info("WhatsApp recent-conversation sync requested", {
-                chats: 10,
-                messagesPerChat: 10
-              });
-            }).catch((error: unknown) =>
-              console.error("WhatsApp recent-conversation sync request failed:", error)
             );
           }, 2500);
           timer.unref();
