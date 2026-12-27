@@ -151,7 +151,7 @@ export default function AutomationCenter({ chats, timeFormat }: Props) {
       </section>
     </div>
     <section className="automation-panel automation-list-panel">
-      <div className="automation-heading"><Clock3 size={18}/><div><h3>Scheduled messages</h3><p>Upcoming, sent, cancelled and failed messages.</p></div></div>
+      <div className="automation-heading"><Clock3 size={18}/><div><h3>Scheduled messages</h3><p>Upcoming, sent, cancelled, failed and uncertain messages. Uncertain means WhatsApp may have received it; check the conversation before retrying.</p></div></div>
       {scheduled.length ? <div className="automation-rows">{scheduled.map((item) => <article className="automation-row" key={item.id}>
         <div className="automation-row-main"><strong>{item.chatName}</strong><p>{item.content}</p><small>{displayDateTime(item.sendAt, timeFormat)} · {item.status}{item.recurrence ? ` · repeats ${item.recurrence.toLowerCase()}` : ""}</small>{item.lastError && <small className="automation-error">{item.lastError}</small>}</div>
         {item.status === "SCHEDULED" && <button className="quiet-btn small-btn" disabled={busy} onClick={() => void cancelScheduled(item.id)}>Cancel</button>}
