@@ -121,19 +121,18 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!chat) return reply.code(404).send({ error: "Chat not found" });
     const filters = [eq(messages.chatJid, params.data.jid), eq(messages.fromMe, false)];
     if (chat.lastReadAt) filters.push(gt(messages.timestamp, chat.lastReadAt));
-    const unread = await db.select({ id: messages.id, senderJid: messages.senderJid }).from(messages)
+    const unread = await db.select({ id: messages.id, senderJid: messages.senderJid, timestamp: messages.timestamp }).from(messages)
       .where(and(...filters)).orderBy(asc(messages.timestamp)).limit(200);
     const current = getSocket();
-    let whatsappRead = false;
-    if (current) {
-      if (unread.length) await current.readMessages(unread.map((message) => ({
+    if (!current) return { success: true, whatsappRead: false, readCount: 0 };
+    if (unread.length) {
+      await current.readMessages(unread.map((message) => ({
         remoteJid: params.data.jid, id: message.id, fromMe: false,
         ...(params.data.jid.endsWith("@g.us") ? { participant: message.senderJid } : {})
       })));
-      whatsappRead = true;
+      await db.update(chats).set({ lastReadAt: unread[unread.length - 1]!.timestamp }).where(eq(chats.jid, params.data.jid));
     }
-    await db.update(chats).set({ lastReadAt: new Date() }).where(eq(chats.jid, params.data.jid));
-    return { success: true, whatsappRead, readCount: unread.length };
+    return { success: true, whatsappRead: true, readCount: unread.length };
   });
   app.get("/api/chats/:jid/permissions", async (request, reply) => {
     const params = jidParams.safeParse(request.params);
