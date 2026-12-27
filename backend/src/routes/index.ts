@@ -4,7 +4,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { BufferJSON, downloadContentFromMessage } from "@whiskeysockets/baileys";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import { aiActivity, aiOutputs, automationRules, chats, dailyDigests, messages, scheduledMessages, statusWatchers } from "../db/schema.js";
+import { aiActivity, aiOutputs, automationRules, chats, dailyDigests, messageJobs, messages, scheduledMessages, statusWatchers } from "../db/schema.js";
 import { draftReply } from "../ai/drafter.js";
 import { generateText } from "ai";
 import { aiConfig, getAIModel } from "../ai/provider.js";
@@ -42,6 +42,34 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.addHook("preHandler", async (request, reply) => {
     if (request.url === "/health" || request.url === "/api/cron/daily-digest" || request.url === "/api/cron/dispatch") return;
     await auth(request, reply);
+  });
+  app.get("/api/operations/queue", async () => {
+    const jobs = await db.select({
+      status: messageJobs.status,
+      count: sql<number>`count(*)::int`
+    }).from(messageJobs).groupBy(messageJobs.status);
+    const memory = process.memoryUsage();
+    return {
+      jobs,
+      uptimeSeconds: Math.floor(process.uptime()),
+      memoryMb: {
+        rss: Math.round(memory.rss / 1024 / 1024),
+        heapUsed: Math.round(memory.heapUsed / 1024 / 1024),
+        heapTotal: Math.round(memory.heapTotal / 1024 / 1024)
+      },
+      whatsapp: getWhatsAppStatus().state
+    };
+  });
+  app.post("/api/operations/queue/:id/retry", async (request, reply) => {
+    const params = z.object({ id: z.string().min(1).max(200) }).safeParse(request.params);
+    if (!params.success) return reply.code(400).send({ error: "Invalid queue job." });
+    const [job] = await db.update(messageJobs).set({
+      status: "PENDING", attempts: 0, availableAt: new Date(),
+      lockedAt: null, lastError: null, updatedAt: new Date()
+    }).where(and(eq(messageJobs.id, params.data.id), eq(messageJobs.status, "FAILED")))
+      .returning({ id: messageJobs.id });
+    if (!job) return reply.code(409).send({ error: "This job is not in a retryable failed state." });
+    return { success: true, id: job.id };
   });
   app.get("/api/whatsapp/status", async () => getWhatsAppStatus());
   app.get("/api/status-watchers", async () => db.select({
