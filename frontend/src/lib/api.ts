@@ -186,6 +186,10 @@ export function getCurrentSessionId(): string | null {
   return id ? localStorage.getItem(sessionIdStorageKey(id)) : null;
 }
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method ?? "GET").toUpperCase();
+  if (method !== "GET" && typeof navigator !== "undefined" && !navigator.onLine) {
+    throw new Error("You're offline. Nothing was sent or queued.");
+  }
   const config = savedConfig();
   const accountId = getActiveAccountId();
   if (!config.backend || !accountId) throw new Error("Add your backend URL first.");

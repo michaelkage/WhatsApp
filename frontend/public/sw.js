@@ -1,4 +1,4 @@
-const CACHE_NAME = "wa-assistant-shell-v1";
+const CACHE_NAME = "wa-assistant-shell-v2";
 const SHELL = ["./", "./manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -29,15 +29,20 @@ self.addEventListener("fetch", (event) => {
   if (!isNavigation && !isStaticAsset) return;
 
   if (isNavigation) {
-    event.respondWith(
-      fetch(request).then((response) => {
+    event.respondWith((async () => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3500);
+      try {
+        const response = await fetch(request, { signal: controller.signal });
         if (response.ok) {
           const copy = response.clone();
           void caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));
         }
         return response;
-      }).catch(async () => (await caches.match("./index.html")) || (await caches.match("./")))
-    );
+      } catch {
+        return (await caches.match("./index.html")) || (await caches.match("./"));
+      } finally { clearTimeout(timeout); }
+    })());
     return;
   }
 

@@ -1,6 +1,23 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+.offline-banner { display:flex; align-items:center; gap:9px; padding:10px 18px; border-bottom:1px solid #74552b; background:#211a10; color:#f2cf92; font-size:11px; line-height:1.5; }
+.privacy-controls { display:grid; gap:0; border:1px solid #2b3931; border-radius:8px; background:#101713; }
+.privacy-setting-row,.privacy-retention-row { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:13px; border-bottom:1px solid #26342c; }
+.privacy-setting-row:last-child,.privacy-retention-row:last-child { border-bottom:0; }
+.privacy-setting-row strong,.privacy-retention-row strong,.privacy-setting-row small,.privacy-retention-row small { display:block; }
+.privacy-setting-row strong,.privacy-retention-row strong { color:#d4e7da; font-size:11px; }
+.privacy-setting-row small,.privacy-retention-row small { max-width:430px; margin-top:4px; color:#83968a; font-size:9px; line-height:1.5; }
+.privacy-setting-row input { width:17px; height:17px; accent-color:#9de7b7; flex:0 0 auto; }
+.privacy-retention-row select { min-width:105px; width:auto; }
+.status-people-subhead { display:grid; gap:4px; margin:16px 0 9px; }
+.status-people-subhead strong { color:#cfe5d5; font-size:11px; }
+.status-people-subhead small { color:#819388; font-size:9px; line-height:1.5; }
+@media(max-width:650px) {
+  .privacy-setting-row,.privacy-retention-row { align-items:flex-start; }
+  .privacy-retention-row { flex-direction:column; }
+  .privacy-retention-row select { width:100%; }
+}
 /* Existing dashboard styles */
 :root { font-family: "DM Sans", sans-serif; color: #e9f0eb; background: #090d0b; font-synthesis: none; text-rendering: optimizeLegibility; }
 * { box-sizing: border-box; }
