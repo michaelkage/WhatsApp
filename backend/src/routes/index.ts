@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { and, asc, desc, eq, gt, ilike, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, lte, lt, ne, or, sql } from "drizzle-orm";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { BufferJSON, downloadContentFromMessage } from "@whiskeysockets/baileys";
 import { z } from "zod";
@@ -193,7 +193,11 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const params = jidParams.safeParse(request.params);
     const query = z.object({
       q: z.string().trim().max(120).optional(),
-      limit: z.coerce.number().int().min(1).max(200).default(100)
+      limit: z.coerce.number().int().min(1).max(200).default(100),
+      before: z.string().datetime().optional(),
+      beforeId: z.string().min(1).max(200).optional()
+    }).refine((value) => Boolean(value.before) === Boolean(value.beforeId), {
+      message: "Both cursor fields are required together."
     }).safeParse(request.query);
     if (!params.success || !query.success) return reply.code(400).send({ error: "Invalid chat message query" });
     const filters = [eq(messages.chatJid, params.data.jid)];
@@ -201,6 +205,13 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       ilike(messages.content, `%${query.data.q}%`),
       ilike(messages.senderName, `%${query.data.q}%`)
     )!);
+    if (query.data.before && query.data.beforeId) {
+      const cursorTime = new Date(query.data.before);
+      filters.push(or(
+        lt(messages.timestamp, cursorTime),
+        and(eq(messages.timestamp, cursorTime), lt(messages.id, query.data.beforeId))
+      )!);
+    }
     return db.select({
       id: messages.id, chatJid: messages.chatJid, senderJid: messages.senderJid,
       senderName: messages.senderName, content: messages.content, fromMe: messages.fromMe,
@@ -208,7 +219,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       mediaThumbnail: messages.mediaThumbnail, mediaDuration: messages.mediaDuration,
       mediaFileName: messages.mediaFileName
     }).from(messages).where(and(...filters))
-      .orderBy(desc(messages.timestamp)).limit(query.data.limit);
+      .orderBy(desc(messages.timestamp), desc(messages.id)).limit(query.data.limit);
   });
   app.get("/api/chats/:jid/messages/:messageId/media", async (request, reply) => {
     const params = z.object({ jid: z.string().min(3).max(180), messageId: z.string().min(1).max(200) }).safeParse(request.params);
