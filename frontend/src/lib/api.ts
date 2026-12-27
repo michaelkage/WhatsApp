@@ -77,6 +77,13 @@ export function addAccountProfile(name: string, backend: string, key: string): A
   localStorage.setItem(BACKEND_KEY, profile.backend); localStorage.setItem(API_KEY, profile.key);
   return profile;
 }
+export function renameAccountProfile(id: string, name: string): AccountProfile[] {
+  const cleanName = name.trim();
+  if (!cleanName) return getAccountProfiles();
+  const updated = getAccountProfiles().map((account) => account.id === id ? { ...account, name: cleanName } : account);
+  localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(updated));
+  return updated;
+}
 export function switchAccountProfile(id: string): AccountProfile | null {
   const account = getAccountProfiles().find((item) => item.id === id);
   if (!account) return null;
