@@ -9,7 +9,7 @@ A private WhatsApp assistant built with Baileys, Fastify, Neon PostgreSQL and a 
 - Vercel AI SDK 7 with Google, OpenAI and Anthropic provider adapters.
 - WhatsApp credentials and Signal keys are stored in `baileys_auth` in Neon. No Baileys auth files are written to disk.
 - Messages are deduplicated by WhatsApp message ID and retained for seven days.
-- AI calls are concurrency-limited; prompt context is bounded and treated as untrusted data.
+- AI calls are concurrency-limited; prompt context is bounded and treated as untrusted data. The selected provider key is validated at startup.
 - AI activity is recorded in `ai_activity`; model/provider metadata is stored with outputs.
 
 ## Local setup
