@@ -38,14 +38,20 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/messages", async (request) => {
     const query = z.object({
       q: z.string().trim().max(120).optional(),
+      chatJid: z.string().min(3).max(180).optional(),
+      sender: z.string().trim().min(1).max(120).optional(),
       limit: z.coerce.number().int().min(1).max(200).default(100)
     }).parse(request.query);
+    const filters = [];
     const search = query.q?.trim();
-    const where = search ? or(
+    if (search) filters.push(or(
       ilike(messages.content, `%${search}%`),
       ilike(messages.senderName, `%${search}%`),
       ilike(chats.name, `%${search}%`)
-    ) : undefined;
+    )!);
+    if (query.chatJid) filters.push(eq(messages.chatJid, query.chatJid));
+    if (query.sender) filters.push(eq(messages.senderName, query.sender));
+    const where = filters.length ? and(...filters) : undefined;
     return db.select({
       id: messages.id, chatJid: messages.chatJid, chatName: chats.name,
       senderName: messages.senderName, content: messages.content,
@@ -117,11 +123,13 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const query = z.object({
       type: z.enum(["DRAFT", "SUMMARY"]).optional(),
       status: z.enum(["PENDING", "SENT", "AUTO_SENT", "DISMISSED"]).optional(),
+      q: z.string().trim().max(120).optional(),
       limit: z.coerce.number().int().min(1).max(100).default(50)
     }).parse(request.query);
     const filters = [];
     if (query.type) filters.push(eq(aiOutputs.type, query.type));
     if (query.status) filters.push(eq(aiOutputs.status, query.status));
+    if (query.q) filters.push(or(ilike(aiOutputs.content, `%${query.q}%`), ilike(chats.name, `%${query.q}%`))!);
     return db.select({
       id: aiOutputs.id, chatJid: aiOutputs.chatJid, triggerMessageId: aiOutputs.triggerMessageId,
       type: aiOutputs.type, content: aiOutputs.content, status: aiOutputs.status,
