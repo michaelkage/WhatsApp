@@ -35,6 +35,8 @@ async function auth(request: FastifyRequest, reply: FastifyReply): Promise<void>
   const token = request.headers.authorization?.replace(/^Bearer\s+/i, "") ?? "";
   if (!safeEqual(token, process.env.APP_API_KEY ?? "")) await reply.code(401).send({ error: "Unauthorized" });
 }
+let activeMediaDownloads = 0;
+const MAX_CONCURRENT_MEDIA_DOWNLOADS = 2;
 const jidParams = z.object({ jid: z.string().min(3).max(180) });
 const outputParams = z.object({ id: z.coerce.number().int().positive() });
 export async function registerRoutes(app: FastifyInstance): Promise<void> {
@@ -234,24 +236,54 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!message.mediaPayload || !message.mediaType) return reply.code(410).send({ error: "This media is no longer available from WhatsApp." });
     const mediaKind = ({ IMAGE: "image", VIDEO: "video", DOCUMENT: "document", AUDIO: "audio", VOICE_NOTE: "audio", STICKER: "sticker" } as Record<string, string>)[message.mediaType];
     if (!mediaKind) return reply.code(415).send({ error: "Unsupported media type." });
+    if (activeMediaDownloads >= MAX_CONCURRENT_MEDIA_DOWNLOADS) {
+      return reply.code(429).send({ error: "Two media files are already being prepared. Try again shortly." });
+    }
+    activeMediaDownloads++;
     try {
       const stored = JSON.parse(message.mediaPayload, BufferJSON.reviver) as { type?: string; content?: unknown };
       if (stored.type !== message.mediaType || !stored.content) return reply.code(410).send({ error: "Media information is incomplete." });
       const stream = await downloadContentFromMessage(stored.content as never, mediaKind as never);
-      const fallbackMime = message.mediaType === "STICKER" ? "image/webp" :
-        message.mediaType === "IMAGE" ? "image/jpeg" : message.mediaType === "VIDEO" ? "video/mp4" :
-        mediaKind === "audio" ? "audio/ogg" : "application/octet-stream";
+      const limits: Record<string, number> = {
+        STICKER: 1.5 * 1024 * 1024, IMAGE: 10 * 1024 * 1024,
+        VIDEO: 20 * 1024 * 1024, AUDIO: 16 * 1024 * 1024,
+        VOICE_NOTE: 16 * 1024 * 1024, DOCUMENT: 20 * 1024 * 1024
+      };
+      const maxBytes = limits[message.mediaType] ?? 10 * 1024 * 1024;
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+      for await (const chunk of stream) {
+        const part = Buffer.from(chunk);
+        totalBytes += part.byteLength;
+        if (totalBytes > maxBytes) {
+          return reply.code(413).send({ error: "This file is larger than the safe preview limit for its type." });
+        }
+        chunks.push(part);
+      }
+      if (!totalBytes) return reply.code(410).send({ error: "WhatsApp returned an empty media file." });
+      const candidateMime = (message.mediaMimeType || "").split(";")[0]?.trim().toLowerCase() || "";
+      const mime = message.mediaType === "STICKER" ? "image/webp" :
+        message.mediaType === "IMAGE" && /^image\/(jpeg|png|webp|gif)$/.test(candidateMime) ? candidateMime :
+        message.mediaType === "VIDEO" && /^video\/(mp4|3gpp|quicktime)$/.test(candidateMime) ? candidateMime :
+        ["AUDIO", "VOICE_NOTE"].includes(message.mediaType) && /^audio\/(ogg|mpeg|mp4|webm|wav)$/.test(candidateMime) ? candidateMime :
+        message.mediaType === "DOCUMENT" && /^(application\/pdf|text\/plain|application\/msword|application\/vnd\.(openxmlformats-officedocument|ms-excel|ms-powerpoint)|application\/zip)$/.test(candidateMime) ? candidateMime :
+        "application/octet-stream";
       const safeName = (message.mediaFileName || "whatsapp-media").replace(/[\\r\\n"]/g, "_").slice(0, 120);
-      return reply.type(message.mediaMimeType || fallbackMime)
-        .header("Cache-Control", "private, max-age=60")
-        .header("Content-Disposition", `inline; filename="${safeName}"`)
-        .send(stream);
+      const disposition = message.mediaType === "DOCUMENT" ? "attachment" : "inline";
+      return reply.type(mime)
+        .header("Cache-Control", "private, no-store")
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Content-Length", String(totalBytes))
+        .header("Content-Disposition", `${disposition}; filename="${safeName}"`)
+        .send(Buffer.concat(chunks, totalBytes));
     } catch (error) {
       request.log.warn({ err: error }, "WhatsApp media download failed");
       return reply.code(502).send({ error: "WhatsApp could not retrieve this media. It may have expired." });
+    } finally {
+      activeMediaDownloads = Math.max(0, activeMediaDownloads - 1);
     }
   });
-  app.post("/api/chats/:jid/messages/:messageId/reaction", async (request, reply) => {
+    app.post("/api/chats/:jid/messages/:messageId/reaction", async (request, reply) => {
     const params = z.object({ jid: z.string().min(3).max(180), messageId: z.string().min(1).max(200) }).safeParse(request.params);
     const body = z.object({ emoji: z.string().min(1).max(16) }).safeParse(request.body);
     if (!params.success || !body.success) return reply.code(400).send({ error: "Invalid reaction." });
