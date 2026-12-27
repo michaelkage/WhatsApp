@@ -54,7 +54,7 @@ export async function requestOlderHistory(jid: string, count = 50): Promise<stri
     throw error;
   }
 }
-export function getWhatsAppStatus() { return { state, qr: state === "qr_ready" ? qr : null, reconnectInSeconds: reconnectTimer ? Math.max(0, Math.ceil((reconnectAt - Date.now()) / 1000)) : 0, lastDisconnectCode }; }
+export function getWhatsAppStatus() { return { state, qr: state === "qr_ready" ? qr : null, account: socket?.user ? { id: socket.user.id, phoneNumber: socket.user.id.split("@")[0].split(":")[0], name: socket.user.name ?? null } : null, reconnectInSeconds: reconnectTimer ? Math.max(0, Math.ceil((reconnectAt - Date.now()) / 1000)) : 0, lastDisconnectCode }; }
 export async function startWhatsApp(): Promise<void> {
   if (reconnectTimer) clearTimeout(reconnectTimer);
   reconnectTimer = null; reconnectAt = 0;
