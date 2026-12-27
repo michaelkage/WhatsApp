@@ -156,7 +156,7 @@ export default function App() {
         {drafts.length === 0 ? <Empty icon={<Sparkles />} title="Nothing waiting" body="New incoming messages will appear here as editable reply drafts." /> : <div className="draft-list">{drafts.map((item) => <DraftCard key={item.id} item={item} busy={busy === `draft-${item.id}`} onSend={(content) => run(`draft-${item.id}`, async () => { await api(`/api/outputs/${item.id}/send`, { method: "POST", body: JSON.stringify({ editedContent: content }) }); notify("Reply sent."); })} onRegenerate={() => run(`draft-${item.id}`, async () => { await api(`/api/outputs/${item.id}/regenerate`, { method: "POST" }); notify("Draft regenerated."); })} onDismiss={() => run(`draft-${item.id}`, async () => { await api(`/api/outputs/${item.id}/dismiss`, { method: "POST" }); notify("Draft dismissed."); })} />)}</div>}
       </section>}
       {tab === "summaries" && <section className="content"><div className="section-head"><div><div className="eyebrow">GROUP INTELLIGENCE</div><h2>Recent summaries</h2><p>Automatic threshold summaries, daily digests and on-demand recaps.</p></div></div>
-        {summaries.length === 0 ? <Empty icon={<FileText />} title="No summaries yet" body="Group summaries appear when a group reaches its threshold or you request one." /> : <div className="summary-list">{summaryGroups.map(([name, items]) => <section className="summary-group" key={name}><div className="summary-group-title">{name}<span>{items.length} {items.length === 1 ? "summary" : "summaries"}</span></div>{items.map((item) => <article className="summary-card" key={item.id}><div className="summary-top"><div><span className="tag">GROUP SUMMARY</span><h3>{item.chatName}</h3></div><time>{fmt(item.createdAt)}</time></div><div className="summary-body">{item.content}</div><div className="summary-foot"><span>{item.model ?? "AI summary"}</span><button className="text-btn" onClick={() => void navigator.clipboard.writeText(item.content)}><FileText size={14} /> Copy summary</button></div></article>)}</section>)}</div>}
+        {summaries.length === 0 ? <Empty icon={<FileText />} title="No summaries yet" body="Group summaries appear when a group reaches its threshold or you request one." /> : <div className="summary-list">{summaryGroups.map(([name, items]) => <section className="summary-group" key={name}><div className="summary-group-title">{name}<span>{items.length} {items.length === 1 ? "summary" : "summaries"}</span></div>{items.map((item) => <article className="summary-card" key={item.id}><div className="summary-top"><div><span className="tag">GROUP SUMMARY</span><h3>{item.chatName}</h3></div><time>{fmt(item.createdAt)}</time></div><SummaryContent content={item.content} /><div className="summary-foot"><span>{item.model ?? "AI summary"}</span><button className="text-btn" onClick={() => void navigator.clipboard.writeText(item.content)}><FileText size={14} /> Copy summary</button></div></article>)}</section>)}</div>}
       </section>}
       {tab === "chats" && <section className="content"><div className="section-head"><div><div className="eyebrow">BEHAVIOUR PER CONVERSATION</div><h2>Your chats</h2><p>Every new chat starts in Draft mode. Auto is always an explicit choice.</p></div></div>
         <div className="search-box"><Search size={16} /><input placeholder="Search names or numbers..." value={search} onChange={(e) => setSearch(e.target.value)} /></div>
@@ -172,6 +172,31 @@ export default function App() {
       <footer className="footer"><span>WHATSAPP CONTROL WORKSPACE</span><span>Messages retained for 7 days · Session keys stored in Neon</span></footer>
     </main>
     {toast && <div className="toast"><Check size={16} /> {toast}</div>}
+  </div>;
+}
+
+function SummaryContent({ content }: { content: string }) {
+  const [expanded, setExpanded] = useState(true);
+  const headings = ["People & Contributions", "Key Topics", "Decisions Made", "Open Questions & Action Items"];
+  const lines = content.split(/\\r?\\n/);
+  const sections: { title: string; lines: string[] }[] = [];
+  let current: { title: string; lines: string[] } | null = null;
+  for (const raw of lines) {
+    const line = raw.trim();
+    const heading = headings.find((h) => line.replace(/^#+\\s*/, "").replace(/:$/, "").toLowerCase() === h.toLowerCase());
+    if (heading) { current = { title: heading, lines: [] }; sections.push(current); }
+    else if (current) current.lines.push(raw);
+  }
+  const hasSections = sections.length > 0;
+  return <div className="summary-content">
+    <button className="summary-expand" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded}>
+      {expanded ? "Hide details" : "Show details"} <span>{expanded ? "−" : "+"}</span>
+    </button>
+    {expanded && (hasSections ? <div className="summary-sections">{sections.map((section) => <section className="summary-section" key={section.title}>
+      <h4>{section.title}</h4><ul>{(section.lines.join("\\n").split(/\\r?\\n/).map((line) => line.trim()).filter(Boolean)).map((line, index) =>
+        <li key={index}>{line.replace(/^[-*•]\\s*/, "")}</li>
+      )}</ul>
+    </section>)}</div> : <div className="summary-body">{content}</div>)}
   </div>;
 }
 function DraftCard({ item, busy, onSend, onRegenerate, onDismiss }: {
