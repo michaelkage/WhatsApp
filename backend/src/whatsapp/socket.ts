@@ -22,7 +22,7 @@ let lastChatResyncAt = 0;
 const historyRequestCooldown = new Map<string, number>();
 let pairingRequest: Promise<string> | null = null;
 const watchedStatusContacts = new Set<string>();
-function normalizeStatusJid(value: string): string { return value.trim().toLowerCase().replace(/:\\d+@/, "@"); }
+function normalizeStatusJid(value: string): string { return value.trim().toLowerCase().replace(/:\d+@/, "@"); }
 export async function setStatusWatcherContact(jid: string, enabled: boolean): Promise<void> {
   if (enabled) {
     await db.insert(statusWatchers).values({ jid }).onConflictDoNothing();
