@@ -655,13 +655,20 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(409).send({ error: "This reply already has a delivery attempt. Its text cannot be changed until the outcome is resolved." });
     }
 
-    const delivery = await sendOutboundMessage(getSocket(), {
-      idempotencyKey: `ai-output:${output.id}`,
-      chatJid: output.chatJid,
-      content,
-      source: "AI_REPLY",
-      sourceId: String(output.id)
-    });
+    let delivery: Awaited<ReturnType<typeof sendOutboundMessage>>;
+    try {
+      delivery = await sendOutboundMessage(getSocket(), {
+        idempotencyKey: `ai-output:${output.id}`,
+        chatJid: output.chatJid,
+        content,
+        source: "AI_REPLY",
+        sourceId: String(output.id)
+      });
+    } catch (error) {
+      request.log.error({ err: error, outputId: output.id }, "AI reply delivery record failed");
+      await db.update(aiOutputs).set({ status: "UNCERTAIN" }).where(eq(aiOutputs.id, output.id));
+      return reply.code(409).send({ error: "The delivery record could not be confirmed. Check WhatsApp before trying again.", delivery: "UNCERTAIN" });
+    }
     if (delivery.status === "SENT") {
       await db.update(aiOutputs).set({ status: "SENT", content }).where(eq(aiOutputs.id, output.id));
       await db.insert(aiActivity).values({
