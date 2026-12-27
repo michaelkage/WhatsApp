@@ -4,6 +4,21 @@ export const baileysAuth = pgTable("baileys_auth", {
   id: text("id").primaryKey(), data: text("data").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
 });
+export const messageJobs = pgTable("message_jobs", {
+  id: text("id").primaryKey(),
+  payload: text("payload").notNull(),
+  status: text("status").notNull().default("PENDING"),
+  attempts: integer("attempts").notNull().default(0),
+  availableAt: timestamp("available_at", { withTimezone: true }).defaultNow().notNull(),
+  lockedAt: timestamp("locked_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
+}, (t) => [
+  index("message_jobs_claim_idx").on(t.status, t.availableAt, t.createdAt),
+  index("message_jobs_locked_idx").on(t.status, t.lockedAt),
+  check("message_jobs_status_check", sql`${t.status} in ('PENDING','PROCESSING','COMPLETED','FAILED')`)
+]);
 export const chats = pgTable("chats", {
   jid: text("jid").primaryKey(), name: text("name").notNull(),
   isGroup: boolean("is_group").notNull().default(false),
