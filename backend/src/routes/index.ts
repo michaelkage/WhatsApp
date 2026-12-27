@@ -1,10 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, gt, ilike, lte, lt, ne, or, sql } from "drizzle-orm";
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { BufferJSON, downloadContentFromMessage } from "@whiskeysockets/baileys";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import { aiActivity, aiOutputs, apiSessions, automationRules, chats, dailyDigests, messageJobs, messages, scheduledMessages, statusWatchers } from "../db/schema.js";
+import { aiActivity, aiOutputs, automationRules, chats, dailyDigests, messageJobs, messages, scheduledMessages, statusWatchers } from "../db/schema.js";
 import { draftReply } from "../ai/drafter.js";
 import { generateText } from "ai";
 import { aiConfig, getAIModel } from "../ai/provider.js";
@@ -12,6 +12,7 @@ import { summarizeEligibleGroups, summarizeGroup } from "../ai/summarizer.js";
 import { getGroupSendPermission, getSocket, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, setStatusWatcherContact, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
 import { refreshGroupParticipantNames } from "../whatsapp/processor.js";
+import { authenticateApiRequest, registerAuthRoutes } from "./auth.js";
 
 function nextScheduledOccurrence(previous: Date, recurrence: string): Date {
   const next = new Date(previous);
@@ -27,28 +28,6 @@ function nextScheduledOccurrence(previous: Date, recurrence: string): Date {
   return next;
 }
 
-function safeEqual(a: string, b: string): boolean {
-  const left = Buffer.from(a); const right = Buffer.from(b);
-  return left.length === right.length && timingSafeEqual(left, right);
-}
-const hashSessionToken = (token: string) => createHash("sha256").update(token).digest("hex");
-async function auth(request: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const token = request.headers.authorization?.replace(/^Bearer\\s+/i, "") ?? "";
-  if (!token) { await reply.code(401).send({ error: "Unauthorized" }); return; }
-  const [session] = await db.select({ id: apiSessions.id }).from(apiSessions).where(and(
-    eq(apiSessions.tokenHash, hashSessionToken(token)),
-    gt(apiSessions.expiresAt, new Date()),
-    sql`${apiSessions.revokedAt} IS NULL`
-  )).limit(1);
-  if (session) {
-    await db.update(apiSessions).set({ lastSeenAt: new Date() }).where(and(
-      eq(apiSessions.id, session.id),
-      lt(apiSessions.lastSeenAt, new Date(Date.now() - 5 * 60_000))
-    ));
-    return;
-  }
-  if (!safeEqual(token, process.env.APP_API_KEY ?? "")) await reply.code(401).send({ error: "Unauthorized" });
-}
 let activeMediaDownloads = 0;
 const MAX_CONCURRENT_MEDIA_DOWNLOADS = 2;
 const jidParams = z.object({ jid: z.string().min(3).max(180) });
@@ -57,49 +36,9 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.get("/health", async (_request, reply) => reply.code(200).send({ status: "ok", whatsapp: getWhatsAppStatus().state }));
   app.addHook("preHandler", async (request, reply) => {
     if (request.url === "/health" || request.url === "/api/auth/session" || request.url === "/api/cron/daily-digest" || request.url === "/api/cron/dispatch") return;
-    await auth(request, reply);
+    await authenticateApiRequest(request, reply);
   });
-  app.post("/api/auth/session", {
-    config: { rateLimit: { max: 10, timeWindow: "1 minute" } }
-  }, async (request, reply) => {
-    const body = z.object({
-      apiKey: z.string().min(24).max(512),
-      deviceName: z.string().trim().min(1).max(80).default("Unknown device")
-    }).strict().safeParse(request.body);
-    if (!body.success || !safeEqual(body.data.apiKey, process.env.APP_API_KEY ?? "")) {
-      return reply.code(401).send({ error: "The backend API key is incorrect." });
-    }
-    const now = new Date();
-    const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-    const token = randomBytes(32).toString("base64url");
-    const id = randomUUID();
-    await db.delete(apiSessions).where(lt(apiSessions.expiresAt, now));
-    await db.insert(apiSessions).values({
-      id, tokenHash: hashSessionToken(token),
-      deviceName: body.data.deviceName.replace(/[\\r\\n\\t]/g, " ").slice(0, 80),
-      createdAt: now, lastSeenAt: now, expiresAt
-    });
-    reply.header("Cache-Control", "no-store");
-    return { token, expiresAt: expiresAt.toISOString(), sessionId: id };
-  });
-  app.get("/api/auth/sessions", async () => db.select({
-    id: apiSessions.id, deviceName: apiSessions.deviceName,
-    createdAt: apiSessions.createdAt, lastSeenAt: apiSessions.lastSeenAt,
-    expiresAt: apiSessions.expiresAt
-  }).from(apiSessions).where(and(
-    gt(apiSessions.expiresAt, new Date()),
-    sql`${apiSessions.revokedAt} IS NULL`
-  )).orderBy(desc(apiSessions.lastSeenAt)));
-  app.delete("/api/auth/sessions/:id", async (request, reply) => {
-    const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
-    if (!params.success) return reply.code(400).send({ error: "Invalid device session." });
-    const [revoked] = await db.update(apiSessions).set({ revokedAt: new Date() }).where(and(
-      eq(apiSessions.id, params.data.id),
-      sql`${apiSessions.revokedAt} IS NULL`
-    )).returning({ id: apiSessions.id });
-    if (!revoked) return reply.code(404).send({ error: "Device session not found or already revoked." });
-    return { success: true };
-  });
+  await registerAuthRoutes(app);
   app.get("/api/data/export", async (_request, reply) => {
     const [chatRows, messageRows, outputRows, digestRows, scheduledRows, ruleRows, activityRows, watcherRows] = await Promise.all([
       db.select().from(chats),
