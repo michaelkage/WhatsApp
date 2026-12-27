@@ -81,6 +81,7 @@ export default function App() {
   const [timeFormat, setTimeFormat] = useState<TimeFormat>(() => localStorage.getItem(TIME_FORMAT_KEY) === "24h" ? "24h" : "12h");
   const [dashboardLoaded, setDashboardLoaded] = useState(false);
   const [conversationLoading, setConversationLoading] = useState(false);
+  const [savedOlderLoading, setSavedOlderLoading] = useState(false);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [activityLoading, setActivityLoading] = useState(false);
@@ -262,6 +263,31 @@ export default function App() {
     });
     notify("Chat settings saved.");
   };
+  const loadSavedOlderMessages = async () => {
+    if (!selectedChatJid || !selectedMessages.length || savedOlderLoading || messageSearch.trim()) return;
+    const oldest = selectedMessages[selectedMessages.length - 1];
+    if (!oldest) return;
+    const container = conversationContentRef.current;
+    const previousHeight = container?.scrollHeight ?? 0;
+    setSavedOlderLoading(true);
+    try {
+      const older = await api<ChatMessage[]>(
+        `/api/chats/${encodeURIComponent(selectedChatJid)}/messages?limit=100&before=${encodeURIComponent(oldest.timestamp)}&beforeId=${encodeURIComponent(oldest.id)}`
+      );
+      if (!older.length) { notify("No earlier saved messages in this chat."); return; }
+      setSelectedMessages((current) => {
+        const known = new Set(current.map((message) => message.id));
+        return [...current, ...older.filter((message) => !known.has(message.id))];
+      });
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+        if (container) container.scrollTop += container.scrollHeight - previousHeight;
+      }));
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not load earlier saved messages.");
+    } finally {
+      setSavedOlderLoading(false);
+    }
+  };
   const loadMessageMedia = async (message: ChatMessage) => {
     if (mediaUrls[message.id] || mediaLoading[message.id]) return;
     setMediaLoading((current) => ({ ...current, [message.id]: true }));
@@ -400,6 +426,7 @@ export default function App() {
             <div className="conversation-content" ref={conversationContentRef}>{conversationLoading && <div className="conversation-loading" role="status"><div className="request-progress-track"><span/></div><span>Loading this conversation…</span></div>}
               {selectedChatTab === "messages" && <div className="chat-message-panel">
                 <div className="chat-message-tools"><div className="search-box"><Search size={15}/><input ref={messageSearchRef} value={messageSearch} onChange={(e) => setMessageSearch(e.target.value)} placeholder="Search this conversation..."/></div>
+                  <button className="quiet-btn small-btn" disabled={savedOlderLoading || !!busy || !!messageSearch.trim() || selectedMessages.length < 1} onClick={() => void loadSavedOlderMessages()}><HistoryIcon size={14}/>{savedOlderLoading ? "Loading saved…" : "Show saved earlier"}</button>
                   <button className="quiet-btn small-btn" disabled={!!busy} onClick={() => void run(`history-${selectedChat.jid}`, async () => { const result = await api<{requested:number}>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/history`, {method:"POST",body:JSON.stringify({count:50})}); notify(`Asked WhatsApp for up to ${result.requested} older messages.`); window.setTimeout(() => { if (selectedChatJid === selectedChat.jid) void api<ChatMessage[]>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/messages?limit=200`).then(setSelectedMessages); }, 4500); })}><HistoryIcon size={14}/> Load older</button>
                 </div>
                 {selectedMessages.length ? <div className="conversation-messages">{selectedMessages.slice().reverse().map((message) =>
