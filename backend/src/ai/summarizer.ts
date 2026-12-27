@@ -4,8 +4,8 @@ import { db } from "../db/index.js";
 import { aiActivity, aiOutputs, chats, messages } from "../db/schema.js";
 import { aiConfig, getAIModel } from "./provider.js";
 import { withAIConcurrency } from "./limit.js";
-
 type SummaryReason = "threshold" | "daily" | "manual";
+
 export async function summarizeGroup(chatJid: string, reason: SummaryReason, minimum = 1): Promise<number | null> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${chatJid}))`);
@@ -13,8 +13,10 @@ export async function summarizeGroup(chatJid: string, reason: SummaryReason, min
     if (!chat?.isGroup) return null;
     const filters = [eq(messages.chatJid, chatJid), eq(messages.isSummarized, false)];
     if (reason === "daily") filters.push(gte(messages.timestamp, new Date(Date.now() - 86_400_000)));
+    const [count] = await tx.select({ value: sql<number>`count(*)::int` }).from(messages).where(and(...filters));
+    if ((count?.value ?? 0) < minimum) return null;
     const pending = await tx.select().from(messages).where(and(...filters)).orderBy(asc(messages.timestamp)).limit(120);
-    if (pending.length < minimum) return null;
+    if (!pending.length) return null;
     const transcript = pending.map((m) =>
       `[${m.timestamp.toISOString()}] ${m.senderName}: ${m.content.slice(0, 1000)}`
     ).join("\n");
@@ -37,6 +39,17 @@ export async function summarizeGroup(chatJid: string, reason: SummaryReason, min
     });
     return output?.id ?? null;
   });
+}
+
+/** Once the configured threshold is crossed, drain the backlog in bounded 120-message summaries. */
+export async function summarizeThresholdGroup(chatJid: string, threshold: number): Promise<number> {
+  let completed = 0;
+  for (let batch = 0; batch < 10; batch++) {
+    const id = await summarizeGroup(chatJid, "threshold", batch === 0 ? threshold : 1);
+    if (!id) break;
+    completed++;
+  }
+  return completed;
 }
 export async function summarizeEligibleGroups(): Promise<number> {
   const groups = await db.select({ jid: chats.jid }).from(chats).where(eq(chats.isGroup, true));

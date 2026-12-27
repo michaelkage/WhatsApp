@@ -1,9 +1,9 @@
-import { and, eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { WAMessage } from "@whiskeysockets/baileys";
 import { db } from "../db/index.js";
 import { aiActivity, aiOutputs, chats, messages } from "../db/schema.js";
 import { draftReply } from "../ai/drafter.js";
-import { summarizeGroup } from "../ai/summarizer.js";
+import { summarizeThresholdGroup } from "../ai/summarizer.js";
 import { aiConfig } from "../ai/provider.js";
 import { extractMessageText, messageTimestampSeconds } from "./text.js";
 import { getSocket } from "./socket.js";
@@ -58,12 +58,8 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
     const [chat] = await db.select().from(chats).where(eq(chats.jid, jid)).limit(1);
     if (!chat) return;
     if (isGroup) {
-      const [count] = await db.select({ value: sql<number>`count(*)::int` }).from(messages)
-        .where(and(eq(messages.chatJid, jid), eq(messages.isSummarized, false)));
-      if ((count?.value ?? 0) >= chat.autoSummaryThreshold) {
-        void summarizeGroup(jid, "threshold", chat.autoSummaryThreshold)
-          .catch((error) => console.error("Threshold summary failed:", error));
-      }
+      void summarizeThresholdGroup(jid, chat.autoSummaryThreshold)
+        .catch((error) => console.error("Threshold summary failed:", error));
     }
     if (chat.replyMode === "IGNORE") return;
     const reply = await draftReply(jid, content);
