@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { api, clearConfig, savedConfig, saveConfig, type Activity, type Chat, type MessageRecord, type Output, type ReplyMode, type WhatsAppStatus } from "./lib/api";
+import SetupGuide from "./components/SetupGuide";
 
 type Tab = "drafts" | "summaries" | "chats" | "history" | "activity";
 interface InstallPromptEvent extends Event {
@@ -93,15 +94,13 @@ export default function App() {
     catch (e) { setError(e instanceof Error ? e.message : "Something went wrong"); }
     finally { setBusy(null); }
   };
-  if (!connected) return <main className="login-wrap"><div className="login-card">
-    <div className="brand-mark"><MessageCircle size={24} /></div><div className="eyebrow">PRIVATE INSTANCE / AUTH GATE</div>
-    <h1>Your WhatsApp.<br /><span>Your rules.</span></h1><p className="muted">Connect to your private assistant dashboard. Your API key stays in this browser.</p>
-    <form onSubmit={(e) => { e.preventDefault(); saveConfig(backend.trim(), key.trim()); setConfig(savedConfig()); setConnected(true); }}>
-      <label>Backend URL</label><input required type="url" placeholder="https://your-api.onrender.com" value={backend} onChange={(e) => setBackend(e.target.value)} />
-      <label>Application API key</label><input required type="password" minLength={24} placeholder="Your APP_API_KEY" value={key} onChange={(e) => setKey(e.target.value)} />
-      <button className="primary full" type="submit"><KeyRound size={16} /> Open dashboard <ChevronRight size={16} /></button>
-    </form><div className="login-foot"><ShieldCheck size={15} /> No account is created. This is your private control panel.</div>
-  </div></main>;
+  if (!connected) return <SetupGuide
+    backend={backend}
+    apiKey={key}
+    onBackendChange={setBackend}
+    onApiKeyChange={setKey}
+    onConnect={() => { saveConfig(backend.trim(), key.trim()); setConfig(savedConfig()); setConnected(true); }}
+  />;
 
   const updateMode = async (chat: Chat, replyMode: ReplyMode) => {
     await api(`/api/chats/${encodeURIComponent(chat.jid)}`, { method: "PATCH", body: JSON.stringify({ replyMode }) });
