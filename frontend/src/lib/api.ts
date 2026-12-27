@@ -7,6 +7,7 @@ export type Output = {
 export type Chat = {
   jid: string; name: string; isGroup: boolean; replyMode: ReplyMode;
   autoSummaryThreshold: number; customPrompt: string | null; lastMessageAt: string | null;
+  isArchived: boolean; isMuted: boolean; digestEnabled: boolean;
   unreadCount: number; unsummarizedCount: number;
 };
 export type Activity = {
