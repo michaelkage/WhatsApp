@@ -163,3 +163,11 @@ textarea { resize: vertical; line-height: 1.55; }
   .activity-meta { display: none; }
 }
 @media (max-width: 390px) { .pair-area { flex-direction: column; } .pair-row { flex-direction: column; } .draft-head time { display: none; } }
+
+
+/* PWA install affordance */
+.install-btn { white-space: nowrap; padding: 8px 10px; }
+@media (max-width: 650px) {
+  .top-actions { gap: 7px; }
+  .install-btn { font-size: 9px; padding: 7px 8px; }
+}
