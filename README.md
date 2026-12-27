@@ -4,7 +4,7 @@ A private WhatsApp assistant built with Baileys, Fastify, Neon PostgreSQL and a 
 
 ## Architecture
 
-- `backend/`: Node.js 22+, TypeScript, Fastify, Baileys 7.3.1, Drizzle 0.45.4 and Neon.
+- `backend/`: Node.js 22+, TypeScript, Fastify, Baileys 7.3.1, Drizzle ORM 0.45.4 and Neon.
 - `frontend/`: independent React/Vite static app. It does not run inside the API process.
 - Vercel AI SDK 7 with Google, OpenAI and Anthropic provider adapters.
 - WhatsApp credentials and Signal keys are stored in `baileys_auth` in Neon. No Baileys auth files are written to disk.
@@ -16,14 +16,16 @@ A private WhatsApp assistant built with Baileys, Fastify, Neon PostgreSQL and a 
 
 1. Create a Neon project/database and copy its **pooled** connection string (hostname includes `-pooler`) into `backend/.env` as `DATABASE_URL`.
 2. Copy the root `.env.example` to `backend/.env`. Set long random values for `APP_API_KEY` and `CRON_SECRET`; configure the API key for your selected AI provider.
-3. Install and create the database schema:
+3. Install dependencies and apply the versioned SQL migrations:
 
    ```bash
    cd backend
    npm install
-   npm run db:push
+   npm run db:setup
    npm run dev
    ```
+
+   The migration runner records applied files in `schema_migrations` and safely skips them on later runs.
 
 4. In another terminal:
 

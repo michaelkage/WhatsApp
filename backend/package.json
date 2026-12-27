@@ -10,9 +10,7 @@
     "start": "node --max-old-space-size=160 dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
-    "db:push": "drizzle-kit push"
+    "db:setup": "tsx src/db/migrate.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.129",
@@ -31,9 +29,8 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "drizzle-kit": "^0.31.0",
     "tsx": "^4.19.0",
     "typescript": "^5.8.0",
-    "vitest": "^3.0.0"
+    "vitest": "^5.1.2"
   }
 }
