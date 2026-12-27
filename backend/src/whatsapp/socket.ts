@@ -2,7 +2,7 @@ import makeWASocket, { Browsers, DisconnectReason, type WASocket, type WAMessage
 import pino from "pino";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "../db/index.js";
-import { accountSettings, statusWatchers, baileysAuth, messages } from "../db/schema.js";
+import { accountSettings, statusWatchers, baileysAuth, messages, chats } from "../db/schema.js";
 import { useNeonAuthState } from "./dbAuthState.js";
 import { enqueueIncomingMessage, persistHistoryBatch } from "./processor.js";
 import { env } from "../config/env.js";
@@ -143,9 +143,12 @@ export async function startWhatsApp(): Promise<void> {
       // marks the conversation read. Mirror that state in local history.
       for (const update of chatUpdates) {
         if (update.id && update.unreadCount === 0) {
-          void db.update(messages).set({ readAt: new Date() })
-            .where(and(eq(messages.chatJid, update.id), eq(messages.fromMe, false)))
-            .catch((error) => console.error("WhatsApp read-state sync failed:", error));
+          const readAt = new Date();
+          void Promise.all([
+            db.update(messages).set({ readAt })
+              .where(and(eq(messages.chatJid, update.id), eq(messages.fromMe, false))),
+            db.update(chats).set({ lastReadAt: readAt }).where(eq(chats.jid, update.id))
+          ]).catch((error) => console.error("WhatsApp read-state sync failed:", error));
         }
       }
     });
