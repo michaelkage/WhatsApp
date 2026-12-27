@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gt, ilike, lte, lt, ne, or, sql } from "drizzle-orm
 import { BufferJSON, downloadContentFromMessage } from "@whiskeysockets/baileys";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import { aiActivity, aiOutputs, automationRules, chats, dailyDigests, messageJobs, messages, scheduledMessages, statusWatchers } from "../db/schema.js";
+import { aiActivity, aiOutputs, automationRules, chats, dailyDigests, messageJobs, messages, outboundMessages, scheduledMessages, statusWatchers } from "../db/schema.js";
 import { draftReply, draftReplyDetailed } from "../ai/drafter.js";
 import { generateAIText } from "../ai/runner.js";
 import { summarizeEligibleGroups, summarizeGroup } from "../ai/summarizer.js";
