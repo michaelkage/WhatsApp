@@ -185,7 +185,7 @@ Scheduled messages use a durable PostgreSQL queue and an external cron dispatche
 
 ## Dashboard usability and media
 
-- The dashboard defaults to 12-hour time display. Use the time-format control in the top bar to switch between 12-hour and 24-hour display; the choice is saved in this browser.
+- The System panel shows queue counts, process memory, uptime and failed message jobs; failed ingestion jobs can be retried there. It also provides a private JSON export and a two-step local-data clearing action that deliberately preserves the WhatsApp linked-device session. The export omits media download keys and original media binaries.\n\nThe dashboard defaults to 12-hour time display. Use the time-format control in the top bar to switch between 12-hour and 24-hour display; the choice is saved in this browser.
 - Long-running actions show a visible, indeterminate progress bar and a plain-language status. The app does not invent percentages for operations (such as AI summarization) whose backend progress is not measurable.
 - Group chat previews include the last speaker. Messages in a group conversation show each sender's WhatsApp profile name; opening a group refreshes participant names for its saved history.
 - The account switcher selects which WhatsApp backend is active. Status auto-viewing is selected separately for each direct contact from **Status people**; unselected contacts are never automatically marked as viewed.
