@@ -85,6 +85,7 @@ export default function App() {
     const jid = encodeURIComponent(selectedChatJid);
     const query = messageSearch.trim() ? "&q=" + encodeURIComponent(messageSearch.trim()) : "";
     const timer = window.setTimeout(() => {
+      setConversationLoading(true);
       void Promise.all([
         api<ChatMessage[]>(`/api/chats/${jid}/messages?limit=200${query}`),
         api<Output[]>(`/api/outputs?chatJid=${jid}&limit=100`),
@@ -95,7 +96,7 @@ export default function App() {
         setSelectedOutputs(outputs);
         setSelectedActivity(events);
         setSelectedRules(rules);
-      }).catch((e) => setError(e instanceof Error ? e.message : "Could not open conversation"));
+      }).catch((e) => setError(e instanceof Error ? e.message : "Could not open conversation")).finally(() => setConversationLoading(false));
     }, messageSearch.trim() ? 220 : 0);
     return () => window.clearTimeout(timer);
   }, [connected, selectedChatJid, messageSearch]);
@@ -116,18 +117,6 @@ export default function App() {
       avatarRequests.current.delete(jid);
     }
   }, []);
-  useEffect(() => {
-    if (!connected) return;
-    const groups = chats.filter((chat) => chat.isGroup).slice(0, 15);
-    let index = 0;
-    const worker = async () => {
-      while (index < groups.length) {
-        const chat = groups[index++];
-        await requestGroupAvatar(chat.jid);
-      }
-    };
-    void Promise.all(Array.from({ length: Math.min(3, groups.length) }, () => worker()));
-  }, [connected, chats, requestGroupAvatar]);
   useEffect(() => {
     const selected = chats.find((chat) => chat.jid === selectedChatJid);
     if (connected && selected?.isGroup) void requestGroupAvatar(selected.jid);
@@ -189,10 +178,10 @@ export default function App() {
   }, [summaries]);
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 2600); };
   const run = async (id: string, fn: () => Promise<void>) => {
-    setBusy(id); setError("");
+    setBusy(id); setBusyLabel(busyDescription(id)); setError("");
     try { await fn(); await refresh(); }
     catch (e) { setError(e instanceof Error ? e.message : "Something went wrong"); }
-    finally { setBusy(null); }
+    finally { setBusy(null); setBusyLabel(""); }
   };
   if (!connected) return <SetupGuide
     backend={backend}
@@ -225,6 +214,8 @@ export default function App() {
     </aside>
     <main className="main">
       <header className="topbar"><div><div className="eyebrow">WHATSAPP / CONTROL ROOM</div><h1>{({ drafts: "Draft queue", summaries: "Group summaries", digests: "Daily digests", automations: "Automations", chats: "WhatsApp", history: "Message history", activity: "Activity" } as const)[tab]}</h1></div><div className="top-actions"><button className="secondary time-format-btn" title="Change time display format" onClick={() => { const next: TimeFormat = timeFormat === "12h" ? "24h" : "12h"; localStorage.setItem(TIME_FORMAT_KEY, next); setTimeFormat(next); }}>{timeFormat} time</button><button className="secondary ai-test-btn" disabled={!!busy} onClick={() => void run("ai-test", async () => { const result = await api<{ success: boolean; provider: string; model: string; latencyMs: number; response: string }>("/api/ai/test", { method: "POST" }); notify(`AI ready · ${result.provider} · ${result.latencyMs} ms`); })}><Sparkles size={14} /> Test AI</button>{installPrompt && <button className="secondary install-btn" onClick={() => void installApp()}><Download size={14} /> Install</button>}<span className={status?.state === "connected" ? "connection good" : "connection"}><span className="status-dot" /> {status?.state ?? "loading"}</span><button className="icon-btn" title="Refresh" onClick={() => void refresh()}><RefreshCw size={17} /></button></div></header>
+      {busy && <div className="request-progress" role="status" aria-live="polite"><div className="request-progress-track"><span/></div><span>{busyLabel || "Working…"}</span></div>}
+      {!dashboardLoaded && <div className="request-progress" role="status"><div className="request-progress-track"><span/></div><span>Connecting to your WhatsApp workspace…</span></div>}
       <section className="connection-panel">
         <div className="connection-copy"><div className="connection-icon"><Wifi size={19} /></div><div><strong>WhatsApp connection</strong><p>{status?.state === "connected" ? "Your account is online and listening for new messages." : status?.reconnectInSeconds ? `Connection interrupted. Automatic retry in ${status.reconnectInSeconds}s.` : "Link your personal WhatsApp account to start."}</p></div></div>
         <span className={status?.state === "connected" ? "state-pill online" : "state-pill"}>{status?.state ?? "checking"}</span>\n        {status?.state === "connected" && status.account && <span className="session-account">Linked · +{status.account.phoneNumber}{status.account.name ? ` · ${status.account.name}` : ""}</span>}
