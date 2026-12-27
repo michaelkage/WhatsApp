@@ -379,6 +379,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const socket = getSocket();
     const decision = evaluateSendPolicy({ intent: "MANUAL", isGroup: chat.isGroup, canSend, connected: Boolean(socket) });
     if (!decision.allowed) return reply.code(decision.status).send({ error: decision.reason });
+    if (!socket) return reply.code(503).send({ error: "WhatsApp is not connected." });
     let quoted: { key: Record<string, unknown>; message: { conversation: string } } | undefined;
     if (body.data.quotedMessageId) {
       const [quotedMessage] = await db.select().from(messages).where(and(eq(messages.chatJid, params.data.jid), eq(messages.id, body.data.quotedMessageId))).limit(1);
