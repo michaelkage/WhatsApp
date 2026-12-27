@@ -534,3 +534,5 @@ button, .primary, .secondary, .quiet-btn, .text-btn { touch-action: manipulation
  .conversation-quickbar svg { width:13px; height:13px; }
  .media-gallery { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+
+.media-thumb-preview { max-width:180px!important; max-height:130px!important; object-fit:cover!important; filter:saturate(.8); }
