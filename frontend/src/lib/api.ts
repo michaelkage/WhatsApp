@@ -10,6 +10,10 @@ export type Chat = {
   isArchived: boolean; isMuted: boolean; digestEnabled: boolean;
   unreadCount: number; unsummarizedCount: number;
 };
+export type DailyDigest = {
+  id: number; reportDate: string; content: string; groupJids: string[];
+  groupNames: string[]; createdAt: string;
+};
 export type Activity = {
   id: number; action: string; detail: string | null; provider: string | null; model: string | null;
   createdAt: string; chatName: string | null; chatJid: string | null;
