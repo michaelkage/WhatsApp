@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { CalendarClock, Check, Clock3, Plus, RefreshCw, ShieldCheck, ToggleLeft, ToggleRight } from "lucide-react";
 import { api, type Chat } from "../lib/api";
 
-type Props = { chats: Chat[] };
+type Props = { chats: Chat[]; timeFormat: "12h" | "24h" };
 type ScheduledMessage = {
   id: number; chatJid: string; chatName: string; content: string; sendAt: string; recurrence: string | null;
   status: string; sentAt: string | null; lastError: string | null;
@@ -12,12 +12,13 @@ type AutomationRule = {
   id: number; chatJid: string; chatName: string; name: string; triggerKeyword: string;
   responseText: string; enabled: boolean; matchType: string; caseSensitive: boolean; senderContains: string | null; createdAt: string;
 };
+const displayDateTime = (value: string, format: "12h" | "24h") => new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", hour12: format === "12h" }).format(new Date(value));
 const localDateTime = (value: Date) => {
   const offset = value.getTimezoneOffset() * 60_000;
   return new Date(value.getTime() - offset).toISOString().slice(0, 16);
 };
 
-export default function AutomationCenter({ chats }: Props) {
+export default function AutomationCenter({ chats, timeFormat }: Props) {
   const [scheduled, setScheduled] = useState<ScheduledMessage[]>([]);
   const [rules, setRules] = useState<AutomationRule[]>([]);
   const [chatJid, setChatJid] = useState("");
@@ -106,7 +107,7 @@ export default function AutomationCenter({ chats }: Props) {
     <div className="section-head"><div><div className="eyebrow">AUTOMATION WORKSHOP</div><h2>Scheduled messages & rules</h2><p>Scheduled messages are sent by the backend. Keyword rules create drafts; they never send on their own.</p></div><button className="icon-btn" title="Refresh automations" onClick={() => void refresh()}><RefreshCw size={16}/></button></div>
     {error && <div className="error-banner">{error}</div>}
     {notice && <div className="automation-notice"><Check size={15}/>{notice}</div>}
-    <div className="automation-grid">
+    {busy && <div className="request-progress automation-progress" role="status" aria-live="polite"><div className="request-progress-track"><span/></div><span>Saving automation changes…</span></div>}\n    <div className="automation-grid">
       <section className="automation-panel">
         <div className="automation-heading"><CalendarClock size={18}/><div><h3>Schedule a message</h3><p>Choose a chat and a future send time.</p></div></div>
         <form onSubmit={scheduleMessage}>
@@ -147,7 +148,7 @@ export default function AutomationCenter({ chats }: Props) {
     <section className="automation-panel automation-list-panel">
       <div className="automation-heading"><Clock3 size={18}/><div><h3>Scheduled messages</h3><p>Upcoming, sent, cancelled and failed messages.</p></div></div>
       {scheduled.length ? <div className="automation-rows">{scheduled.map((item) => <article className="automation-row" key={item.id}>
-        <div className="automation-row-main"><strong>{item.chatName}</strong><p>{item.content}</p><small>{new Date(item.sendAt).toLocaleString()} · {item.status}{item.recurrence ? ` · repeats ${item.recurrence.toLowerCase()}` : ""}</small>{item.lastError && <small className="automation-error">{item.lastError}</small>}</div>
+        <div className="automation-row-main"><strong>{item.chatName}</strong><p>{item.content}</p><small>{displayDateTime(item.sendAt, timeFormat)} · {item.status}{item.recurrence ? ` · repeats ${item.recurrence.toLowerCase()}` : ""}</small>{item.lastError && <small className="automation-error">{item.lastError}</small>}</div>
         {item.status === "SCHEDULED" && <button className="quiet-btn small-btn" disabled={busy} onClick={() => void cancelScheduled(item.id)}>Cancel</button>}
       </article>)}</div> : <p className="automation-empty">No scheduled messages yet.</p>}
     </section>
