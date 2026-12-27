@@ -46,7 +46,8 @@ export default function AutomationCenter({ chats, timeFormat }: Props) {
     ]);
     setScheduled(messages);
     setRules(automations);
-    if (!chatJid && chats.length) setChatJid(chats[0].jid);
+    const firstSendableChat = chats.find((chat) => chat.canSend);
+    if (!chatJid && firstSendableChat) setChatJid(firstSendableChat.jid);
     const direct = chats.find((chat) => !chat.isGroup);
     if (!ruleChatJid && direct) setRuleChatJid(direct.jid);
     } finally { setLoading(false); }
