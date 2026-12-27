@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, index, integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, check, date, index, integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
 export const baileysAuth = pgTable("baileys_auth", {
   id: text("id").primaryKey(), data: text("data").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
@@ -43,6 +43,17 @@ export const aiOutputs = pgTable("ai_outputs", {
   index("ai_outputs_chat_idx").on(t.chatJid, t.createdAt),
   check("ai_outputs_type_check", sql`${t.type} in ('DRAFT','SUMMARY')`),
   check("ai_outputs_status_check", sql`${t.status} in ('PENDING','SENDING','SENT','AUTO_SENT','DISMISSED')`)
+]);
+export const dailyDigests = pgTable("daily_digests", {
+  id: serial("id").primaryKey(),
+  reportDate: date("report_date", { mode: "string" }).notNull(),
+  content: text("content").notNull(),
+  groupJids: text("group_jids").array().notNull(),
+  groupNames: text("group_names").array().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
+}, (t) => [
+  index("daily_digests_created_idx").on(t.createdAt),
+  index("daily_digests_report_date_idx").on(t.reportDate)
 ]);
 export const aiActivity = pgTable("ai_activity", {
   id: serial("id").primaryKey(),
