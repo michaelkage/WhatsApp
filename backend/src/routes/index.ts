@@ -10,6 +10,7 @@ import { aiConfig, getAIModel } from "../ai/provider.js";
 import { summarizeEligibleGroups, summarizeGroup } from "../ai/summarizer.js";
 import { getGroupSendPermission, getSocket, getStatusWatcherEnabled, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, setStatusWatcherEnabled, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
+import { refreshGroupParticipantNames } from "../whatsapp/processor.js";
 
 function nextScheduledOccurrence(previous: Date, recurrence: string): Date {
   const next = new Date(previous);
@@ -141,7 +142,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!chat) return reply.code(404).send({ error: "Chat not found" });
     if (!chat.isGroup) return { canSend: true };
     try {
-      const canSend = await getGroupSendPermission(params.data.jid);
+      const canSend = await refreshGroupParticipantNames(params.data.jid);
       await db.update(chats).set({ canSend }).where(eq(chats.jid, params.data.jid));
       return { canSend };
     } catch (error) {
