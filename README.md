@@ -35,7 +35,7 @@ A private WhatsApp assistant built with Baileys, Fastify, Neon PostgreSQL and a 
    npm run dev
    ```
 
-5. Open the Vite URL, enter the backend URL and `APP_API_KEY`, then link WhatsApp by scanning the QR code or requesting a pairing code once the QR state appears.
+5. Open the Vite URL, enter the backend URL and `APP_API_KEY`, then choose **Phone number** in the connection panel. Enter the WhatsApp number in international format and request a code. In WhatsApp on that same phone, open Settings → Linked Devices → Link a Device → Link with phone number instead, then enter the code. QR pairing remains available as an alternative.
 
 ## GitHub Pages dashboard / PWA
 
@@ -89,7 +89,7 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 - `GET /health`
 - `GET /api/whatsapp/status`
 - `POST /api/whatsapp/connect`
-- `POST /api/whatsapp/pair-code`
+- `POST /api/whatsapp/pair-code` (starts the socket if needed; does not require a QR state)
 - `POST /api/whatsapp/logout`
 - `GET /api/chats`
 - `PATCH /api/chats/:jid`
