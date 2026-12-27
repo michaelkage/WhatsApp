@@ -142,6 +142,7 @@ export default function App() {
     if (!connected || !selectedChatJid) return;
     const jid = encodeURIComponent(selectedChatJid);
     const query = messageSearch.trim() ? "&q=" + encodeURIComponent(messageSearch.trim()) : "";
+    let active = true;
     const timer = window.setTimeout(() => {
       setConversationLoading(true);
       void Promise.all([
@@ -150,13 +151,15 @@ export default function App() {
         api<Activity[]>(`/api/activity?chatJid=${jid}&limit=60`),
         api<ChatRule[]>(`/api/automation-rules?chatJid=${jid}`)
       ]).then(([messages, outputs, events, rules]) => {
+        if (!active) return;
         setSelectedMessages(messages);
         setSelectedOutputs(outputs);
         setSelectedActivity(events);
         setSelectedRules(rules);
-      }).catch((e) => setError(e instanceof Error ? e.message : "Could not open conversation")).finally(() => setConversationLoading(false));
+      }).catch((e) => { if (active) setError(e instanceof Error ? e.message : "Could not open conversation"); })
+        .finally(() => { if (active) setConversationLoading(false); });
     }, messageSearch.trim() ? 220 : 0);
-    return () => window.clearTimeout(timer);
+    return () => { active = false; window.clearTimeout(timer); };
   }, [connected, selectedChatJid, messageSearch]);
   useEffect(() => {
     if (!connected || !selectedChatJid || selectedChatTab !== "media") return;
@@ -287,6 +290,12 @@ export default function App() {
     const matchesView = chatFilter === "active" ? !c.isArchived && !c.isMuted
       : chatFilter === "archived" ? c.isArchived : c.isMuted;
     return matchesSearch && matchesView;
+  }).sort((a, b) => {
+    const aTime = a.lastMessageAt ? Date.parse(a.lastMessageAt) || 0 : 0;
+    const bTime = b.lastMessageAt ? Date.parse(b.lastMessageAt) || 0 : 0;
+    if (chatFilter === "active" && Boolean(a.unreadCount) !== Boolean(b.unreadCount)) return Number(Boolean(b.unreadCount)) - Number(Boolean(a.unreadCount));
+    if (chatFilter === "active" && a.unreadCount > 0 && b.unreadCount > 0 && aTime === bTime) return b.unreadCount - a.unreadCount;
+    return bTime - aTime;
   }), [chats, search, chatFilter]);
   useEffect(() => {
     if (selectedChatJid && !filteredChats.some((chat) => chat.jid === selectedChatJid)) {
@@ -596,11 +605,11 @@ export default function App() {
           <div className="chat-list chat-list-pane">
             {!filteredChats.length ? <Empty icon={<MessageCircle/>} title="No chats here" body="Try another filter or search."/> : chatSections.map((section) => <section className="chat-list-section" key={section.key}>
               <h3 className={section.key === "unread" ? "chat-list-section-title unread-section-title" : "chat-list-section-title"}>{section.icon}<span>{section.title}</span><b>{section.chats.length}</b></h3>
-              {section.chats.map((chat) => <button type="button" className={selectedChatJid === chat.jid ? "chat-list-item selected-chat" : "chat-list-item"} key={chat.jid}
-                onClick={() => { setSelectedChatJid(chat.jid); setSelectedChatTab("messages"); setMessageSearch(""); setComposer(""); setReplyTarget(null); setQuoteReplyEnabled(true); setMessageMenuId(null); setPromptDraft(chat.customPrompt ?? ""); setThresholdDraft(String(chat.autoSummaryThreshold)); setMobileConversationOpen(true); }}>
+              {section.chats.map((chat) => <button type="button" className={["chat-list-item", selectedChatJid === chat.jid ? "selected-chat" : "", chat.unreadCount > 0 ? "unread-chat" : ""].filter(Boolean).join(" ")} key={chat.jid}
+                onClick={() => { setSelectedChatJid(chat.jid); setSelectedChatTab("messages"); setMessageSearch(""); setComposer(""); setSelectedMessages([]); setSelectedOutputs([]); setSelectedActivity([]); setSelectedRules([]); setConversationLoading(true); setReplyTarget(null); setQuoteReplyEnabled(true); setMessageMenuId(null); setPromptDraft(chat.customPrompt ?? ""); setThresholdDraft(String(chat.autoSummaryThreshold)); setMobileConversationOpen(true); }}>
                 <span className={chat.isGroup ? "chat-avatar group" : "chat-avatar"}>{avatarUrls[chat.jid] ? <img src={avatarUrls[chat.jid]} alt="" /> : chat.isGroup ? <UsersThree size={19} weight="duotone"/> : <ChatsCircle size={19} weight="duotone"/>}</span>
                 <span className="chat-list-copy"><strong>{chat.name}</strong><small>{chat.lastMessageFromMe ? "You: " : chat.isGroup && chat.lastMessageSenderName ? `${chat.lastMessageSenderName}: ` : ""}{chat.lastMessagePreview || (chat.isGroup ? "Group conversation" : "No messages yet")}</small></span>
-                <span className="chat-list-meta">{chat.lastMessageAt && <time>{fmt(chat.lastMessageAt)}</time>}{chat.unreadCount > 0 && <b className="unread-badge">{chat.unreadCount > 99 ? "99+" : chat.unreadCount}</b>}</span>
+                <span className="chat-list-meta">{chat.lastMessageAt && <time>{fmt(chat.lastMessageAt)}</time>}{chat.unreadCount > 0 && <b className="unread-badge" aria-label={chat.unreadCount + " unread messages"}>{chat.unreadCount > 99 ? "99+" : chat.unreadCount}</b>}</span>
               </button>)}
             </section>)}
           </div>
@@ -611,7 +620,7 @@ export default function App() {
               <div className={selectedChat.isGroup ? "chat-avatar group" : "chat-avatar"}>
                 {avatarUrls[selectedChat.jid] ? <img src={avatarUrls[selectedChat.jid]} alt="" /> : selectedChat.isGroup ? <MessageCircle size={19}/> : <Smartphone size={18}/>}
               </div>
-              <div className="conversation-identity"><strong>{selectedChat.name}</strong><small>{selectedChat.isGroup ? "GROUP CONVERSATION" : "DIRECT CONVERSATION"} · {selectedChat.jid}</small></div>
+              <div className="conversation-identity"><strong>{selectedChat.name}</strong><small>{selectedChat.isGroup ? "WhatsApp group" : "Personal chat"}{selectedChat.unreadCount > 0 ? " · Unread" : ""}</small></div>
               {selectedChat.isGroup && <button className="secondary small-btn" disabled={!!busy} onClick={() => setSelectedChatTab("summaries")}><FileText size={14}/> Summaries</button>}
               <button className="icon-btn" title="Conversation settings" onClick={() => setSelectedChatTab("settings")}><Settings2 size={17}/></button>
             </div>
@@ -661,7 +670,7 @@ export default function App() {
                     <textarea rows={2} value={composer} onChange={(e) => setComposer(e.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder={!isOnline ? "Offline — reconnect before sending" : status?.state === "connected" ? (replyTarget ? "Write your reply..." : "Type a message...") : "Connect WhatsApp to send messages"} aria-label="Message text. Press Ctrl or Command plus Enter to send." disabled={!isOnline || status?.state !== "connected" || permissionLoading}/>
                     <button className="primary" type="submit" disabled={!composer.trim() || !isOnline || status?.state !== "connected" || permissionLoading || !!busy}>{busy === "send-message" ? <LoaderCircle className="spin" size={15}/> : <Send size={15}/>} Send</button>
                   </form>
-                  <small className="composer-hint">Ctrl / ⌘ + Enter to send</small>
+                  <small className="composer-hint"><span>Messages are sent from your linked WhatsApp account</span><span>Ctrl / ⌘ + Enter to send</span></small>
                 </div>}
 
               </div>}
@@ -695,7 +704,7 @@ export default function App() {
               </div>}
             </div>
             {selectedChatTab === "messages" && (
-                <div className="conversation-quickbar" aria-label="Conversation quick actions">
+                <div className="conversation-quickbar" role="toolbar" aria-label="Conversation quick actions">
                   <button type="button" onClick={() => conversationContentRef.current?.scrollTo({ top: conversationContentRef.current.scrollHeight, behavior: "smooth" })}><ArrowDown size={14}/> Latest</button>
                   <button type="button" onClick={() => setSelectedChatTab("media")}><Images size={14}/> Media</button>
                   <button type="button" disabled={!!busy} onClick={() => void run(`history-${selectedChat.jid}`, async () => { const result = await api<{requested:number}>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/history`, {method:"POST",body:JSON.stringify({count:50})}); notify(`Asked WhatsApp for up to ${result.requested} older messages.`); window.setTimeout(() => { if (selectedChatJid === selectedChat.jid) void api<ChatMessage[]>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/messages?limit=200`).then(setSelectedMessages); }, 4500); })}><HistoryIcon size={14}/> Older</button>
