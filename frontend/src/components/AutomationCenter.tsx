@@ -5,12 +5,12 @@ import { api, type Chat } from "../lib/api";
 
 type Props = { chats: Chat[] };
 type ScheduledMessage = {
-  id: number; chatJid: string; chatName: string; content: string; sendAt: string;
+  id: number; chatJid: string; chatName: string; content: string; sendAt: string; recurrence: string | null;
   status: string; sentAt: string | null; lastError: string | null;
 };
 type AutomationRule = {
   id: number; chatJid: string; chatName: string; name: string; triggerKeyword: string;
-  responseText: string; enabled: boolean; createdAt: string;
+  responseText: string; enabled: boolean; matchType: string; caseSensitive: boolean; senderContains: string | null; createdAt: string;
 };
 const localDateTime = (value: Date) => {
   const offset = value.getTimezoneOffset() * 60_000;
@@ -23,10 +23,14 @@ export default function AutomationCenter({ chats }: Props) {
   const [chatJid, setChatJid] = useState("");
   const [message, setMessage] = useState("");
   const [sendAt, setSendAt] = useState(localDateTime(new Date(Date.now() + 30 * 60_000)));
+  const [recurrence, setRecurrence] = useState<"NONE" | "DAILY" | "WEEKLY" | "MONTHLY">("NONE");
   const [ruleChatJid, setRuleChatJid] = useState("");
   const [ruleName, setRuleName] = useState("");
   const [keyword, setKeyword] = useState("");
   const [responseText, setResponseText] = useState("");
+  const [matchType, setMatchType] = useState<"CONTAINS" | "EXACT" | "STARTS_WITH">("CONTAINS");
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [senderContains, setSenderContains] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -51,7 +55,7 @@ export default function AutomationCenter({ chats }: Props) {
     try {
       await api("/api/scheduled-messages", {
         method: "POST",
-        body: JSON.stringify({ chatJid, content: message.trim(), sendAt: new Date(sendAt).toISOString() })
+        body: JSON.stringify({ chatJid, content: message.trim(), sendAt: new Date(sendAt).toISOString(), recurrence })
       });
       setMessage("");
       setNotice("Message scheduled. It will send even if this browser is closed.");
@@ -66,9 +70,9 @@ export default function AutomationCenter({ chats }: Props) {
     try {
       await api("/api/automation-rules", {
         method: "POST",
-        body: JSON.stringify({ chatJid: ruleChatJid, name: ruleName.trim(), triggerKeyword: keyword.trim(), responseText: responseText.trim() })
+        body: JSON.stringify({ chatJid: ruleChatJid, name: ruleName.trim(), triggerKeyword: keyword.trim(), responseText: responseText.trim(), matchType, caseSensitive, senderContains: senderContains.trim() || undefined })
       });
-      setRuleName(""); setKeyword(""); setResponseText("");
+      setRuleName(""); setKeyword(""); setResponseText(""); setSenderContains("");
       setNotice("Keyword rule created. Matching messages will create a draft for approval.");
       await refresh();
     } catch (e) { setError(e instanceof Error ? e.message : "Could not create rule"); }
@@ -115,6 +119,7 @@ export default function AutomationCenter({ chats }: Props) {
           <textarea required rows={4} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Write the message you want sent..."/>
           <label>Send at (your local time)</label>
           <input required type="datetime-local" value={sendAt} min={localDateTime(new Date(Date.now() + 10_000))} onChange={(event) => setSendAt(event.target.value)}/>
+          <label>Repeat</label><select value={recurrence} onChange={(event) => setRecurrence(event.target.value as typeof recurrence)}><option value="NONE">Once</option><option value="DAILY">Every day</option><option value="WEEKLY">Every week</option><option value="MONTHLY">Every month</option></select>
           <button className="primary full" type="submit" disabled={busy || !chatJid || !message.trim()}><Plus size={15}/> Schedule message</button>
         </form>
       </section>
@@ -128,8 +133,11 @@ export default function AutomationCenter({ chats }: Props) {
           </select>
           <label>Rule name</label>
           <input required maxLength={80} value={ruleName} onChange={(event) => setRuleName(event.target.value)} placeholder="e.g. Pricing questions"/>
-          <label>When message contains</label>
+          <label>Match type</label><select value={matchType} onChange={(event) => setMatchType(event.target.value as typeof matchType)}><option value="CONTAINS">Contains this text</option><option value="EXACT">Exact message</option><option value="STARTS_WITH">Starts with</option></select>
+          <label>Match text</label>
           <input required minLength={2} maxLength={100} value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="e.g. price"/>
+          <label>Only when sender name contains (optional)</label><input maxLength={120} value={senderContains} onChange={(event) => setSenderContains(event.target.value)} placeholder="e.g. Esther"/>
+          <label className="automation-check"><input type="checkbox" checked={caseSensitive} onChange={(event) => setCaseSensitive(event.target.checked)}/> Match uppercase/lowercase exactly</label>
           <label>Create this draft reply</label>
           <textarea required rows={3} maxLength={2000} value={responseText} onChange={(event) => setResponseText(event.target.value)} placeholder="The reply to prepare for your approval..."/>
           <button className="primary full" type="submit" disabled={busy || !ruleChatJid || !ruleName.trim() || !keyword.trim() || !responseText.trim()}><Plus size={15}/> Create rule</button>
@@ -139,14 +147,14 @@ export default function AutomationCenter({ chats }: Props) {
     <section className="automation-panel automation-list-panel">
       <div className="automation-heading"><Clock3 size={18}/><div><h3>Scheduled messages</h3><p>Upcoming, sent, cancelled and failed messages.</p></div></div>
       {scheduled.length ? <div className="automation-rows">{scheduled.map((item) => <article className="automation-row" key={item.id}>
-        <div className="automation-row-main"><strong>{item.chatName}</strong><p>{item.content}</p><small>{new Date(item.sendAt).toLocaleString()} · {item.status}</small>{item.lastError && <small className="automation-error">{item.lastError}</small>}</div>
+        <div className="automation-row-main"><strong>{item.chatName}</strong><p>{item.content}</p><small>{new Date(item.sendAt).toLocaleString()} · {item.status}{item.recurrence ? ` · repeats ${item.recurrence.toLowerCase()}` : ""}</small>{item.lastError && <small className="automation-error">{item.lastError}</small>}</div>
         {item.status === "SCHEDULED" && <button className="quiet-btn small-btn" disabled={busy} onClick={() => void cancelScheduled(item.id)}>Cancel</button>}
       </article>)}</div> : <p className="automation-empty">No scheduled messages yet.</p>}
     </section>
     <section className="automation-panel automation-list-panel">
       <div className="automation-heading"><ShieldCheck size={18}/><div><h3>Keyword rules</h3><p>Rules only run for individual chats. Group replies remain disabled.</p></div></div>
       {rules.length ? <div className="automation-rows">{rules.map((rule) => <article className="automation-row" key={rule.id}>
-        <div className="automation-row-main"><strong>{rule.name} · {rule.chatName}</strong><p>When message contains <b>{rule.triggerKeyword}</b></p><small>Draft: {rule.responseText}</small></div>
+        <div className="automation-row-main"><strong>{rule.name} · {rule.chatName}</strong><p>{rule.matchType.toLowerCase().replace("_", " ")} <b>{rule.triggerKeyword}</b>{rule.senderContains ? ` · sender contains ${rule.senderContains}` : ""}</p><small>{rule.caseSensitive ? "Case-sensitive" : "Case-insensitive"} · Draft: {rule.responseText}</small></div>
         <button className="quiet-btn small-btn" disabled={busy} onClick={() => void toggleRule(rule)}>{rule.enabled ? <><ToggleRight size={15}/> Enabled</> : <><ToggleLeft size={15}/> Paused</>}</button>
       </article>)}</div> : <p className="automation-empty">No keyword rules yet.</p>}
     </section>
