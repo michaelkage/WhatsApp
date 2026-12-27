@@ -58,7 +58,7 @@ async function resolveGroupInfo(jid: string): Promise<GroupInfo> {
     const member = participant as unknown as Record<string, unknown>;
     const id = String(member.id ?? "");
     const name = [member.name, member.notify, member.verifiedName, member.phoneNumber].find((value) => typeof value === "string" && value.trim()) as string | undefined;
-    if (id && name) participantNames.set(id, name.trim());
+    if (id && name) { participantNames.set(id, name.trim()); participantNames.set(normalize(id), name.trim()); }
     if ([member.id, member.phoneNumber].some((value) => ownIds.has(normalize(value))) &&
       (member.admin === "admin" || member.admin === "superadmin" || member.isAdmin === true || member.isSuperAdmin === true)) isAdmin = true;
   }
@@ -93,7 +93,7 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
       try {
         groupInfo = await resolveGroupInfo(jid);
         chatName = groupInfo.name;
-        if (!message.pushName?.trim()) senderName = groupInfo.participantNames.get(senderJid) || senderName;
+        if (!message.pushName?.trim()) senderName = groupInfo.participantNames.get(senderJid) || groupInfo.participantNames.get(senderJid.toLowerCase().replace(/:\\d+@/, "@")) || senderName;
       } catch { chatName = `Group · ${jid.split("@")[0]}`; }
     }
     await db.insert(chats).values({ jid, name: chatName, isGroup, canSend: groupInfo?.canSend ?? true, lastMessageAt: timestamp })
