@@ -199,7 +199,7 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
   if (!content) return;
   const fromMe = message.key.fromMe === true;
   const senderJid = message.key.participant ?? jid;
-  let senderName = message.pushName?.trim() || senderJid.split("@")[0] || "Unknown";
+  let senderName = fromMe ? "You" : message.pushName?.trim() || senderJid.split("@")[0] || "Unknown";
   const messageSeconds = messageTimestampSeconds(message);
   const hasValidTimestamp = Number.isFinite(messageSeconds);
   // Keep malformed-timestamp messages in history at receive time, but never
@@ -215,13 +215,14 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
       try {
         groupInfo = await resolveGroupInfo(jid);
         chatName = groupInfo.name;
-        if (!message.pushName?.trim()) senderName = groupInfo.participantNames.get(senderJid) || groupInfo.participantNames.get(senderJid.toLowerCase().replace(/:\d+@/, "@")) || senderName;
+        if (!fromMe) senderName = groupInfo.participantNames.get(senderJid) || groupInfo.participantNames.get(senderJid.toLowerCase().replace(/:\d+@/, "@")) || message.pushName?.trim() || senderName;
       } catch { chatName = `Group · ${jid.split("@")[0]}`; }
     }
     await db.insert(chats).values({ jid, name: chatName, isGroup, canSend: groupInfo?.canSend ?? true, lastMessageAt: timestamp })
       .onConflictDoUpdate({ target: chats.jid, set: { name: chatName, canSend: groupInfo?.canSend ?? true, lastMessageAt: timestamp } });
     const inserted = await db.insert(messages).values({
       id, chatJid: jid, senderJid, senderName, content, fromMe, timestamp,
+      readAt: null, receiptStatus: fromMe ? "SENT" : "RECEIVED",
       mediaType: media.type, mediaMimeType: media.mimeType, mediaThumbnail: media.thumbnail,
       mediaDuration: media.duration, mediaFileName: media.fileName, mediaPayload: media.payload
     }).onConflictDoNothing().returning({ id: messages.id });
@@ -406,15 +407,16 @@ export async function persistHistoryBatch(
     if (!Number.isFinite(seconds) || seconds <= 0) continue;
     const timestamp = new Date(seconds * 1000);
     const senderJid = message.key.participant ?? jid;
-    const senderName = message.pushName?.trim() || contactNames.get(senderJid) ||
-      senderJid.split("@")[0] || "Unknown";
+    const fromMe = message.key.fromMe === true;
+    const senderName = fromMe ? "You" : contactNames.get(senderJid) ||
+      message.pushName?.trim() || senderJid.split("@")[0] || "Unknown";
     const chatName = chatNames.get(jid) || contactNames.get(jid) ||
       (isGroup ? `Group · ${jid.split("@")[0]}` : jid.split("@")[0] || "Unknown");
 
     await db.insert(chats).values({ jid, name: chatName, isGroup }).onConflictDoNothing();
     rows.push({
       id, chatJid: jid, senderJid, senderName, content,
-      fromMe: message.key.fromMe === true, timestamp,
+      fromMe, timestamp, readAt: null, receiptStatus: fromMe ? "SENT" : "RECEIVED",
       mediaType: media.type, mediaMimeType: media.mimeType, mediaThumbnail: media.thumbnail,
       mediaDuration: media.duration, mediaFileName: media.fileName, mediaPayload: media.payload
     });
@@ -433,7 +435,8 @@ export async function persistHistoryBatch(
         mediaThumbnail: sql`coalesce(${messages.mediaThumbnail}, excluded.media_thumbnail)`,
         mediaDuration: sql`coalesce(${messages.mediaDuration}, excluded.media_duration)`,
         mediaFileName: sql`coalesce(${messages.mediaFileName}, excluded.media_file_name)`,
-        mediaPayload: sql`coalesce(${messages.mediaPayload}, excluded.media_payload)`
+        mediaPayload: sql`coalesce(${messages.mediaPayload}, excluded.media_payload)`,
+        senderName: sql`CASE WHEN ${messages.fromMe} THEN 'You' ELSE excluded.sender_name END`
       }
     });
   }
