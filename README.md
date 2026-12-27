@@ -10,6 +10,7 @@ The open conversation keeps its chat header and tool tabs in a compact, persiste
 
 - `backend/`: Node.js 22+, TypeScript, Fastify and Baileys. API route registration lives in `backend/src/routes/index.ts`; authentication and device-session lifecycle are isolated in `backend/src/routes/auth.ts`.
 - `frontend/`: React/Vite control dashboard, built as an installable Progressive Web App (PWA).
+- `backend/src/whatsapp/send-policy.ts` is the shared policy gate for manual, AI-suggested, automatic and scheduled outbound messages.
 - GitHub Pages hosts the dashboard at [michaelkage.github.io/WhatsApp](https://michaelkage.github.io/WhatsApp/); the app itself is at [michaelkage.github.io/WhatsApp/app](https://michaelkage.github.io/WhatsApp/app/).
 - Render hosts only the API. Neon PostgreSQL stores Baileys credentials, messages, chat rules and AI outputs.
 - Vercel AI SDK adapters support Google, OpenAI and Anthropic.
