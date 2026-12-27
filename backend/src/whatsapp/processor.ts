@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, or, sql } from "drizzle-orm";
 import { BufferJSON, type WAMessage } from "@whiskeysockets/baileys";
 import { db, pool } from "../db/index.js";
 import { aiActivity, aiOutputs, automationRules, chats, messageJobs, messages, outboundMessages } from "../db/schema.js";
