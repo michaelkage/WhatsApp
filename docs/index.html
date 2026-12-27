@@ -59,20 +59,19 @@ docs/
   app/                    Built dashboard published by GitHub Actions
 render.yaml               Render backend Blueprint</pre></section>
 <section class="panel section"><div class="eyebrow">PRODUCT MAP / INDEPENDENT TOOLS</div><h2>More than an AI reply bot</h2><div class="grid" style="grid-template-columns:1fr 1fr;margin-top:12px"><div><h3>Available in this build</h3><pre>✓ Phone-number pairing + QR fallback
-✓ Draft-first replies
-✓ Per-chat automatic replies
-✓ Ignore rules
-✓ Group summaries
-✓ Searchable message history
-✓ Activity ledger
-✓ Multi-device PWA dashboard
-✓ Connection recovery
-✓ AI provider self-test</pre></div><div><h3>Planned next</h3><pre>→ Scheduled messages
-→ Reusable keyword / time rules
-→ Message export and retention controls
-→ Safer team access and permissions
-→ Multiple WhatsApp accounts
-→ Durable automation history</pre></div></div><p class="meta" style="margin:12px 0 0">One backend owns one linked WhatsApp companion session. Multiple browsers can use the same dashboard credentials; that is not the same as opening multiple independent WhatsApp sessions.</p></section>
+✓ Draft-first replies and per-chat auto-reply
+✓ Ignore rules and keyword-triggered drafts
+✓ Group summaries and daily digests
+✓ Searchable, cursor-paged message history
+✓ Scheduled messages with recurrence
+✓ Activity history and automation rules
+✓ Private JSON workspace export
+✓ Guarded local-data clearing
+✓ Queue diagnostics and failed-job retry
+✓ Multi-browser PWA dashboard
+✓ AI provider self-test</pre></div><div><h3>Still future work</h3><pre>→ Team accounts and role-based permissions
+→ Multiple independent WhatsApp sessions
+→ Shared access with separate user identities</pre></div></div><p class="meta" style="margin:12px 0 0">One backend owns one linked WhatsApp companion session. Multiple browsers can use the same dashboard credentials; that is not the same as opening multiple independent WhatsApp sessions. Group reply automation remains disabled.</p></section>
 <section class="panel section"><div class="eyebrow">HONEST LIMITS</div><h2>Things to know before relying on it</h2><pre>• Render Free can spin down; a health ping is not an always-on guarantee.
 • A restart interrupts the WhatsApp WebSocket; the client reconnects.
 • Baileys is an unofficial WhatsApp Web client and may be restricted by WhatsApp.
