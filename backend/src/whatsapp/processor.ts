@@ -29,7 +29,8 @@ function extractMediaDetails(message: WAMessage["message"]): MediaDetails {
 let active = 0;
 const queue: WAMessage[] = [];
 const MAX_QUEUE = 300;
-const groupNameCache = new Map<string, { name: string; expires: number }>();
+type GroupInfo = { name: string; canSend: boolean; participantNames: Map<string, string>; expires: number };
+const groupNameCache = new Map<string, GroupInfo>();
 export function enqueueIncomingMessage(message: WAMessage): void {
   if (queue.length >= MAX_QUEUE) { console.warn("WhatsApp processing queue full; dropping oldest queued event"); queue.shift(); }
   queue.push(message); drainQueue();
@@ -43,13 +44,33 @@ function drainQueue(): void {
       .finally(() => { active--; drainQueue(); });
   }
 }
-async function resolveGroupName(jid: string): Promise<string> {
+async function resolveGroupInfo(jid: string): Promise<GroupInfo> {
   const cached = groupNameCache.get(jid);
-  if (cached && cached.expires > Date.now()) return cached.name;
-  const subject = (await getSocket()?.groupMetadata(jid))?.subject || `Group · ${jid.split("@")[0]}`;
+  if (cached && cached.expires > Date.now()) return cached;
+  const current = getSocket();
+  const metadata = await current?.groupMetadata(jid);
+  const participantNames = new Map<string, string>();
+  const own = current?.user as unknown as Record<string, unknown> | undefined;
+  const normalize = (value: unknown) => String(value ?? "").trim().toLowerCase().replace(/:\\d+@/, "@");
+  const ownIds = new Set([own?.id, own?.lid, own?.phoneNumber].filter(Boolean).map(normalize));
+  let isAdmin = false;
+  for (const participant of metadata?.participants ?? []) {
+    const member = participant as unknown as Record<string, unknown>;
+    const id = String(member.id ?? "");
+    const name = [member.name, member.notify, member.verifiedName, member.phoneNumber].find((value) => typeof value === "string" && value.trim()) as string | undefined;
+    if (id && name) participantNames.set(id, name.trim());
+    if ([member.id, member.phoneNumber].some((value) => ownIds.has(normalize(value))) &&
+      (member.admin === "admin" || member.admin === "superadmin" || member.isAdmin === true || member.isSuperAdmin === true)) isAdmin = true;
+  }
+  const info: GroupInfo = {
+    name: metadata?.subject || `Group · ${jid.split("@")[0]}`,
+    canSend: !metadata?.announce || isAdmin,
+    participantNames,
+    expires: Date.now() + 300_000
+  };
   if (groupNameCache.size > 500) groupNameCache.clear();
-  groupNameCache.set(jid, { name: subject, expires: Date.now() + 300_000 });
-  return subject;
+  groupNameCache.set(jid, info);
+  return info;
 }
 export async function processIncomingMessage(message: WAMessage): Promise<void> {
   const jid = message.key.remoteJid;
@@ -63,13 +84,20 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
   if (!content) return;
   const fromMe = message.key.fromMe === true;
   const senderJid = message.key.participant ?? jid;
-  const senderName = message.pushName?.trim() || senderJid.split("@")[0] || "Unknown";
+  let senderName = message.pushName?.trim() || senderJid.split("@")[0] || "Unknown";
   const timestamp = new Date(messageTimestampSeconds(message) * 1000);
   try {
     let chatName = senderName;
-    if (isGroup) { try { chatName = await resolveGroupName(jid); } catch { chatName = `Group · ${jid.split("@")[0]}`; } }
-    await db.insert(chats).values({ jid, name: chatName, isGroup, lastMessageAt: timestamp })
-      .onConflictDoUpdate({ target: chats.jid, set: { name: chatName, lastMessageAt: timestamp } });
+    let groupInfo: GroupInfo | null = null;
+    if (isGroup) {
+      try {
+        groupInfo = await resolveGroupInfo(jid);
+        chatName = groupInfo.name;
+        if (!message.pushName?.trim()) senderName = groupInfo.participantNames.get(senderJid) || senderName;
+      } catch { chatName = `Group · ${jid.split("@")[0]}`; }
+    }
+    await db.insert(chats).values({ jid, name: chatName, isGroup, canSend: groupInfo?.canSend ?? true, lastMessageAt: timestamp })
+      .onConflictDoUpdate({ target: chats.jid, set: { name: chatName, canSend: groupInfo?.canSend ?? true, lastMessageAt: timestamp } });
     const inserted = await db.insert(messages).values({
       id, chatJid: jid, senderJid, senderName, content, fromMe, timestamp,
       mediaType: media.type, mediaMimeType: media.mimeType, mediaThumbnail: media.thumbnail,
