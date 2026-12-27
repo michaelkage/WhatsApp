@@ -120,11 +120,16 @@ export async function persistHistoryBatch(
     if (!jid || jid === "status@broadcast") continue;
     const isGroup = jid.endsWith("@g.us");
     if (!isGroup && !jid.endsWith("@s.whatsapp.net") && !jid.endsWith("@lid")) continue;
-    const name = chat.name?.trim() || contactNames.get(jid) ||
+    const knownName = chat.name?.trim() || contactNames.get(jid);
+    const name = knownName ||
       (isGroup ? `Group · ${jid.split("@")[0]}` : jid.split("@")[0] || "Unknown");
     chatNames.set(jid, name);
-    await db.insert(chats).values({ jid, name, isGroup })
-      .onConflictDoUpdate({ target: chats.jid, set: { name } });
+    const insert = db.insert(chats).values({ jid, name, isGroup });
+    if (knownName) {
+      await insert.onConflictDoUpdate({ target: chats.jid, set: { name } });
+    } else {
+      await insert.onConflictDoNothing();
+    }
   }
 
   const rows: Array<typeof messages.$inferInsert> = [];
