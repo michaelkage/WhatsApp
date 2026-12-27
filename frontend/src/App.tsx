@@ -62,12 +62,12 @@ export default function App() {
   const refresh = useCallback(async () => {
     if (!connected) return;
     try {
-      const [s, d, g, c, a, m, dg] = await Promise.all([
-        api<WhatsAppStatus>("/api/whatsapp/status"), api<Output[]>("/api/outputs?type=DRAFT&status=PENDING"),
-        api<Output[]>("/api/outputs?type=SUMMARY&limit=60"), api<Chat[]>("/api/chats"), api<Activity[]>("/api/activity"),
-        api<MessageRecord[]>("/api/messages?limit=120"), api<DailyDigest[]>("/api/digests?limit=30")
+      const [s, c, dg] = await Promise.all([
+        api<WhatsAppStatus>("/api/whatsapp/status"),
+        api<Chat[]>("/api/chats"),
+        api<DailyDigest[]>("/api/digests?limit=30")
       ]);
-      setStatus(s); setDrafts(d); setSummaries(g); setChats(c); setActivity(a); setMessageHistory(m); setDailyDigests(dg); setError("");
+      setStatus(s); setChats(c); setDailyDigests(dg); setError("");
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load dashboard"); }
   }, [connected]);
   useEffect(() => { void refresh(); if (!connected) return; const timer = window.setInterval(() => void refresh(), 12_000); return () => window.clearInterval(timer); }, [refresh, connected]);
@@ -270,7 +270,7 @@ export default function App() {
             <div className="conversation-content">
               {selectedChatTab === "messages" && <div className="chat-message-panel">
                 <div className="chat-message-tools"><div className="search-box"><Search size={15}/><input value={messageSearch} onChange={(e) => setMessageSearch(e.target.value)} placeholder="Search this conversation..."/></div>
-                  <button className="quiet-btn small-btn" disabled={!!busy} onClick={() => void run(`history-${selectedChat.jid}`, async () => { const result = await api<{requested:number}>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/history`, {method:"POST",body:JSON.stringify({count:50})}); notify(`Asked WhatsApp for up to ${result.requested} older messages.`); window.setTimeout(() => { void api<ChatMessage[]>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/messages?limit=200`).then(setSelectedMessages); }, 4500); })}><HistoryIcon size={14}/> Load older</button>
+                  <button className="quiet-btn small-btn" disabled={!!busy} onClick={() => void run(`history-${selectedChat.jid}`, async () => { const result = await api<{requested:number}>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/history`, {method:"POST",body:JSON.stringify({count:50})}); notify(`Asked WhatsApp for up to ${result.requested} older messages.`); window.setTimeout(() => { if (selectedChatJid === selectedChat.jid) void api<ChatMessage[]>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/messages?limit=200`).then(setSelectedMessages); }, 4500); })}><HistoryIcon size={14}/> Load older</button>
                 </div>
                 {selectedMessages.length ? <div className="conversation-messages">{selectedMessages.slice().reverse().map((message) =>
                   <article className={message.fromMe ? "conversation-bubble mine" : "conversation-bubble"} key={message.id}><small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small><p>{message.content}</p></article>
