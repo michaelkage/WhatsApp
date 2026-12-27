@@ -14,7 +14,8 @@ function safeEqual(a: string, b: string): boolean {
 const hashSessionToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 export async function authenticateApiRequest(request: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const token = request.headers.authorization?.replace(/^Bearer\\s+/i, "") ?? "";
+  const authorization = request.headers.authorization ?? "";
+  const token = authorization.toLowerCase().startsWith("bearer ") ? authorization.slice(7).trim() : "";
   if (!token) { await reply.code(401).send({ error: "Unauthorized" }); return; }
   const [session] = await db.select({ id: apiSessions.id, lastSeenAt: apiSessions.lastSeenAt })
     .from(apiSessions).where(and(
@@ -51,7 +52,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     await db.delete(apiSessions).where(lt(apiSessions.expiresAt, now));
     await db.insert(apiSessions).values({
       id, tokenHash: hashSessionToken(token),
-      deviceName: body.data.deviceName.replace(/[\\r\\n\\t]/g, " ").slice(0, 80),
+      deviceName: body.data.deviceName.replaceAll(String.fromCharCode(13), " ").replaceAll(String.fromCharCode(10), " ").replaceAll(String.fromCharCode(9), " ").slice(0, 80),
       createdAt: now, lastSeenAt: now, expiresAt
     });
     reply.header("Cache-Control", "no-store");
