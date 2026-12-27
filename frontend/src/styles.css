@@ -256,3 +256,15 @@ button, .primary, .secondary, .quiet-btn, .text-btn { touch-action: manipulation
   .chat-controls .mode-switch { flex: 1 1 100%; }
   .chat-settings { margin-top: 14px; }
 }
+
+
+/* Structured, collapsible summaries */
+.summary-content { min-width: 0; }
+.summary-expand { display: flex; align-items: center; justify-content: space-between; width: 100%; border: 0; border-top: 1px solid #29372f; margin-top: 12px; padding: 10px 0 2px; background: transparent; color: #a9c9b2; font-size: 11px; text-align: left; }
+.summary-expand span { font-size: 18px; line-height: 1; }
+.summary-sections { display: grid; gap: 13px; padding-top: 12px; }
+.summary-section { min-width: 0; }
+.summary-section h4 { color: #a8e9bd; font-size: 11px; letter-spacing: .02em; margin: 0 0 6px; }
+.summary-section ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.summary-section li { color: #d2ddd5; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.summary-section li::marker { color: #78b88b; }
