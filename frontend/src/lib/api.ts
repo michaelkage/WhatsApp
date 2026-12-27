@@ -11,6 +11,7 @@ export type Chat = {
   isArchived: boolean; isMuted: boolean; digestEnabled: boolean;
   unreadCount: number; unsummarizedCount: number;
 };
+export type StatusWatcherContact = { jid: string; name: string; enabled: boolean };
 export type DailyDigest = {
   id: number; reportDate: string; content: string; groupJids: string[];
   groupNames: string[]; createdAt: string;
