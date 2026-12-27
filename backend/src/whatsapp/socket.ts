@@ -3,7 +3,7 @@ import pino from "pino";
 import { db } from "../db/index.js";
 import { baileysAuth } from "../db/schema.js";
 import { useNeonAuthState } from "./dbAuthState.js";
-import { enqueueIncomingMessage } from "./processor.js";
+import { enqueueIncomingMessage, persistHistoryBatch } from "./processor.js";
 import { env } from "../config/env.js";
 export type WhatsAppState = "disconnected" | "connecting" | "qr_ready" | "connected";
 let socket: WASocket | null = null;
@@ -17,6 +17,7 @@ let starting = false;
 let stopping = false;
 let manualLogout = false;
 let pairingRequestedAt = 0;
+let lastRecentConversationFetchAt = 0;
 let pairingRequest: Promise<string> | null = null;
 const PAIRING_CODE_TTL_MS = 60_000;
 const logger = pino({ level: env.LOG_LEVEL === "debug" ? "warn" : "silent" });
@@ -34,19 +35,38 @@ export async function startWhatsApp(): Promise<void> {
     await saveCreds();
     if (stopping || manualLogout) return;
     const sock = makeWASocket({
-      auth, logger, browser: Browsers.ubuntu("Chrome"),
+      auth, logger, browser: Browsers.macOS("Desktop"),
       syncFullHistory: false, markOnlineOnConnect: false, emitOwnEvents: false,
       connectTimeoutMs: 20_000, defaultQueryTimeoutMs: 20_000
     });
     socket = sock;
     sock.ev.on("creds.update", () => { void saveCreds().catch((e) => console.error("Auth save failed:", e)); });
+    sock.ev.on("messaging-history.set", ({ chats, contacts, messages }) => {
+      void persistHistoryBatch(chats, messages, contacts).catch((error) =>
+        console.error("WhatsApp history import failed:", error)
+      );
+    });
     sock.ev.on("messages.upsert", ({ messages, type }) => {
       if (type !== "notify") return;
       for (const message of messages) enqueueIncomingMessage(message);
     });
     sock.ev.on("connection.update", (update) => {
       if (update.qr && !pairingRequestedAt) { qr = update.qr; state = "qr_ready"; }
-      if (update.connection === "open") { state = "connected"; qr = null; pairingRequestedAt = 0; pairingRequest = null; reconnectAttempts = 0; lastDisconnectCode = null; }
+      if (update.connection === "open") {
+        state = "connected"; qr = null; pairingRequestedAt = 0; pairingRequest = null; reconnectAttempts = 0; lastDisconnectCode = null;
+        // Backfill a bounded snapshot for sessions that were linked before history
+        // persistence was implemented. The database deduplicates repeated chunks.
+        if (Date.now() - lastRecentConversationFetchAt > 6 * 60 * 60 * 1000) {
+          lastRecentConversationFetchAt = Date.now();
+          const timer = setTimeout(() => {
+            if (socket !== sock || state !== "connected") return;
+            void sock.fetchRecentConversations(100, 20).catch((error) =>
+              console.error("Recent conversation sync failed:", error)
+            );
+          }, 2500);
+          timer.unref();
+        }
+      }
       if (update.connection === "close") {
         const code = (update.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
         socket = null; qr = null; state = "disconnected"; pairingRequestedAt = 0; pairingRequest = null; lastDisconnectCode = code ?? null;
