@@ -51,10 +51,25 @@ export async function startWhatsApp(): Promise<void> {
         console.error("WhatsApp chat metadata sync failed:", error)
       );
     });
-    sock.ev.on("messaging-history.set", ({ chats, contacts, messages }) => {
-      void persistHistoryBatch(chats, messages, contacts).catch((error) =>
+    sock.ev.on("messaging-history.set", ({ chats, contacts, messages, syncType }) => {
+      void persistHistoryBatch(chats, messages, contacts).then(() => {
+        if (messages.length > 0) {
+          console.info("WhatsApp history sync batch saved", {
+            syncType: syncType ?? "unknown",
+            chats: chats.length,
+            messages: messages.length
+          });
+        }
+      }).catch((error) =>
         console.error("WhatsApp history import failed:", error)
       );
+    });
+    sock.ev.on("messaging-history.error", (event) => {
+      console.error("WhatsApp history sync chunk failed", {
+        syncType: event.syncType,
+        chunkOrder: event.chunkOrder,
+        attempts: event.attempts
+      });
     });
     sock.ev.on("messages.upsert", ({ messages, type }) => {
       if (type !== "notify") return;
@@ -72,6 +87,16 @@ export async function startWhatsApp(): Promise<void> {
             if (socket !== sock || state !== "connected") return;
             void sock.resyncAppState(["regular_low", "regular_high"], false).catch((error: unknown) =>
               console.error("WhatsApp chat-state resync failed:", error)
+            );
+            // A linked session does not replay its initial history on reconnect.
+            // Ask the phone for a bounded recent-conversation snapshot instead.
+            void sock.fetchRecentConversations(10, 10).then(() => {
+              console.info("WhatsApp recent-conversation sync requested", {
+                chats: 10,
+                messagesPerChat: 10
+              });
+            }).catch((error: unknown) =>
+              console.error("WhatsApp recent-conversation sync request failed:", error)
             );
           }, 2500);
           timer.unref();
