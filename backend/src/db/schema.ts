@@ -136,11 +136,30 @@ export const automationRules = pgTable("automation_rules", {
   matchType: text("match_type").notNull().default("CONTAINS"),
   caseSensitive: boolean("case_sensitive").notNull().default(false),
   senderContains: text("sender_contains"),
+  priority: integer("priority").notNull().default(100),
+  cooldownSeconds: integer("cooldown_seconds").notNull().default(0),
+  lastMatchedAt: timestamp("last_matched_at", { withTimezone: true }),
   enabled: boolean("enabled").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
 }, (t) => [
-  index("automation_rules_chat_enabled_idx").on(t.chatJid, t.enabled)
+  index("automation_rules_chat_enabled_idx").on(t.chatJid, t.enabled, t.priority),
+  check("automation_rules_priority_check", sql`${t.priority} between 0 and 1000`),
+  check("automation_rules_cooldown_check", sql`${t.cooldownSeconds} between 0 and 86400`)
+]);
+export const automationRuleRuns = pgTable("automation_rule_runs", {
+  id: serial("id").primaryKey(),
+  ruleId: integer("rule_id").notNull().references(() => automationRules.id, { onDelete: "cascade" }),
+  triggerMessageId: text("trigger_message_id").notNull().references(() => messages.id, { onDelete: "cascade" }),
+  outputId: integer("output_id").references(() => aiOutputs.id, { onDelete: "set null" }),
+  outcome: text("outcome").notNull(),
+  detail: text("detail"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
+}, (t) => [
+  index("automation_rule_runs_created_idx").on(t.createdAt),
+  index("automation_rule_runs_rule_idx").on(t.ruleId, t.createdAt),
+  index("automation_rule_runs_trigger_idx").on(t.triggerMessageId),
+  check("automation_rule_runs_outcome_check", sql`${t.outcome} in ('DRAFT_CREATED','COOLDOWN_SKIPPED')`)
 ]);
 export const aiActivity = pgTable("ai_activity", {
   id: serial("id").primaryKey(),

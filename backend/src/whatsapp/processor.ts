@@ -1,13 +1,14 @@
 import { and, asc, desc, eq, or, sql } from "drizzle-orm";
 import { BufferJSON, type WAMessage } from "@whiskeysockets/baileys";
 import { db, pool } from "../db/index.js";
-import { aiActivity, aiOutputs, automationRules, chats, messageJobs, messages, outboundMessages } from "../db/schema.js";
+import { aiActivity, aiOutputs, automationRuleRuns, automationRules, chats, messageJobs, messages, outboundMessages } from "../db/schema.js";
 import { draftReplyDetailed } from "../ai/drafter.js";
 import { summarizeThresholdGroup } from "../ai/summarizer.js";
 import { extractMessageText, messageTimestampSeconds } from "./text.js";
 import { getSocket } from "./socket.js";
 import { evaluateSendPolicy } from "./send-policy.js";
 import { sendOutboundMessage } from "./outbound.js";
+import { evaluateAutomationRules } from "./automation-engine.js";
 const MAX_AGE_MS = 2 * 60_000;
 type MediaDetails = { type: string | null; mimeType: string | null; thumbnail: string | null; duration: number | null; fileName: string | null; payload: string | null };
 function extractMediaDetails(message: WAMessage["message"]): MediaDetails {
@@ -253,25 +254,30 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
     if (chat.replyMode === "IGNORE") return;
     const rules = await db.select().from(automationRules)
       .where(and(eq(automationRules.chatJid, jid), eq(automationRules.enabled, true)))
-      .orderBy(asc(automationRules.createdAt)).limit(20);
-    const matchingRule = rules.find((rule) => {
-      const haystack = rule.caseSensitive ? content : content.toLocaleLowerCase();
-      const needle = rule.caseSensitive ? rule.triggerKeyword : rule.triggerKeyword.toLocaleLowerCase();
-      const sender = rule.caseSensitive ? senderName : senderName.toLocaleLowerCase();
-      const senderNeedle = rule.caseSensitive ? (rule.senderContains ?? "") : (rule.senderContains ?? "").toLocaleLowerCase();
-      if (senderNeedle && !sender.includes(senderNeedle)) return false;
-      if (rule.matchType === "EXACT") return haystack.trim() === needle.trim();
-      if (rule.matchType === "STARTS_WITH") return haystack.trimStart().startsWith(needle);
-      return haystack.includes(needle);
-    });
+      .orderBy(desc(automationRules.priority), asc(automationRules.createdAt), asc(automationRules.id)).limit(50);
+    const evaluation = evaluateAutomationRules(rules, content, senderName);
+    const matchingRule = evaluation.winner;
     if (matchingRule) {
-      const [output] = await db.insert(aiOutputs).values({
-        chatJid: jid, triggerMessageId: id, type: "DRAFT", content: matchingRule.responseText,
-        status: "PENDING", provider: "rules", model: "keyword-rule"
-      }).returning({ id: aiOutputs.id });
-      await db.insert(aiActivity).values({
-        chatJid: jid, outputId: output?.id ?? null, triggerMessageId: id,
-        action: "RULE_DRAFT_CREATED", detail: "Matched rule: " + matchingRule.name
+      const matchedAt = new Date();
+      await db.transaction(async (tx) => {
+        const [claimed] = await tx.update(automationRules).set({ lastMatchedAt: matchedAt, updatedAt: matchedAt })
+          .where(and(eq(automationRules.id, matchingRule.id),
+            sql`${automationRules.cooldownSeconds} = 0 OR ${automationRules.lastMatchedAt} IS NULL OR ${automationRules.lastMatchedAt} <= ${matchedAt} - (${automationRules.cooldownSeconds} * interval '1 second')`))
+          .returning({ id: automationRules.id });
+        if (!claimed) return;
+        const [output] = await tx.insert(aiOutputs).values({
+          chatJid: jid, triggerMessageId: id, type: "DRAFT", content: matchingRule.responseText,
+          status: "PENDING", provider: "rules", model: "keyword-rule"
+        }).returning({ id: aiOutputs.id });
+        if (!output) return;
+        await tx.insert(automationRuleRuns).values({
+          ruleId: matchingRule.id, triggerMessageId: id, outputId: output.id,
+          outcome: "DRAFT_CREATED", detail: "Matched rule: " + matchingRule.name
+        }).onConflictDoNothing();
+        await tx.insert(aiActivity).values({
+          chatJid: jid, outputId: output.id, triggerMessageId: id,
+          action: "RULE_DRAFT_CREATED", detail: "Matched rule: " + matchingRule.name
+        });
       });
       return;
     }

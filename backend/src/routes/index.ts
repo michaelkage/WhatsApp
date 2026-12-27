@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gt, ilike, lte, lt, ne, or, sql } from "drizzle-orm
 import { BufferJSON, downloadContentFromMessage } from "@whiskeysockets/baileys";
 import { z } from "zod";
 import { db, pool } from "../db/index.js";
-import { aiActivity, aiOutputs, automationRules, chats, dailyDigests, messageJobs, messages, outboundMessages, scheduledMessages, statusWatchers } from "../db/schema.js";
+import { aiActivity, aiOutputs, automationRuleRuns, automationRules, chats, dailyDigests, messageJobs, messages, outboundMessages, scheduledMessages, statusWatchers } from "../db/schema.js";
 import { draftReply, draftReplyDetailed } from "../ai/drafter.js";
 import { generateAIText } from "../ai/runner.js";
 import { summarizeEligibleGroups, summarizeGroup } from "../ai/summarizer.js";
@@ -12,21 +12,9 @@ import { pruneOldMessages } from "../services/cleanup.js";
 import { refreshGroupParticipantNames } from "../whatsapp/processor.js";
 import { evaluateSendPolicy } from "../whatsapp/send-policy.js";
 import { sendOutboundMessage } from "../whatsapp/outbound.js";
+import { nextScheduledOccurrence } from "../services/scheduling.js";
+import { evaluateAutomationRules } from "../whatsapp/automation-engine.js";
 import { authenticateApiRequest, registerAuthRoutes, safeEqual } from "./auth.js";
-
-function nextScheduledOccurrence(previous: Date, recurrence: string): Date {
-  const next = new Date(previous);
-  if (recurrence === "DAILY") next.setUTCDate(next.getUTCDate() + 1);
-  else if (recurrence === "WEEKLY") next.setUTCDate(next.getUTCDate() + 7);
-  else if (recurrence === "MONTHLY") {
-    const day = next.getUTCDate();
-    next.setUTCDate(1);
-    next.setUTCMonth(next.getUTCMonth() + 1);
-    const lastDay = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
-    next.setUTCDate(Math.min(day, lastDay));
-  }
-  return next;
-}
 
 let activeMediaDownloads = 0;
 const MAX_CONCURRENT_MEDIA_DOWNLOADS = 2;
@@ -168,11 +156,16 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       q: z.string().trim().max(120).optional(),
       chatJid: z.string().min(3).max(180).optional(),
       sender: z.string().trim().min(1).max(120).optional(),
-      limit: z.coerce.number().int().min(1).max(200).default(100)
+      limit: z.coerce.number().int().min(1).max(200).default(100),
+      before: z.string().datetime().optional(),
+      beforeId: z.string().min(1).max(200).optional()
+    }).refine((value) => Boolean(value.before) === Boolean(value.beforeId), {
+      message: "Both cursor fields are required together."
     }).parse(request.query);
     const filters = [];
     const search = query.q?.trim();
-    if (search) filters.push(or(
+    if (search) {
+      const escaped = search.replace(/[\\%_]/g, "\\    if (search) filters.push(or(
       ilike(messages.content, `%${search}%`),
       ilike(messages.senderName, `%${search}%`),
       ilike(chats.name, `%${search}%`)
@@ -187,7 +180,37 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       mediaMimeType: messages.mediaMimeType, mediaThumbnail: messages.mediaThumbnail,
       mediaDuration: messages.mediaDuration, mediaFileName: messages.mediaFileName
     }).from(messages).innerJoin(chats, eq(messages.chatJid, chats.jid))
-      .where(where ? and(where, eq(chats.isMuted, false)) : eq(chats.isMuted, false)).orderBy(desc(messages.timestamp)).limit(query.limit);
+      .where(where ? and(where, eq(chats.isMuted, false)) : eq(chats.isMuted, false)).orderBy(desc(messages.timestamp)).limit(query.limit);");
+      const exact = or(
+        ilike(messages.content, `%${escaped}%`),
+        ilike(messages.senderName, `%${escaped}%`),
+        ilike(chats.name, `%${escaped}%`)
+      )!;
+      filters.push(search.length >= 3 ? or(
+        exact, sql`${messages.content} % ${search}`,
+        sql`${messages.senderName} % ${search}`, sql`${chats.name} % ${search}`
+      )! : exact);
+    }
+    if (query.chatJid) filters.push(eq(messages.chatJid, query.chatJid));
+    if (query.sender) filters.push(eq(messages.senderName, query.sender));
+    if (query.before && query.beforeId) {
+      const cursorTime = new Date(query.before);
+      filters.push(or(lt(messages.timestamp, cursorTime),
+        and(eq(messages.timestamp, cursorTime), lt(messages.id, query.beforeId)))!);
+    }
+    const where = filters.length ? and(...filters) : undefined;
+    const score = search && search.length >= 3
+      ? sql<number>`greatest(similarity(${messages.content}, ${search}), similarity(${messages.senderName}, ${search}), similarity(${chats.name}, ${search}))::float`
+      : sql<number>`0::float`;
+    return db.select({
+      id: messages.id, chatJid: messages.chatJid, chatName: chats.name,
+      senderName: messages.senderName, content: messages.content,
+      fromMe: messages.fromMe, timestamp: messages.timestamp, mediaType: messages.mediaType,
+      mediaMimeType: messages.mediaMimeType, mediaThumbnail: messages.mediaThumbnail,
+      mediaDuration: messages.mediaDuration, mediaFileName: messages.mediaFileName, matchScore: score
+    }).from(messages).innerJoin(chats, eq(messages.chatJid, chats.jid))
+      .where(where ? and(where, eq(chats.isMuted, false)) : eq(chats.isMuted, false))
+      .orderBy(desc(messages.timestamp), desc(messages.id)).limit(query.limit);
   });
   app.get("/api/chats", async () => db.select({
     jid: chats.jid, name: chats.name, isGroup: chats.isGroup, canSend: chats.canSend, replyMode: chats.replyMode,
@@ -286,6 +309,37 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       mediaFileName: messages.mediaFileName
     }).from(messages).where(and(...filters))
       .orderBy(desc(messages.timestamp), desc(messages.id)).limit(query.data.limit);
+  });
+  app.get("/api/chats/:jid/media", async (request, reply) => {
+    const params = jidParams.safeParse(request.params);
+    const query = z.object({
+      limit: z.coerce.number().int().min(1).max(100).default(60),
+      type: z.enum(["IMAGE", "VIDEO", "AUDIO", "VOICE_NOTE", "DOCUMENT", "STICKER"]).optional(),
+      before: z.string().datetime().optional(),
+      beforeId: z.string().min(1).max(200).optional()
+    }).refine((value) => Boolean(value.before) === Boolean(value.beforeId), {
+      message: "Both cursor fields are required together."
+    }).safeParse(request.query);
+    if (!params.success || !query.success) return reply.code(400).send({ error: "Invalid media gallery request." });
+    const filters = [eq(messages.chatJid, params.data.jid), sql`${messages.mediaType} is not null`];
+    if (query.data.type) filters.push(eq(messages.mediaType, query.data.type));
+    if (query.data.before && query.data.beforeId) {
+      const cursorTime = new Date(query.data.before);
+      filters.push(or(lt(messages.timestamp, cursorTime),
+        and(eq(messages.timestamp, cursorTime), lt(messages.id, query.data.beforeId)))!);
+    }
+    const rows = await db.select({
+      id: messages.id, senderName: messages.senderName, content: messages.content,
+      fromMe: messages.fromMe, timestamp: messages.timestamp, mediaType: messages.mediaType,
+      mediaMimeType: messages.mediaMimeType, mediaThumbnail: messages.mediaThumbnail,
+      mediaDuration: messages.mediaDuration, mediaFileName: messages.mediaFileName
+    }).from(messages).where(and(...filters))
+      .orderBy(desc(messages.timestamp), desc(messages.id)).limit(query.data.limit + 1);
+    const hasMore = rows.length > query.data.limit;
+    const items = rows.slice(0, query.data.limit);
+    const last = items[items.length - 1];
+    return { items, hasMore,
+      nextCursor: hasMore && last ? { before: last.timestamp.toISOString(), beforeId: last.id } : null };
   });
   app.get("/api/chats/:jid/messages/:messageId/media", async (request, reply) => {
     const params = z.object({ jid: z.string().min(3).max(180), messageId: z.string().min(1).max(200) }).safeParse(request.params);
@@ -498,6 +552,31 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       return { id };
     } catch (error) { request.log.error(error); return reply.code(502).send({ error: "Summary generation failed" }); }
   });
+  app.get("/api/chats/:jid/insights", async (request, reply) => {
+    const params = jidParams.safeParse(request.params);
+    const query = z.object({ days: z.coerce.number().int().min(1).max(30).default(7) }).safeParse(request.query);
+    if (!params.success || !query.success) return reply.code(400).send({ error: "Invalid group insights request." });
+    const [chat] = await db.select({ isGroup: chats.isGroup }).from(chats).where(eq(chats.jid, params.data.jid)).limit(1);
+    if (!chat) return reply.code(404).send({ error: "Chat not found." });
+    if (!chat.isGroup) return reply.code(400).send({ error: "Insights are available for group chats only." });
+    const days = query.data.days;
+    const [participants, daily, totals] = await Promise.all([
+      pool.query(`SELECT sender_name, count(*)::int AS message_count, max("timestamp") AS last_seen
+        FROM messages WHERE chat_jid = $1 AND "timestamp" >= now() - ($2::int * interval '1 day')
+        GROUP BY sender_name ORDER BY message_count DESC, sender_name ASC LIMIT 12`, [params.data.jid, days]),
+      pool.query(`SELECT to_char(date_trunc('day', "timestamp"), 'YYYY-MM-DD') AS day, count(*)::int AS message_count
+        FROM messages WHERE chat_jid = $1 AND "timestamp" >= now() - ($2::int * interval '1 day')
+        GROUP BY date_trunc('day', "timestamp") ORDER BY date_trunc('day', "timestamp") ASC`, [params.data.jid, days]),
+      pool.query(`SELECT count(*)::int AS total, count(*) FILTER (WHERE is_summarized = false)::int AS unsummarized
+        FROM messages WHERE chat_jid = $1 AND "timestamp" >= now() - ($2::int * interval '1 day')`, [params.data.jid, days])
+    ]);
+    return {
+      days, totalMessages: totals.rows[0]?.total ?? 0,
+      unsummarizedMessages: totals.rows[0]?.unsummarized ?? 0,
+      participants: participants.rows.map((row) => ({ name: row.sender_name, messageCount: row.message_count, lastSeen: row.last_seen })),
+      dailyActivity: daily.rows
+    };
+  });
   app.get("/api/scheduled-messages", async (request) => {
     const query = z.object({
       chatJid: z.string().min(3).max(180).optional(),
@@ -538,6 +617,30 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     }).returning({ id: scheduledMessages.id });
     return { success: true, id: created?.id };
   });
+  app.patch("/api/scheduled-messages/:id", async (request, reply) => {
+    const params = outputParams.safeParse(request.params);
+    const body = z.object({
+      content: z.string().trim().min(1).max(4000).optional(),
+      sendAt: z.string().datetime({ offset: true }).optional(),
+      recurrence: z.enum(["NONE", "DAILY", "WEEKLY", "MONTHLY"]).optional()
+    }).strict().safeParse(request.body);
+    if (!params.success || !body.success || !Object.keys(body.data).length) return reply.code(400).send({ error: "Provide a valid message, send time or repeat setting." });
+    const sendAt = body.data.sendAt ? new Date(body.data.sendAt) : undefined;
+    if (sendAt && (sendAt.getTime() < Date.now() + 10_000 || sendAt.getTime() > Date.now() + 365 * 86_400_000)) {
+      return reply.code(400).send({ error: "Scheduled time must be at least 10 seconds from now and within one year." });
+    }
+    const update = {
+      ...(body.data.content !== undefined ? { content: body.data.content } : {}),
+      ...(sendAt ? { sendAt } : {}),
+      ...(body.data.recurrence !== undefined ? { recurrence: body.data.recurrence === "NONE" ? null : body.data.recurrence } : {}),
+      lastError: null
+    };
+    const [updated] = await db.update(scheduledMessages).set(update)
+      .where(and(eq(scheduledMessages.id, params.data.id), eq(scheduledMessages.status, "SCHEDULED")))
+      .returning({ id: scheduledMessages.id });
+    if (!updated) return reply.code(409).send({ error: "Only a message that is still scheduled can be edited." });
+    return { success: true };
+  });
   app.patch("/api/scheduled-messages/:id/cancel", async (request, reply) => {
     const params = outputParams.safeParse(request.params);
     if (!params.success) return reply.code(400).send({ error: "Invalid scheduled message." });
@@ -547,13 +650,36 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!cancelled) return reply.code(409).send({ error: "This message is no longer waiting to be sent." });
     return { success: true };
   });
+  app.post("/api/automation-rules/preview", async (request, reply) => {
+    const body = z.object({
+      chatJid: z.string().min(3).max(180),
+      content: z.string().trim().min(1).max(4000),
+      senderName: z.string().trim().min(1).max(120).default("Preview sender")
+    }).strict().safeParse(request.body);
+    if (!body.success) return reply.code(400).send({ error: "Choose a chat and enter a sample incoming message." });
+    const [chat] = await db.select({ isGroup: chats.isGroup, isMuted: chats.isMuted }).from(chats)
+      .where(eq(chats.jid, body.data.chatJid)).limit(1);
+    if (!chat) return reply.code(404).send({ error: "Chat not found." });
+    if (chat.isGroup) return reply.code(400).send({ error: "Group reply rules are disabled." });
+    const rules = await db.select().from(automationRules)
+      .where(and(eq(automationRules.chatJid, body.data.chatJid), eq(automationRules.enabled, true)))
+      .orderBy(desc(automationRules.priority), asc(automationRules.createdAt), asc(automationRules.id)).limit(50);
+    const evaluation = evaluateAutomationRules(rules, body.data.content, body.data.senderName);
+    return {
+      matchedRule: evaluation.winner ? { id: evaluation.winner.id, name: evaluation.winner.name, priority: evaluation.winner.priority } : null,
+      matchingRuleIds: evaluation.matchingRuleIds, coolingDownRuleIds: evaluation.coolingDownRuleIds,
+      muted: chat.isMuted, action: evaluation.winner ? "CREATE_DRAFT_FOR_APPROVAL" : "NO_RULE_MATCH"
+    };
+  });
   app.get("/api/automation-rules", async (request) => {
     const query = z.object({ chatJid: z.string().min(3).max(180).optional() }).parse(request.query);
     return db.select({
       id: automationRules.id, chatJid: automationRules.chatJid, chatName: chats.name,
       name: automationRules.name, triggerKeyword: automationRules.triggerKeyword,
       responseText: automationRules.responseText, matchType: automationRules.matchType,
-      caseSensitive: automationRules.caseSensitive, senderContains: automationRules.senderContains, enabled: automationRules.enabled,
+      caseSensitive: automationRules.caseSensitive, senderContains: automationRules.senderContains,
+      priority: automationRules.priority, cooldownSeconds: automationRules.cooldownSeconds,
+      lastMatchedAt: automationRules.lastMatchedAt, enabled: automationRules.enabled,
       createdAt: automationRules.createdAt
     }).from(automationRules).innerJoin(chats, eq(automationRules.chatJid, chats.jid))
       .where(query.chatJid ? eq(automationRules.chatJid, query.chatJid) : undefined)
@@ -567,7 +693,9 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       responseText: z.string().trim().min(1).max(2000),
       matchType: z.enum(["CONTAINS", "EXACT", "STARTS_WITH"]).default("CONTAINS"),
       caseSensitive: z.boolean().default(false),
-      senderContains: z.string().trim().max(120).optional()
+      senderContains: z.string().trim().max(120).optional(),
+      priority: z.number().int().min(0).max(1000).default(100),
+      cooldownSeconds: z.number().int().min(0).max(86400).default(0)
     }).safeParse(request.body);
     if (!body.success) return reply.code(400).send({ error: "A chat, rule name, keyword and reply text are required." });
     const [chat] = await db.select({ isGroup: chats.isGroup }).from(chats).where(eq(chats.jid, body.data.chatJid)).limit(1);
@@ -585,12 +713,34 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       matchType: z.enum(["CONTAINS", "EXACT", "STARTS_WITH"]).optional(),
       caseSensitive: z.boolean().optional(),
       senderContains: z.string().trim().max(120).nullable().optional(),
+      priority: z.number().int().min(0).max(1000).optional(),
+      cooldownSeconds: z.number().int().min(0).max(86400).optional(),
       enabled: z.boolean().optional()
     }).strict().safeParse(request.body);
     if (!params.success || !body.success || !Object.keys(body.data).length) return reply.code(400).send({ error: "Invalid rule update." });
     const [updated] = await db.update(automationRules).set({ ...body.data, updatedAt: new Date() })
       .where(eq(automationRules.id, params.data.id)).returning({ id: automationRules.id });
     if (!updated) return reply.code(404).send({ error: "Rule not found." });
+    return { success: true };
+  });
+  app.get("/api/automation-rules/:id/runs", async (request, reply) => {
+    const params = outputParams.safeParse(request.params);
+    const query = z.object({ limit: z.coerce.number().int().min(1).max(100).default(30) }).safeParse(request.query);
+    if (!params.success || !query.success) return reply.code(400).send({ error: "Invalid rule history request." });
+    return db.select({
+      id: automationRuleRuns.id, ruleId: automationRuleRuns.ruleId,
+      triggerMessageId: automationRuleRuns.triggerMessageId, triggerContent: messages.content,
+      outputId: automationRuleRuns.outputId, outcome: automationRuleRuns.outcome,
+      detail: automationRuleRuns.detail, createdAt: automationRuleRuns.createdAt
+    }).from(automationRuleRuns).leftJoin(messages, eq(automationRuleRuns.triggerMessageId, messages.id))
+      .where(eq(automationRuleRuns.ruleId, params.data.id))
+      .orderBy(desc(automationRuleRuns.createdAt)).limit(query.data.limit);
+  });
+  app.delete("/api/automation-rules/:id", async (request, reply) => {
+    const params = outputParams.safeParse(request.params);
+    if (!params.success) return reply.code(400).send({ error: "Invalid rule." });
+    const [deleted] = await db.delete(automationRules).where(eq(automationRules.id, params.data.id)).returning({ id: automationRules.id });
+    if (!deleted) return reply.code(404).send({ error: "Rule not found." });
     return { success: true };
   });
   app.get("/api/digests", async (request) => {
@@ -792,7 +942,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         if (item.recurrence) {
           await db.update(scheduledMessages).set({
             status: "SCHEDULED",
-            sendAt: nextScheduledOccurrence(item.sendAt, item.recurrence),
+            sendAt: nextScheduledOccurrence(item.sendAt, item.recurrence, now),
             sentAt: delivery.sentAt ?? now,
             lastError: null
           }).where(eq(scheduledMessages.id, item.id));
@@ -842,7 +992,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         if (delivery.status === "SENT") {
           deliveryConfirmed = true;
           if (claimed.recurrence) {
-            const next = nextScheduledOccurrence(claimed.sendAt, claimed.recurrence);
+            const next = nextScheduledOccurrence(claimed.sendAt, claimed.recurrence, now);
             await db.update(scheduledMessages).set({
               status: "SCHEDULED", sendAt: next, sentAt: new Date(), lastError: null
             }).where(eq(scheduledMessages.id, claimed.id));
