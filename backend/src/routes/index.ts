@@ -102,6 +102,18 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       whatsapp: getWhatsAppStatus().state
     };
   });
+  app.get("/api/operations/outbound/uncertain", async () => db.select({
+    id: outboundMessages.id,
+    chatJid: outboundMessages.chatJid,
+    chatName: chats.name,
+    source: outboundMessages.source,
+    sourceId: outboundMessages.sourceId,
+    content: outboundMessages.content,
+    lastError: outboundMessages.lastError,
+    updatedAt: outboundMessages.updatedAt
+  }).from(outboundMessages).innerJoin(chats, eq(outboundMessages.chatJid, chats.jid))
+    .where(eq(outboundMessages.status, "UNCERTAIN"))
+    .orderBy(desc(outboundMessages.updatedAt)).limit(50));
   app.get("/api/operations/queue/failed", async () => db.select({
     id: messageJobs.id, attempts: messageJobs.attempts,
     lastError: messageJobs.lastError, createdAt: messageJobs.createdAt
@@ -584,7 +596,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.get("/api/outputs", async (request) => {
     const query = z.object({
       type: z.enum(["DRAFT", "SUMMARY"]).optional(),
-      status: z.enum(["PENDING", "SENT", "AUTO_SENT", "DISMISSED"]).optional(),
+      status: z.enum(["PENDING", "SENDING", "SENT", "AUTO_SENT", "DISMISSED", "UNCERTAIN"]).optional(),
       q: z.string().trim().max(120).optional(),
       chatJid: z.string().min(3).max(180).optional(),
       limit: z.coerce.number().int().min(1).max(100).default(50)
@@ -790,11 +802,13 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         .where(and(eq(scheduledMessages.id, item.id), eq(scheduledMessages.status, "SCHEDULED")))
         .returning();
       if (!claimed) continue;
+      let submissionStarted = false;
       try {
         const isGroup = claimed.chatJid.endsWith("@g.us");
         const canSend = isGroup ? await getGroupSendPermission(claimed.chatJid) : true;
         const decision = evaluateSendPolicy({ intent: "SCHEDULED", isGroup, canSend, connected: true, phase: "DELIVER" });
         if (!decision.allowed) throw new Error(decision.reason);
+        submissionStarted = true;
         const delivery = await sendOutboundMessage(getSocket(), {
           idempotencyKey: `scheduled:${claimed.id}:${claimed.sendAt.toISOString()}`,
           chatJid: claimed.chatJid,
@@ -815,7 +829,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
           await db.insert(aiActivity).values({
             chatJid: claimed.chatJid, action: "SCHEDULED_MESSAGE_SENT",
             detail: "Scheduled message #" + claimed.id
-          });
+          }).catch((error) => request.log.warn({ err: error }, "Could not write scheduled-send activity"));
           sent++;
         } else if (delivery.status === "NOT_CONNECTED") {
           await db.update(scheduledMessages).set({ status: "SCHEDULED", lastError: delivery.error ?? "WhatsApp disconnected before delivery." })
@@ -837,13 +851,16 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         }
       } catch (error) {
         const message = error instanceof Error ? error.message.slice(0, 500) : "Unknown send failure";
-        await db.update(scheduledMessages).set({ status: "FAILED", lastError: message })
-          .where(eq(scheduledMessages.id, claimed.id));
+        await db.update(scheduledMessages).set({
+          status: submissionStarted ? "UNCERTAIN" : "FAILED",
+          lastError: submissionStarted ? "Delivery may have occurred. Check WhatsApp before retrying. " + message : message
+        }).where(eq(scheduledMessages.id, claimed.id));
         await db.insert(aiActivity).values({
-          chatJid: claimed.chatJid, action: "SCHEDULED_MESSAGE_FAILED",
+          chatJid: claimed.chatJid,
+          action: submissionStarted ? "SCHEDULED_MESSAGE_UNCERTAIN" : "SCHEDULED_MESSAGE_FAILED",
           detail: "Scheduled message #" + claimed.id + ": " + message
-        });
-        failed++;
+        }).catch((activityError) => request.log.warn({ err: activityError }, "Could not write scheduled-send activity"));
+        if (submissionStarted) uncertain++; else failed++;
       }
     }
     return { success: true, checked: due.length, sent, failed, uncertain };
