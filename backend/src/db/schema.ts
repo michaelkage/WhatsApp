@@ -62,6 +62,7 @@ export const scheduledMessages = pgTable("scheduled_messages", {
   sendAt: timestamp("send_at", { withTimezone: true }).notNull(),
   status: text("status").notNull().default("SCHEDULED"),
   sentAt: timestamp("sent_at", { withTimezone: true }),
+  lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
   lastError: text("last_error"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
 }, (t) => [
