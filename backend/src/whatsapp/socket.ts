@@ -59,7 +59,7 @@ export function getWhatsAppStatus() {
   const userId = user?.id;
   const account = userId ? {
     id: userId,
-    phoneNumber: userId.split("@")[0].split(":")[0],
+    phoneNumber: userId.replace(/[:@].*$/, ""),
     name: user?.name ?? null
   } : null;
   return {
