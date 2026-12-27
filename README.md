@@ -242,3 +242,13 @@ After saving the secret, allow the next scheduled run to execute. The dispatcher
 - The conversation quick-action bar sits below the scrolling message area, so chat actions remain available without scrolling through the history.
 - Read state is synchronized from WhatsApp chat unread-count updates. When WhatsApp reports a chat as read on the primary phone or a linked device, incoming messages in that chat are marked **Viewed** here. Opening a conversation in this dashboard also records its read state when automatic read receipts are enabled.
 - Outgoing messages show delivery/read ticks when WhatsApp provides message status or receipt updates. Group and privacy settings can limit the detail WhatsApp reports, so the dashboard only shows states actually received.
+
+
+## Inbox navigation and workspace presentation
+
+- The chat list is divided into **Unread**, **Groups**, and **Chats** sections. Unread conversations appear once in the Unread section; after opening a conversation, its local unread marker clears and it moves into its normal Groups or Chats section. Groups are separated from direct conversations.
+- Local read state is recorded whenever a conversation is opened, even when automatic WhatsApp read receipts are disabled. That privacy setting controls only whether the dashboard sends a receipt back to WhatsApp.
+- Initial workspace loading and initial connection failures use a full-screen gate with a retry action; the rest of the dashboard is not shown until the workspace data is ready.
+- AI provider diagnostics are located under the workspace Settings panel rather than the main header.
+- The dashboard uses the Phosphor React icon library and Animate.css motion utilities, with reduced-motion preferences respected.
+- AI-generated replies include a **Quote original in WhatsApp** toggle. Users can send the generated text as a quoted reply or as a normal standalone message. The quote choice is included in the send idempotency identity.
