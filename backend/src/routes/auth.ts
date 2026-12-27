@@ -4,6 +4,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { apiSessions } from "../db/schema.js";
+import { deviceSessionExpiry } from "../services/device-session.js";
 
 export function safeEqual(a: string, b: string): boolean {
   const left = Buffer.from(a);
@@ -24,9 +25,10 @@ export async function authenticateApiRequest(request: FastifyRequest, reply: Fas
       sql`${apiSessions.revokedAt} IS NULL`
     )).limit(1);
   if (session) {
-    await db.update(apiSessions).set({ lastSeenAt: new Date() }).where(and(
+    const now = new Date();
+    await db.update(apiSessions).set({ lastSeenAt: now, expiresAt: deviceSessionExpiry(now) }).where(and(
       eq(apiSessions.id, session.id),
-      lt(apiSessions.lastSeenAt, new Date(Date.now() - 5 * 60_000))
+      lt(apiSessions.lastSeenAt, new Date(now.getTime() - 5 * 60_000))
     ));
     return;
   }
@@ -46,7 +48,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(401).send({ error: "The backend API key is incorrect." });
     }
     const now = new Date();
-    const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+    const expiresAt = deviceSessionExpiry(now);
     const token = randomBytes(32).toString("base64url");
     const id = randomUUID();
     await db.delete(apiSessions).where(lt(apiSessions.expiresAt, now));
