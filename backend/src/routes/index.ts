@@ -57,6 +57,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     jid: chats.jid, name: chats.name, isGroup: chats.isGroup, replyMode: chats.replyMode,
     autoSummaryThreshold: chats.autoSummaryThreshold, customPrompt: chats.customPrompt,
     lastMessageAt: chats.lastMessageAt, lastReadAt: chats.lastReadAt,
+    isArchived: chats.isArchived, isMuted: chats.isMuted, digestEnabled: chats.digestEnabled,
     unreadCount: sql<number>`count(*) filter (where ${messages.fromMe} = false and ${messages.timestamp} > coalesce(${chats.lastReadAt}, 'epoch'::timestamptz))::int`,
     unsummarizedCount: sql<number>`count(*) filter (where ${messages.isSummarized} = false)::int`
   }).from(chats).leftJoin(messages, eq(messages.chatJid, chats.jid))
@@ -66,9 +67,17 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const body = z.object({
       replyMode: z.enum(["DRAFT_ONLY", "AUTO_REPLY", "IGNORE"]).optional(),
       autoSummaryThreshold: z.number().int().min(5).max(500).optional(),
-      customPrompt: z.string().max(2000).nullable().optional()
+      customPrompt: z.string().max(2000).nullable().optional(),
+      isArchived: z.boolean().optional(),
+      isMuted: z.boolean().optional(),
+      digestEnabled: z.boolean().optional()
     }).strict().safeParse(request.body);
     if (!params.success || !body.success || Object.keys(body.data).length === 0) return reply.code(400).send({ error: "Invalid chat update" });
+    const [existingChat] = await db.select({ isGroup: chats.isGroup }).from(chats).where(eq(chats.jid, params.data.jid)).limit(1);
+    if (!existingChat) return reply.code(404).send({ error: "Chat not found" });
+    if (existingChat.isGroup && body.data.replyMode === "AUTO_REPLY") {
+      return reply.code(400).send({ error: "Automatic replies are disabled for group chats. Groups can still be summarized." });
+    }
     const [updated] = await db.update(chats).set(body.data).where(eq(chats.jid, params.data.jid)).returning();
     return updated ?? reply.code(404).send({ error: "Chat not found" });
   });
@@ -126,6 +135,10 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const params = outputParams.safeParse(request.params);
     const body = z.object({ editedContent: z.string().min(1).max(4000).optional() }).safeParse(request.body ?? {});
     if (!params.success || !body.success) return reply.code(400).send({ error: "Invalid output request" });
+    const [outputChat] = await db.select({ isGroup: chats.isGroup }).from(aiOutputs)
+      .innerJoin(chats, eq(aiOutputs.chatJid, chats.jid))
+      .where(and(eq(aiOutputs.id, params.data.id), eq(aiOutputs.type, "DRAFT"))).limit(1);
+    if (outputChat?.isGroup) return reply.code(403).send({ error: "Replies cannot be sent to group chats from this assistant." });
     const [claimed] = await db.update(aiOutputs).set({ status: "SENDING" })
       .where(and(eq(aiOutputs.id, params.data.id), eq(aiOutputs.status, "PENDING"), eq(aiOutputs.type, "DRAFT"))).returning();
     if (!claimed) return reply.code(409).send({ error: "This draft is no longer sendable" });
@@ -150,6 +163,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!params.success) return reply.code(400).send({ error: "Invalid output" });
     const [output] = await db.select().from(aiOutputs).where(eq(aiOutputs.id, params.data.id)).limit(1);
     if (!output || output.status !== "PENDING" || output.type !== "DRAFT") return reply.code(409).send({ error: "Draft cannot be regenerated" });
+    const [outputChat] = await db.select({ isGroup: chats.isGroup }).from(chats).where(eq(chats.jid, output.chatJid)).limit(1);
+    if (outputChat?.isGroup) return reply.code(403).send({ error: "Replies cannot be generated for group chats." });
     const [trigger] = await db.select().from(messages).where(eq(messages.id, output.triggerMessageId ?? "")).limit(1);
     if (!trigger) return reply.code(404).send({ error: "Original message no longer exists" });
     try {
