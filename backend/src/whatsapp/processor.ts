@@ -95,8 +95,8 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
 }
 
 
-type HistoryChatRecord = { id?: string; name?: string };
-type HistoryContactRecord = { id?: string; name?: string; notify?: string; verifiedName?: string };
+type HistoryChatRecord = { id?: string | null; name?: string | null };
+type HistoryContactRecord = { id?: string | null; name?: string | null; notify?: string | null; verifiedName?: string | null };
 
 /**
  * Persist history-sync chunks as context only. Historical messages must never
