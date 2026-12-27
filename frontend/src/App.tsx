@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
-  Activity as ActivityIcon, Check, ChevronRight, CircleHelp, FileText, KeyRound,
+  Activity as ActivityIcon, Check, ChevronRight, CircleHelp, FileText, History as HistoryIcon, KeyRound,
   LogOut, MessageCircle, MessageSquareText, RefreshCw, Search, Send,
   Settings2, ShieldCheck, Smartphone, Sparkles, Wifi, X, LoaderCircle, Download
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { api, clearConfig, savedConfig, saveConfig, type Activity, type Chat, type Output, type ReplyMode, type WhatsAppStatus } from "./lib/api";
+import { api, clearConfig, savedConfig, saveConfig, type Activity, type Chat, type MessageRecord, type Output, type ReplyMode, type WhatsAppStatus } from "./lib/api";
 
-type Tab = "drafts" | "summaries" | "chats" | "activity";
+type Tab = "drafts" | "summaries" | "chats" | "history" | "activity";
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
@@ -26,9 +26,13 @@ export default function App() {
   const [summaries, setSummaries] = useState<Output[]>([]);
   const [chats, setChats] = useState<Chat[]>([]);
   const [activity, setActivity] = useState<Activity[]>([]);
+  const [messageHistory, setMessageHistory] = useState<MessageRecord[]>([]);
+  const [historySearch, setHistorySearch] = useState("");
   const [search, setSearch] = useState("");
   const [phone, setPhone] = useState("");
   const [pairCode, setPairCode] = useState("");
+  const [pairCodeExpiresAt, setPairCodeExpiresAt] = useState<number | null>(null);
+  const [pairCodeRemaining, setPairCodeRemaining] = useState(0);
   const [pairingMethod, setPairingMethod] = useState<"phone" | "qr">("phone");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -40,14 +44,28 @@ export default function App() {
   const refresh = useCallback(async () => {
     if (!connected) return;
     try {
-      const [s, d, g, c, a] = await Promise.all([
+      const [s, d, g, c, a, m] = await Promise.all([
         api<WhatsAppStatus>("/api/whatsapp/status"), api<Output[]>("/api/outputs?type=DRAFT&status=PENDING"),
-        api<Output[]>("/api/outputs?type=SUMMARY&limit=60"), api<Chat[]>("/api/chats"), api<Activity[]>("/api/activity")
+        api<Output[]>("/api/outputs?type=SUMMARY&limit=60"), api<Chat[]>("/api/chats"), api<Activity[]>("/api/activity"), api<MessageRecord[]>("/api/messages?limit=120")
       ]);
-      setStatus(s); setDrafts(d); setSummaries(g); setChats(c); setActivity(a); setError("");
+      setStatus(s); setDrafts(d); setSummaries(g); setChats(c); setActivity(a); setMessageHistory(m); setError("");
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load dashboard"); }
   }, [connected]);
   useEffect(() => { void refresh(); if (!connected) return; const timer = window.setInterval(() => void refresh(), 12_000); return () => window.clearInterval(timer); }, [refresh, connected]);
+  useEffect(() => {
+    if (!pairCodeExpiresAt) { setPairCodeRemaining(0); return; }
+    const updateRemaining = () => {
+      const remaining = Math.max(0, Math.ceil((pairCodeExpiresAt - Date.now()) / 1000));
+      setPairCodeRemaining(remaining);
+      if (remaining === 0) { setPairCode(""); setPairCodeExpiresAt(null); }
+    };
+    updateRemaining();
+    const timer = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(timer);
+  }, [pairCodeExpiresAt]);
+  useEffect(() => {
+    if (status?.state === "connected") { setPairCode(""); setPairCodeExpiresAt(null); }
+  }, [status?.state]);
   useEffect(() => {
     const handleInstallPrompt = (event: Event) => {
       event.preventDefault();
@@ -103,25 +121,26 @@ export default function App() {
         <button className={tab === "drafts" ? "nav-item active" : "nav-item"} onClick={() => setTab("drafts")}><MessageSquareText size={17} /> Draft queue <b>{drafts.length}</b></button>
         <button className={tab === "summaries" ? "nav-item active" : "nav-item"} onClick={() => setTab("summaries")}><FileText size={17} /> Group summaries</button>
         <button className={tab === "chats" ? "nav-item active" : "nav-item"} onClick={() => setTab("chats")}><Smartphone size={17} /> Chats & rules <b>{chats.length}</b></button>
-        <button className={tab === "activity" ? "nav-item active" : "nav-item"} onClick={() => setTab("activity")}><ActivityIcon size={17} /> AI activity</button>
+        <button className={tab === "history" ? "nav-item active" : "nav-item"} onClick={() => setTab("history")}><HistoryIcon size={17} /> Message history</button>
+        <button className={tab === "activity" ? "nav-item active" : "nav-item"} onClick={() => setTab("activity")}><ActivityIcon size={17} /> Activity</button>
       </nav>
       <div className="sidebar-bottom"><div className="privacy-note"><ShieldCheck size={17} /><span>Replies stay drafts until you approve them. Auto-reply is per chat.</span></div><button className="nav-item" onClick={() => { clearConfig(); setConnected(false); }}><LogOut size={16} /> Disconnect dashboard</button></div>
     </aside>
     <main className="main">
-      <header className="topbar"><div><div className="eyebrow">WHATSAPP / CONTROL ROOM</div><h1>{({ drafts: "Draft queue", summaries: "Group summaries", chats: "Chats & rules", activity: "AI activity" } as const)[tab]}</h1></div><div className="top-actions">{installPrompt && <button className="secondary install-btn" onClick={() => void installApp()}><Download size={14} /> Install app</button>}<span className={status?.state === "connected" ? "connection good" : "connection"}><span className="status-dot" /> {status?.state ?? "loading"}</span><button className="icon-btn" title="Refresh" onClick={() => void refresh()}><RefreshCw size={17} /></button></div></header>
+      <header className="topbar"><div><div className="eyebrow">WHATSAPP / CONTROL ROOM</div><h1>{({ drafts: "Draft queue", summaries: "Group summaries", chats: "Chats & rules", history: "Message history", activity: "Activity" } as const)[tab]}</h1></div><div className="top-actions"><button className="secondary ai-test-btn" disabled={!!busy} onClick={() => void run("ai-test", async () => { const result = await api<{ success: boolean; provider: string; model: string; latencyMs: number; response: string }>("/api/ai/test", { method: "POST" }); notify(`AI ready · ${result.provider} · ${result.latencyMs} ms`); })}><Sparkles size={14} /> Test AI</button>{installPrompt && <button className="secondary install-btn" onClick={() => void installApp()}><Download size={14} /> Install</button>}<span className={status?.state === "connected" ? "connection good" : "connection"}><span className="status-dot" /> {status?.state ?? "loading"}</span><button className="icon-btn" title="Refresh" onClick={() => void refresh()}><RefreshCw size={17} /></button></div></header>
       <section className="connection-panel">
         <div className="connection-copy"><div className="connection-icon"><Wifi size={19} /></div><div><strong>WhatsApp connection</strong><p>{status?.state === "connected" ? "Your account is online and listening for new messages." : "Link your personal WhatsApp account to start."}</p></div></div>
         <span className={status?.state === "connected" ? "state-pill online" : "state-pill"}>{status?.state ?? "checking"}</span>
         {status?.state === "connected" && <button className="quiet-btn" onClick={() => { if (confirm("Log out this WhatsApp session? You will need to link it again.")) void run("logout", async () => { await api("/api/whatsapp/logout", { method: "POST" }); notify("WhatsApp logged out."); }); }}>Log out WhatsApp</button>}
         {status?.state !== "connected" && <div className="pair-area">
           <div className="pair-methods" role="tablist" aria-label="WhatsApp linking method">
-            <button type="button" className={pairingMethod === "phone" ? "active" : ""} onClick={() => { setPairingMethod("phone"); setPairCode(""); }}>Phone number <span>Recommended</span></button>
-            <button type="button" className={pairingMethod === "qr" ? "active" : ""} onClick={() => { setPairingMethod("qr"); setPairCode(""); }}>QR code</button>
+            <button type="button" className={pairingMethod === "phone" ? "active" : ""} onClick={() => { setPairingMethod("phone"); setPairCode(""); setPairCodeExpiresAt(null); }}>Phone number <span>Recommended</span></button>
+            <button type="button" className={pairingMethod === "qr" ? "active" : ""} onClick={() => { setPairingMethod("qr"); setPairCode(""); setPairCodeExpiresAt(null); }}>QR code</button>
           </div>
           {pairingMethod === "phone" ? <div className="phone-pair-card">
             <div className="pair-step"><span>01</span><div><strong>Enter the number on your WhatsApp account</strong><p>Include your country code. For Nigeria, start with 234 — leave out the leading zero and the + sign.</p></div></div>
-            <div className="pair-row"><input inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="2348012345678" aria-label="WhatsApp phone number" /><button className="primary" disabled={!!busy || phone.replace(/\D/g, "").length < 8} onClick={() => void run("pair", async () => { const result = await api<{ code: string; expiresInSeconds?: number }>("/api/whatsapp/pair-code", { method: "POST", body: JSON.stringify({ phoneNumber: phone }) }); setPairCode(result.code); notify("Pairing code generated."); })}>{busy === "pair" ? <LoaderCircle className="spin" size={15} /> : <Smartphone size={15} />} Get pairing code</button></div>
-            {pairCode && <div className="pair-code-wrap"><small>ENTER THIS CODE IN WHATSAPP</small><div className="pair-code">{pairCode}</div><p>Keep this screen open. The code expires after about 60 seconds.</p></div>}
+            <div className="pair-row"><input inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="2348012345678" aria-label="WhatsApp phone number" /><button className="primary" disabled={!!busy || phone.replace(/\D/g, "").length < 8} onClick={() => void run("pair", async () => { const result = await api<{ code: string; expiresInSeconds?: number }>("/api/whatsapp/pair-code", { method: "POST", body: JSON.stringify({ phoneNumber: phone }) }); setPairCode(result.code); setPairCodeExpiresAt(Date.now() + (result.expiresInSeconds ?? 60) * 1000); notify("Pairing code generated."); })}>{busy === "pair" ? <LoaderCircle className="spin" size={15} /> : <Smartphone size={15} />} Get pairing code</button></div>
+            {pairCode && <div className="pair-code-wrap"><small>ENTER THIS CODE IN WHATSAPP</small><div className="pair-code">{pairCode}</div><p>Expires in <b>{pairCodeRemaining}s</b>. Switch back to WhatsApp and enter it before it runs out.</p></div>}
             <div className="pair-step instructions"><span>02</span><div><strong>Open WhatsApp on this same phone</strong><p>Settings → Linked Devices → Link a Device → <b>Link with phone number instead</b>.</p></div></div>
             <div className="pair-step instructions"><span>03</span><div><strong>Enter the code shown above</strong><p>Switch back here to read it, then return to WhatsApp and enter it. No camera or second device needed.</p></div></div>
           </div> : <div className="qr-pair-card">
@@ -145,10 +164,11 @@ export default function App() {
           {expanded === chat.jid && <div className="chat-settings"><label>Custom AI instructions</label><textarea rows={2} value={promptDraft} onChange={(e) => setPromptDraft(e.target.value)} placeholder="Keep replies casual and short..." /><label>Summary threshold (messages)</label><input type="number" min="5" max="500" value={thresholdDraft} onChange={(e) => setThresholdDraft(e.target.value)} /><div className="settings-actions"><button className="text-btn" onClick={() => setExpanded(null)}>Cancel</button><button className="primary" onClick={() => void run(`settings-${chat.jid}`, () => saveChatSettings(chat))}><Check size={15} /> Save settings</button></div></div>}
         </article>)}</div>
       </section>}
-      {tab === "activity" && <section className="content"><div className="section-head"><div><div className="eyebrow">TRACEABLE AUTOMATION</div><h2>AI activity ledger</h2><p>What the assistant generated, sent, summarized or dismissed.</p></div></div>
+      {tab === "history" && <section className="content"><div className="section-head"><div><div className="eyebrow">MESSAGE ARCHIVE</div><h2>Recent messages</h2><p>Search the messages this dashboard has recorded. History is retained for 7 days.</p></div></div><div className="search-box"><Search size={16} /><input placeholder="Search message text, sender or chat..." value={historySearch} onChange={(e) => setHistorySearch(e.target.value)} /></div><div className="message-history">{messageHistory.filter((message) => `${message.chatName} ${message.senderName} ${message.content}`.toLowerCase().includes(historySearch.toLowerCase())).map((message) => <article className={message.fromMe ? "history-message mine" : "history-message"} key={message.id}><div className="history-meta"><strong>{message.chatName}</strong><time>{fmt(message.timestamp)}</time></div><div className="history-sender">{message.fromMe ? "You" : message.senderName}</div><p>{message.content}</p></article>)}{messageHistory.length === 0 && <Empty icon={<HistoryIcon />} title="No messages recorded yet" body="Once WhatsApp is connected, incoming and outgoing text messages will appear here." />}</div></section>}
+      {tab === "activity" && <section className="content"><div className="section-head"><div><div className="eyebrow">SYSTEM ACTIVITY</div><h2>Activity ledger</h2><p>Automation, AI checks, replies, summaries and connection events.</p></div></div>
         <div className="activity-list">{activity.map((event) => <article className="activity-row" key={event.id}><div className="activity-symbol"><ActivityIcon size={16} /></div><div className="activity-info"><strong>{event.action.replaceAll("_", " ")}</strong><small>{event.chatName ?? event.chatJid ?? "WhatsApp"}{event.detail ? ` · ${event.detail}` : ""}</small></div><div className="activity-meta"><span>{event.model ?? event.provider ?? "System"}</span><time>{fmt(event.createdAt)}</time></div></article>)}</div>
       </section>}
-      <footer className="footer"><span>PRIVATE WHATSAPP ASSISTANT</span><span>Messages retained for 7 days · Session keys stored in Neon</span></footer>
+      <footer className="footer"><span>WHATSAPP CONTROL WORKSPACE</span><span>Messages retained for 7 days · Session keys stored in Neon</span></footer>
     </main>
     {toast && <div className="toast"><Check size={16} /> {toast}</div>}
   </div>;
