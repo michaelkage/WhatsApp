@@ -532,7 +532,7 @@ button, .primary, .secondary, .quiet-btn, .text-btn { touch-action: manipulation
 .composer-wrap{display:grid;gap:0}
 
 /* Long-chat controls stay within thumb reach; media is fetched only after a tap. */
-.conversation-quickbar { position: sticky; bottom: 0; z-index: 8; display:flex; gap:6px; justify-content:space-between; padding:8px; margin:12px -2px -2px; border:1px solid #2b3c31; border-radius:9px; background:rgba(12,18,15,.96); backdrop-filter:blur(12px); box-shadow:0 -8px 24px #0005; }
+.conversation-quickbar { position:relative; z-index:8; flex:0 0 auto; display:flex; gap:6px; justify-content:space-between; padding:8px; margin:0 8px 8px; border:1px solid #2b3c31; border-radius:9px; background:rgba(12,18,15,.98); backdrop-filter:blur(12px); box-shadow:0 -8px 24px #0005; }
 .conversation-quickbar button { flex:1; min-width:0; display:flex; align-items:center; justify-content:center; gap:5px; padding:9px 5px; border:1px solid #29372f; border-radius:6px; color:#b8d8c1; background:#142019; font-size:10px; }
 .conversation-quickbar button:hover { border-color:#5c9a71; color:#d4ffe0; }
 .media-preview { display:grid; justify-items:start; gap:7px; max-width:min(100%,360px); }
@@ -642,3 +642,11 @@ button, .primary, .secondary, .quiet-btn, .text-btn { touch-action: manipulation
 .schedule-edit-form label { color:#8fa69a; font-size:10px; }
 .schedule-edit-actions,.schedule-row-actions { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
 .schedule-row-actions { align-self:center; }
+
+
+/* Message state and conversation action bar polish. */
+.message-receipt { display:block; margin:3px 0 0 auto; width:max-content; color:#8fa398; font-size:11px; letter-spacing:-2px; }
+.message-receipt.read { color:#63c8f2; }
+.message-viewed { display:inline-block; margin-top:4px; color:#80b9a0; font:8px "DM Mono",monospace; letter-spacing:.04em; text-transform:uppercase; }
+@media(max-width:900px) { .conversation-quickbar { margin:0 7px 7px; } }
+@media(max-width:650px) { .conversation-quickbar { gap:4px; padding:6px; } .conversation-quickbar button { padding:9px 3px; font-size:9px; } }
