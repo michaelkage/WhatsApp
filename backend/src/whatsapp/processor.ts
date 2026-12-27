@@ -216,7 +216,11 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
       mediaType: media.type, mediaMimeType: media.mimeType, mediaThumbnail: media.thumbnail,
       mediaDuration: media.duration, mediaFileName: media.fileName, mediaPayload: media.payload
     }).onConflictDoNothing().returning({ id: messages.id });
-    if (!inserted.length) {\n      const [existingOutput] = await db.select({ id: aiOutputs.id }).from(aiOutputs)\n        .where(and(eq(aiOutputs.triggerMessageId, id), eq(aiOutputs.type, "DRAFT"))).limit(1);\n      if (existingOutput) return;\n    }
+    if (!inserted.length) {
+      const [existingOutput] = await db.select({ id: aiOutputs.id }).from(aiOutputs)
+        .where(and(eq(aiOutputs.triggerMessageId, id), eq(aiOutputs.type, "DRAFT"))).limit(1);
+      if (existingOutput) return;
+    }
     if (fromMe || Date.now() - timestamp.getTime() > MAX_AGE_MS || timestamp.getTime() > Date.now() + 60_000) return;
     const [chat] = await db.select().from(chats).where(eq(chats.jid, jid)).limit(1);
     if (!chat || chat.isMuted) return;
