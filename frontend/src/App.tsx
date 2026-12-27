@@ -178,12 +178,12 @@ export default function App() {
 function SummaryContent({ content }: { content: string }) {
   const [expanded, setExpanded] = useState(true);
   const headings = ["People & Contributions", "Key Topics", "Decisions Made", "Open Questions & Action Items"];
-  const lines = content.split(/\\r?\\n/);
+  const lines = content.split(/\r?\n/);
   const sections: { title: string; lines: string[] }[] = [];
   let current: { title: string; lines: string[] } | null = null;
   for (const raw of lines) {
     const line = raw.trim();
-    const heading = headings.find((h) => line.replace(/^#+\\s*/, "").replace(/:$/, "").toLowerCase() === h.toLowerCase());
+    const heading = headings.find((h) => line.replace(/^#+\s*/, "").replace(/:$/, "").toLowerCase() === h.toLowerCase());
     if (heading) { current = { title: heading, lines: [] }; sections.push(current); }
     else if (current) current.lines.push(raw);
   }
@@ -193,8 +193,8 @@ function SummaryContent({ content }: { content: string }) {
       {expanded ? "Hide details" : "Show details"} <span>{expanded ? "−" : "+"}</span>
     </button>
     {expanded && (hasSections ? <div className="summary-sections">{sections.map((section) => <section className="summary-section" key={section.title}>
-      <h4>{section.title}</h4><ul>{(section.lines.join("\\n").split(/\\r?\\n/).map((line) => line.trim()).filter(Boolean)).map((line, index) =>
-        <li key={index}>{line.replace(/^[-*•]\\s*/, "")}</li>
+      <h4>{section.title}</h4><ul>{(section.lines.join("\n").split(/\r?\n/).map((line) => line.trim()).filter(Boolean)).map((line, index) =>
+        <li key={index}>{line.replace(/^[-*•]\s*/, "")}</li>
       )}</ul>
     </section>)}</div> : <div className="summary-body">{content}</div>)}
   </div>;
