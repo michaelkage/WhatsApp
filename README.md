@@ -192,4 +192,4 @@ To activate it, open GitHub → michaelkage/WhatsApp → Settings → Secrets an
 
 - CRON_SECRET = the exact CRON_SECRET already configured on the Render backend. Do not paste this value into chat. The public Render API URL is already configured in the workflow.
 
-Then open Actions → WhatsApp scheduled automation and run it manually once to verify both endpoints. A missing secret or variable causes the workflow to fail with a clear setup message; no WhatsApp message is sent unless a scheduled item is due.
+After saving the secret, allow the next scheduled run to execute. The dispatcher runs every five minutes and sends only messages you previously scheduled. The workflow intentionally has no manual-run button, to avoid accidentally sending due WhatsApp messages.
