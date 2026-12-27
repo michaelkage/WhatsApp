@@ -1,18 +1,10 @@
 import { generateText } from "ai";
 import { withAIConcurrency } from "./limit.js";
+import { isRetryableAIError } from "./retry-policy.js";
 import { aiConfig, getAIModel } from "./provider.js";
 
 const MAX_PRIMARY_ATTEMPTS = 2;
 const RETRY_BASE_MS = 250;
-
-export function isRetryableAIError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const status = "statusCode" in error && typeof error.statusCode === "number"
-    ? error.statusCode
-    : "status" in error && typeof error.status === "number" ? error.status : undefined;
-  if (status !== undefined) return status === 408 || status === 409 || status === 429 || status >= 500;
-  return /timeout|timed out|temporar|rate.?limit|overloaded|unavailable|ECONNRESET|ECONNREFUSED|EAI_AGAIN|socket hang up/i.test(error.message);
-}
 
 function wait(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.reject(signal.reason);
