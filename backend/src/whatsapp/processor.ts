@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { BufferJSON, type WAMessage } from "@whiskeysockets/baileys";
-import { db } from "../db/index.js";
-import { aiActivity, aiOutputs, automationRules, chats, messages } from "../db/schema.js";
+import { db, pool } from "../db/index.js";
+import { aiActivity, aiOutputs, automationRules, chats, messageJobs, messages } from "../db/schema.js";
 import { draftReply } from "../ai/drafter.js";
 import { summarizeThresholdGroup } from "../ai/summarizer.js";
 import { aiConfig } from "../ai/provider.js";
@@ -32,23 +32,105 @@ function extractMediaDetails(message: WAMessage["message"]): MediaDetails {
     payload: mediaPayload.length <= 12_000 ? mediaPayload : null };
 }
 
-let active = 0;
-const queue: WAMessage[] = [];
-const MAX_QUEUE = 300;
 type GroupInfo = { name: string; canSend: boolean; participantNames: Map<string, string>; expires: number };
 const groupNameCache = new Map<string, GroupInfo>();
+let workerTimer: NodeJS.Timeout | null = null;
+let workerBusy = false;
+let workerDrain: Promise<void> | null = null;
+const WORKER_CONCURRENCY = 3;
+const MAX_JOB_PAYLOAD_BYTES = 512 * 1024;
+const MAX_JOB_ATTEMPTS = 5;
+
 export function enqueueIncomingMessage(message: WAMessage): void {
-  if (queue.length >= MAX_QUEUE) { console.warn("WhatsApp processing queue full; dropping oldest queued event"); queue.shift(); }
-  queue.push(message); drainQueue();
-}
-function drainQueue(): void {
-  while (active < 3 && queue.length) {
-    const next = queue.shift();
-    if (!next) return;
-    active++;
-    void processIncomingMessage(next).catch((error) => console.error("Message worker failed:", error))
-      .finally(() => { active--; drainQueue(); });
+  const id = message.key.id;
+  if (!id || !message.key.remoteJid || message.key.remoteJid === "status@broadcast") return;
+  const payload = JSON.stringify(message, BufferJSON.replacer);
+  if (Buffer.byteLength(payload, "utf8") > MAX_JOB_PAYLOAD_BYTES) {
+    console.error("Incoming WhatsApp event exceeded the durable queue payload limit", { messageId: id });
+    return;
   }
+  void db.insert(messageJobs).values({ id, payload }).onConflictDoNothing()
+    .catch((error) => console.error("Could not persist incoming WhatsApp event", { messageId: id, error }));
+}
+
+async function claimMessageJob(): Promise<{ id: string; payload: string; attempts: number } | null> {
+  const result = await pool.query<{ id: string; payload: string; attempts: number }>(`
+    WITH candidate AS (
+      SELECT id FROM message_jobs
+      WHERE status = 'PENDING' AND available_at <= now()
+      ORDER BY created_at
+      FOR UPDATE SKIP LOCKED
+      LIMIT 1
+    )
+    UPDATE message_jobs AS job
+    SET status = 'PROCESSING', locked_at = now(),
+        attempts = job.attempts + 1, updated_at = now()
+    FROM candidate
+    WHERE job.id = candidate.id
+    RETURNING job.id, job.payload, job.attempts
+  `);
+  return result.rows[0] ?? null;
+}
+
+async function processMessageJob(job: { id: string; payload: string; attempts: number }): Promise<void> {
+  try {
+    const message = JSON.parse(job.payload, BufferJSON.reviver) as WAMessage;
+    await processIncomingMessage(message);
+    await db.update(messageJobs).set({
+      status: "COMPLETED", lockedAt: null, lastError: null, updatedAt: new Date()
+    }).where(eq(messageJobs.id, job.id));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown processing error";
+    const terminal = job.attempts >= MAX_JOB_ATTEMPTS;
+    const delayMs = Math.min(5 * 60_000, 1_000 * 2 ** Math.min(job.attempts, 8));
+    await pool.query(`
+      UPDATE message_jobs
+      SET status = $2,
+          available_at = CASE WHEN $2 = 'PENDING' THEN now() + ($3 * interval '1 millisecond') ELSE available_at END,
+          locked_at = NULL, last_error = $4, updated_at = now()
+      WHERE id = $1
+    `, [job.id, terminal ? "FAILED" : "PENDING", delayMs, message.slice(0, 1000)]);
+    console.error("Durable WhatsApp message job failed", { messageId: job.id, attempt: job.attempts, terminal, error });
+  }
+}
+
+async function drainMessageJobs(): Promise<void> {
+  if (workerBusy) return workerDrain ?? undefined;
+  workerBusy = true;
+  workerDrain = (async () => {
+    try {
+      const jobs: Array<{ id: string; payload: string; attempts: number }> = [];
+      for (let i = 0; i < WORKER_CONCURRENCY; i++) {
+        const job = await claimMessageJob();
+        if (!job) break;
+        jobs.push(job);
+      }
+      await Promise.all(jobs.map(processMessageJob));
+    } finally {
+      workerBusy = false;
+      workerDrain = null;
+    }
+  })();
+  return workerDrain;
+}
+
+export async function startMessageWorker(): Promise<void> {
+  if (workerTimer) return;
+  await pool.query(`
+    UPDATE message_jobs SET status = 'PENDING', locked_at = NULL, updated_at = now()
+    WHERE status = 'PROCESSING' AND locked_at < now() - interval '2 minutes'
+  `);
+  workerTimer = setInterval(() => {
+    void drainMessageJobs().catch((error) => console.error("Message queue poll failed", error));
+  }, 1_000);
+  workerTimer.unref();
+  void drainMessageJobs().catch((error) => console.error("Initial message queue drain failed", error));
+}
+
+export async function stopMessageWorker(): Promise<void> {
+  if (workerTimer) clearInterval(workerTimer);
+  workerTimer = null;
+  if (workerDrain) await workerDrain;
 }
 export async function refreshGroupParticipantNames(jid: string): Promise<boolean> {
   const info = await resolveGroupInfo(jid, true);
@@ -128,7 +210,7 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
       mediaType: media.type, mediaMimeType: media.mimeType, mediaThumbnail: media.thumbnail,
       mediaDuration: media.duration, mediaFileName: media.fileName, mediaPayload: media.payload
     }).onConflictDoNothing().returning({ id: messages.id });
-    if (!inserted.length) return;
+    if (!inserted.length) {\n      const [existingOutput] = await db.select({ id: aiOutputs.id }).from(aiOutputs)\n        .where(and(eq(aiOutputs.triggerMessageId, id), eq(aiOutputs.type, "DRAFT"))).limit(1);\n      if (existingOutput) return;\n    }
     if (fromMe || Date.now() - timestamp.getTime() > MAX_AGE_MS || timestamp.getTime() > Date.now() + 60_000) return;
     const [chat] = await db.select().from(chats).where(eq(chats.jid, jid)).limit(1);
     if (!chat || chat.isMuted) return;
@@ -171,17 +253,20 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
     if (!latestChat || latestChat.isMuted || latestChat.replyMode === "IGNORE") return;
     if (latestChat.replyMode === "AUTO_REPLY") {
       const socket = getSocket();
-      if (!socket) return;
-      await socket.sendPresenceUpdate("composing", jid);
-      await new Promise((resolve) => setTimeout(resolve, 3_500));
-      try { await socket.sendMessage(jid, { text: reply }); }
-      finally { await socket.sendPresenceUpdate("paused", jid).catch(() => undefined); }
+      if (!socket) throw new Error("WhatsApp disconnected before automatic reply delivery.");
       const [output] = await db.insert(aiOutputs).values({
         chatJid: jid, triggerMessageId: id, type: "DRAFT", content: reply,
-        status: "AUTO_SENT", provider: aiConfig.provider, model: aiConfig.model
+        status: "SENDING", provider: aiConfig.provider, model: aiConfig.model
       }).returning({ id: aiOutputs.id });
+      if (!output) return;
+      await socket.sendPresenceUpdate("composing", jid);
+      await new Promise((resolve) => setTimeout(resolve, 3_500));
+      try {
+        await socket.sendMessage(jid, { text: reply });
+        await db.update(aiOutputs).set({ status: "AUTO_SENT" }).where(eq(aiOutputs.id, output.id));
+      } finally { await socket.sendPresenceUpdate("paused", jid).catch(() => undefined); }
       await db.insert(aiActivity).values({
-        chatJid: jid, outputId: output?.id ?? null, triggerMessageId: id, action: "AUTO_SENT",
+        chatJid: jid, outputId: output.id, triggerMessageId: id, action: "AUTO_SENT",
         provider: aiConfig.provider, model: aiConfig.model
       });
     } else {
@@ -194,7 +279,7 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
         provider: aiConfig.provider, model: aiConfig.model
       });
     }
-  } catch (error) { console.error("Message processing failed:", error); }
+  } catch (error) { console.error("Message processing failed:", error); throw error; }
 }
 
 
