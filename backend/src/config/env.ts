@@ -11,7 +11,7 @@ const schema = z.object({
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("warn"),
   WHATSAPP_ENABLED: z.enum(["true", "false"]).default("true").transform((value) => value === "true"),
   AI_PROVIDER: z.enum(["google", "openai", "anthropic"]).default("google"),
-  AI_MODEL: z.string().default("gemini-2.5-flash"),
+  AI_MODEL: z.string().default("gemini-3.5-flash-lite"),
   GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
