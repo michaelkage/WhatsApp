@@ -759,7 +759,7 @@ function VoiceNotePlayer({ src, duration }: { src: string; duration?: number | n
   const [currentTime, setCurrentTime] = useState(0);
   const [actualDuration, setActualDuration] = useState(duration ?? 0);
   const [speed, setSpeed] = useState(1);
-  const bars = useMemo(() => Array.from({ length: 42 }, (_, index) => 22 + Math.round(Math.abs(Math.sin(index * 1.73) * Math.cos(index * 0.37)) * 70), []);
+  const bars = useMemo(() => Array.from({ length: 42 }, (_, index) => 22 + Math.round(Math.abs(Math.sin(index * 1.73) * Math.cos(index * 0.37)) * 70)), []);
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
