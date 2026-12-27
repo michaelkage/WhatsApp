@@ -100,12 +100,13 @@ export default function App() {
       .catch(() => undefined);
   }, [connected, selectedChatJid]);
   useEffect(() => {
-    if (!connected || !selectedChat?.isGroup || avatarUrls[selectedChat.jid]) return;
-    const jid = encodeURIComponent(selectedChat.jid);
+    const activeChat = chats.find((chat) => chat.jid === selectedChatJid);
+    if (!connected || !activeChat?.isGroup || avatarUrls[activeChat.jid]) return;
+    const jid = encodeURIComponent(activeChat.jid);
     void api<{ url: string | null }>(`/api/chats/${jid}/avatar`)
-      .then(({ url }) => { if (url) setAvatarUrls((current) => ({ ...current, [selectedChat.jid]: url })); })
+      .then(({ url }) => { if (url) setAvatarUrls((current) => ({ ...current, [activeChat.jid]: url })); })
       .catch(() => undefined);
-  }, [connected, selectedChat?.jid, selectedChat?.isGroup, avatarUrls]);
+  }, [connected, selectedChatJid, chats, avatarUrls]);
   useEffect(() => {
     if (!connected || tab !== "summaries") return;
     const timer = window.setTimeout(() => {
