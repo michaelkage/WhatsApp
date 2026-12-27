@@ -246,9 +246,9 @@ After saving the secret, allow the next scheduled run to execute. The dispatcher
 
 ## Inbox navigation and workspace presentation
 
-- The chat list is divided into **Unread**, **Groups**, and **Chats** sections. Unread conversations appear once in the Unread section; after opening a conversation, its local unread marker clears and it moves into its normal Groups or Chats section. Groups are separated from direct conversations.
+- The **Chats** inbox is divided into **Unread**, **Groups**, and direct **Chats** sections. Unread conversations appear once in Unread; after opening a conversation, its local unread marker clears and it moves into Groups or Chats. **Archived** and **Muted** are separate inbox filters and show their own conversation lists.
 - Local read state is recorded whenever a conversation is opened, even when automatic WhatsApp read receipts are disabled. That privacy setting controls only whether the dashboard sends a receipt back to WhatsApp.
 - Initial workspace loading and initial connection failures use a full-screen gate with a retry action; the rest of the dashboard is not shown until the workspace data is ready.
-- AI provider diagnostics are located under the workspace Settings panel rather than the main header.
-- The dashboard uses the Phosphor React icon library and Animate.css motion utilities, with reduced-motion preferences respected.
+- AI provider diagnostics, account management, privacy, connected devices and system status are grouped under Settings. The main header keeps only the account selector, connection state, Settings and refresh controls; the large connection/pairing panel is shown only while WhatsApp is not connected.
+- The dashboard uses the Phosphor React icon library and Animate.css motion utilities, plus short CSS transitions for taps, navigation, conversation entry and inbox sections. Reduced-motion preferences are respected.
 - AI-generated replies include a **Quote original in WhatsApp** toggle. Users can send the generated text as a quoted reply or as a normal standalone message. The quote choice is included in the send idempotency identity.
