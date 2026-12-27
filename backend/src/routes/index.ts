@@ -1,6 +1,5 @@
 import type { FastifyInstance } from "fastify";
 import { and, asc, desc, eq, gt, ilike, lte, lt, ne, or, sql } from "drizzle-orm";
-import { randomUUID } from "node:crypto";
 import { BufferJSON, downloadContentFromMessage } from "@whiskeysockets/baileys";
 import { z } from "zod";
 import { db } from "../db/index.js";
@@ -12,6 +11,7 @@ import { getGroupSendPermission, getSocket, getWhatsAppStatus, logoutWhatsApp, r
 import { pruneOldMessages } from "../services/cleanup.js";
 import { refreshGroupParticipantNames } from "../whatsapp/processor.js";
 import { evaluateSendPolicy } from "../whatsapp/send-policy.js";
+import { sendOutboundMessage } from "../whatsapp/outbound.js";
 import { authenticateApiRequest, registerAuthRoutes, safeEqual } from "./auth.js";
 
 function nextScheduledOccurrence(previous: Date, recurrence: string): Date {
@@ -387,26 +387,21 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         ...(chat.isGroup && !quotedMessage.fromMe ? { participant: quotedMessage.senderJid } : {}) },
         message: { conversation: quotedMessage.content } };
     }
-    let sent;
-    try {
-      sent = await socket.sendMessage(params.data.jid, { text: body.data.content }, quoted ? { quoted: quoted as never } : undefined);
-    } catch (error) {
-      request.log.error({ err: error }, "Manual WhatsApp message send failed");
-      return reply.code(502).send({ error: "WhatsApp could not send this message. Check your connection and try again." });
+    const idempotencyKey = request.headers["idempotency-key"];
+    if (typeof idempotencyKey !== "string") {
+      return reply.code(400).send({ error: "Message request ID is missing. Refresh the composer and try again." });
     }
-    const timestamp = new Date();
-    const id = sent?.key?.id || `local-${randomUUID()}`;
-    try {
-      await db.insert(messages).values({
-        id, chatJid: params.data.jid, senderJid: socket.user?.id ?? params.data.jid,
-        senderName: "You", content: body.data.content, fromMe: true, timestamp
-      }).onConflictDoNothing();
-      await db.update(chats).set({ lastMessageAt: timestamp }).where(eq(chats.jid, params.data.jid));
-      return { success: true, saved: true, id, timestamp };
-    } catch (error) {
-      request.log.error({ err: error, messageId: id }, "Message sent but local history persistence failed");
-      return { success: true, saved: false, id, timestamp };
+    const delivery = await sendOutboundMessage(socket, {
+      idempotencyKey, chatJid: params.data.jid, content: body.data.content,
+      source: "MANUAL", quoted
+    });
+    if (delivery.status === "SENT") {
+      return { success: true, saved: delivery.saved !== false, id: delivery.messageId, duplicate: delivery.duplicate === true };
     }
+    if (delivery.status === "NOT_CONNECTED") return reply.code(503).send({ error: delivery.error });
+    if (delivery.status === "UNCERTAIN") return reply.code(409).send({ error: delivery.error, delivery: "UNCERTAIN" });
+    if (delivery.status === "PROCESSING") return reply.code(409).send({ error: "This message is already being submitted. Wait for its result." });
+    return reply.code(409).send({ error: delivery.error ?? "This message request conflicts with an earlier send." });
   });
   app.post("/api/chats/:jid/messages/:messageId/generate-reply", async (request, reply) => {
     const params = z.object({ jid: z.string().min(3).max(180), messageId: z.string().min(1).max(200) }).safeParse(request.params);
