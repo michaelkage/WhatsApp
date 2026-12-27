@@ -1,6 +1,6 @@
 # WhatsApp Control Workspace
 
-A private control panel for a WhatsApp account, built with Baileys, Fastify, Neon PostgreSQL and a separate React PWA. AI is optional: the platform focuses on message history, per-chat automation rules, scheduled operations and multi-device dashboard access. New chats default to **DRAFT_ONLY**: suggestions are saved for approval and never sent automatically. **AUTO_REPLY** must be enabled per chat.
+A private control panel for a WhatsApp account, built with Baileys, Fastify, Neon PostgreSQL and a separate React PWA. AI is one capability alongside message history, per-chat automation rules, scheduled operations and multi-device dashboard access. New chats default to **DRAFT_ONLY**: suggestions are saved for approval and never sent automatically. **AUTO_REPLY** must be enabled per chat.
 
 ## Architecture
 
@@ -113,7 +113,7 @@ The product is a WhatsApp control workspace, not an AI-only chatbot. The intende
 - **Connection:** phone-number pairing, QR fallback, session status and recovery.
 - **Message history:** searchable text archive with a seven-day retention window.
 - **Automation:** per-chat draft, auto-reply and ignore rules; scheduled messages and reusable triggers are planned next.
-- **Intelligence:** optional AI drafts, provider choice and group summaries.
+- **Intelligence:** AI drafts, provider choice and group summaries.
 - **Access:** responsive PWA that can be opened from multiple browsers/devices using the same private credentials. Team accounts and role-based access are future work.
 
 Scheduled messages are not implemented yet. They should use a durable Neon-backed queue and a scheduler/cron dispatcher, not browser timers or in-memory jobs. Multiple dashboard devices do not mean multiple independent Baileys sessions; one backend owns the linked WhatsApp companion session.
