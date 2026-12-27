@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUpRight, Check, Copy, Database, ExternalLink, KeyRound, Rocket, Server, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowUpRight, Copy, Database, ExternalLink, KeyRound, Rocket, Server, ShieldCheck, Sparkles } from "lucide-react";
 
 type Props = {
   backend: string;
