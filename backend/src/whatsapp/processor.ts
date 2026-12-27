@@ -37,6 +37,7 @@ const groupNameCache = new Map<string, GroupInfo>();
 let workerTimer: NodeJS.Timeout | null = null;
 let workerBusy = false;
 let workerDrain: Promise<void> | null = null;
+let lastJobCleanupAt = 0;
 const WORKER_CONCURRENCY = 3;
 const MAX_JOB_PAYLOAD_BYTES = 512 * 1024;
 const MAX_JOB_ATTEMPTS = 5;
@@ -96,6 +97,10 @@ async function processMessageJob(job: { id: string; payload: string; attempts: n
 
 async function drainMessageJobs(): Promise<void> {
   if (!getSocket()) return;
+  if (Date.now() - lastJobCleanupAt > 6 * 60 * 60_000) {
+    lastJobCleanupAt = Date.now();
+    await pool.query(`DELETE FROM message_jobs WHERE (status = 'COMPLETED' AND updated_at < now() - interval '7 days') OR (status = 'FAILED' AND updated_at < now() - interval '30 days')`);
+  }
   if (workerBusy) return workerDrain ?? undefined;
   workerBusy = true;
   workerDrain = (async () => {
