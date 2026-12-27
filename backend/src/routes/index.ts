@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { and, asc, desc, eq, ilike, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, lte, ne, or, sql } from "drizzle-orm";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { db } from "../db/index.js";
@@ -8,7 +8,7 @@ import { draftReply } from "../ai/drafter.js";
 import { generateText } from "ai";
 import { aiConfig, getAIModel } from "../ai/provider.js";
 import { summarizeEligibleGroups, summarizeGroup } from "../ai/summarizer.js";
-import { getSocket, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, startWhatsApp } from "../whatsapp/socket.js";
+import { getGroupSendPermission, getSocket, getStatusWatcherEnabled, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, setStatusWatcherEnabled, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
 
 function nextScheduledOccurrence(previous: Date, recurrence: string): Date {
@@ -42,6 +42,13 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     await auth(request, reply);
   });
   app.get("/api/whatsapp/status", async () => getWhatsAppStatus());
+  app.get("/api/settings/status-watcher", async () => ({ enabled: getStatusWatcherEnabled() }));
+  app.patch("/api/settings/status-watcher", async (request, reply) => {
+    const body = z.object({ enabled: z.boolean() }).safeParse(request.body);
+    if (!body.success) return reply.code(400).send({ error: "Choose whether this account should automatically view statuses." });
+    await setStatusWatcherEnabled(body.data.enabled);
+    return { enabled: body.data.enabled };
+  });
   app.post("/api/whatsapp/connect", async () => { await startWhatsApp(); return getWhatsAppStatus(); });
   app.post("/api/whatsapp/pair-code", async (request, reply) => {
     const parsed = z.object({ phoneNumber: z.string().min(8).max(24) }).safeParse(request.body);
@@ -77,7 +84,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       .where(where ? and(where, eq(chats.isMuted, false)) : eq(chats.isMuted, false)).orderBy(desc(messages.timestamp)).limit(query.limit);
   });
   app.get("/api/chats", async () => db.select({
-    jid: chats.jid, name: chats.name, isGroup: chats.isGroup, replyMode: chats.replyMode,
+    jid: chats.jid, name: chats.name, isGroup: chats.isGroup, canSend: chats.canSend, replyMode: chats.replyMode,
     lastMessagePreview: sql<string | null>`(select ${messages.content} from messages where ${messages.chatJid} = ${chats.jid} order by ${messages.timestamp} desc limit 1)`,
     lastMessageSenderName: sql<string | null>`(select ${messages.senderName} from messages where ${messages.chatJid} = ${chats.jid} order by ${messages.timestamp} desc limit 1)`,
     lastMessageFromMe: sql<boolean | null>`(select ${messages.fromMe} from messages where ${messages.chatJid} = ${chats.jid} order by ${messages.timestamp} desc limit 1)`,
@@ -110,8 +117,38 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.post("/api/chats/:jid/read", async (request, reply) => {
     const params = jidParams.safeParse(request.params);
     if (!params.success) return reply.code(400).send({ error: "Invalid chat" });
+    const [chat] = await db.select({ lastReadAt: chats.lastReadAt }).from(chats).where(eq(chats.jid, params.data.jid)).limit(1);
+    if (!chat) return reply.code(404).send({ error: "Chat not found" });
+    const filters = [eq(messages.chatJid, params.data.jid), eq(messages.fromMe, false)];
+    if (chat.lastReadAt) filters.push(gt(messages.timestamp, chat.lastReadAt));
+    const unread = await db.select({ id: messages.id, senderJid: messages.senderJid }).from(messages)
+      .where(and(...filters)).orderBy(asc(messages.timestamp)).limit(200);
+    const current = getSocket();
+    let whatsappRead = false;
+    if (current) {
+      if (unread.length) await current.readMessages(unread.map((message) => ({
+        remoteJid: params.data.jid, id: message.id, fromMe: false,
+        ...(params.data.jid.endsWith("@g.us") ? { participant: message.senderJid } : {})
+      })));
+      whatsappRead = true;
+    }
     await db.update(chats).set({ lastReadAt: new Date() }).where(eq(chats.jid, params.data.jid));
-    return { success: true };
+    return { success: true, whatsappRead, readCount: unread.length };
+  });
+  app.get("/api/chats/:jid/permissions", async (request, reply) => {
+    const params = jidParams.safeParse(request.params);
+    if (!params.success) return reply.code(400).send({ error: "Invalid chat" });
+    const [chat] = await db.select({ isGroup: chats.isGroup }).from(chats).where(eq(chats.jid, params.data.jid)).limit(1);
+    if (!chat) return reply.code(404).send({ error: "Chat not found" });
+    if (!chat.isGroup) return { canSend: true };
+    try {
+      const canSend = await getGroupSendPermission(params.data.jid);
+      await db.update(chats).set({ canSend }).where(eq(chats.jid, params.data.jid));
+      return { canSend };
+    } catch (error) {
+      request.log.warn({ err: error }, "Could not refresh group send permission");
+      return reply.code(503).send({ error: "Could not verify this group's sending permissions. Try again shortly." });
+    }
   });
   app.get("/api/chats/:jid/messages", async (request, reply) => {
     const params = jidParams.safeParse(request.params);
@@ -143,7 +180,6 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         key: { remoteJid: params.data.jid, id: message.id, fromMe: message.fromMe,
           ...(params.data.jid.endsWith("@g.us") && !message.fromMe ? { participant: message.senderJid } : {}) }
       } });
-      await db.insert(aiActivity).values({ chatJid: params.data.jid, action: "MESSAGE_REACTION_SENT", detail: body.data.emoji });
       return { success: true };
     } catch (error) {
       request.log.error({ err: error }, "WhatsApp reaction failed");
@@ -165,15 +201,30 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   });
   app.post("/api/chats/:jid/messages", async (request, reply) => {
     const params = jidParams.safeParse(request.params);
-    const body = z.object({ content: z.string().trim().min(1).max(4000) }).safeParse(request.body);
+    const body = z.object({ content: z.string().trim().min(1).max(4000), quotedMessageId: z.string().min(1).max(200).optional() }).safeParse(request.body);
     if (!params.success || !body.success) return reply.code(400).send({ error: "Enter a message of up to 4,000 characters." });
-    const [chat] = await db.select({ name: chats.name }).from(chats).where(eq(chats.jid, params.data.jid)).limit(1);
+    const [chat] = await db.select({ name: chats.name, isGroup: chats.isGroup }).from(chats).where(eq(chats.jid, params.data.jid)).limit(1);
     if (!chat) return reply.code(404).send({ error: "Chat not found" });
+    if (chat.isGroup) {
+      try {
+        const canSend = await getGroupSendPermission(params.data.jid);
+        await db.update(chats).set({ canSend }).where(eq(chats.jid, params.data.jid));
+        if (!canSend) return reply.code(403).send({ error: "Only group admins can send messages in this group." });
+      } catch { return reply.code(503).send({ error: "Could not verify this group's sending permissions. Try again shortly." }); }
+    }
     const socket = getSocket();
     if (!socket) return reply.code(503).send({ error: "WhatsApp is not connected" });
+    let quoted: { key: Record<string, unknown>; message: { conversation: string } } | undefined;
+    if (body.data.quotedMessageId) {
+      const [quotedMessage] = await db.select().from(messages).where(and(eq(messages.chatJid, params.data.jid), eq(messages.id, body.data.quotedMessageId))).limit(1);
+      if (!quotedMessage) return reply.code(404).send({ error: "The message you are replying to could not be found." });
+      quoted = { key: { remoteJid: params.data.jid, id: quotedMessage.id, fromMe: quotedMessage.fromMe,
+        ...(chat.isGroup && !quotedMessage.fromMe ? { participant: quotedMessage.senderJid } : {}) },
+        message: { conversation: quotedMessage.content } };
+    }
     let sent;
     try {
-      sent = await socket.sendMessage(params.data.jid, { text: body.data.content });
+      sent = await socket.sendMessage(params.data.jid, { text: body.data.content }, quoted ? { quoted: quoted as never } : undefined);
     } catch (error) {
       request.log.error({ err: error }, "Manual WhatsApp message send failed");
       return reply.code(502).send({ error: "WhatsApp could not send this message. Check your connection and try again." });
@@ -190,6 +241,44 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     } catch (error) {
       request.log.error({ err: error, messageId: id }, "Message sent but local history persistence failed");
       return { success: true, saved: false, id, timestamp };
+    }
+  });
+  app.post("/api/chats/:jid/messages/:messageId/generate-reply", async (request, reply) => {
+    const params = z.object({ jid: z.string().min(3).max(180), messageId: z.string().min(1).max(200) }).safeParse(request.params);
+    if (!params.success) return reply.code(400).send({ error: "Invalid message." });
+    const [chat] = await db.select({ isGroup: chats.isGroup }).from(chats).where(eq(chats.jid, params.data.jid)).limit(1);
+    if (!chat) return reply.code(404).send({ error: "Chat not found." });
+    if (chat.isGroup) return reply.code(403).send({ error: "AI reply generation is disabled in group chats." });
+    const [trigger] = await db.select().from(messages).where(and(eq(messages.chatJid, params.data.jid), eq(messages.id, params.data.messageId))).limit(1);
+    if (!trigger) return reply.code(404).send({ error: "Message not found." });
+    if (trigger.fromMe) return reply.code(403).send({ error: "A reply can only be generated for a message sent to you." });
+    try { return { content: await draftReply(params.data.jid, trigger.content, trigger.id) }; }
+    catch (error) { request.log.error({ err: error }, "Contextual reply generation failed"); return reply.code(502).send({ error: "Could not generate a reply. Try again." }); }
+  });
+  app.delete("/api/chats/:jid/messages/:messageId", async (request, reply) => {
+    const params = z.object({ jid: z.string().min(3).max(180), messageId: z.string().min(1).max(200) }).safeParse(request.params);
+    const body = z.object({ scope: z.enum(["me", "everyone"]) }).safeParse(request.body);
+    if (!params.success || !body.success) return reply.code(400).send({ error: "Choose where to delete this message." });
+    const [message] = await db.select().from(messages).where(and(eq(messages.chatJid, params.data.jid), eq(messages.id, params.data.messageId))).limit(1);
+    if (!message) return reply.code(404).send({ error: "Message not found." });
+    if (body.data.scope === "everyone" && !message.fromMe) return reply.code(403).send({ error: "You can only delete your own messages for everyone." });
+    const socket = getSocket();
+    if (!socket) return reply.code(503).send({ error: "WhatsApp is not connected." });
+    const key = { remoteJid: params.data.jid, id: message.id, fromMe: message.fromMe,
+      ...(params.data.jid.endsWith("@g.us") && !message.fromMe ? { participant: message.senderJid } : {}) };
+    try {
+      if (body.data.scope === "everyone") {
+        await socket.sendMessage(params.data.jid, { delete: key });
+        await db.update(messages).set({ content: "[Message deleted]", mediaType: null, mediaMimeType: null, mediaThumbnail: null, mediaDuration: null, mediaFileName: null })
+          .where(and(eq(messages.chatJid, params.data.jid), eq(messages.id, params.data.messageId)));
+      } else {
+        await socket.chatModify({ deleteForMe: { key, deleteMedia: true, timestamp: Math.floor(message.timestamp.getTime() / 1000) } }, params.data.jid);
+        await db.delete(messages).where(and(eq(messages.chatJid, params.data.jid), eq(messages.id, params.data.messageId)));
+      }
+      return { success: true, scope: body.data.scope };
+    } catch (error) {
+      request.log.error({ err: error }, "WhatsApp message deletion failed");
+      return reply.code(502).send({ error: "WhatsApp could not delete this message. Check the conversation and try again." });
     }
   });
   app.delete("/api/chats/:jid/cleanup", async (request, reply) => {
@@ -255,8 +344,12 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (sendAt.getTime() < Date.now() + 10_000 || sendAt.getTime() > Date.now() + 365 * 86_400_000) {
       return reply.code(400).send({ error: "Scheduled time must be at least 10 seconds from now and within one year." });
     }
-    const [chat] = await db.select({ jid: chats.jid }).from(chats).where(eq(chats.jid, body.data.chatJid)).limit(1);
+    const [chat] = await db.select({ jid: chats.jid, isGroup: chats.isGroup }).from(chats).where(eq(chats.jid, body.data.chatJid)).limit(1);
     if (!chat) return reply.code(404).send({ error: "Chat not found." });
+    if (chat.isGroup) {
+      try { if (!await getGroupSendPermission(chat.jid)) return reply.code(403).send({ error: "Only group admins can schedule messages in this group." }); }
+      catch { return reply.code(503).send({ error: "Could not verify this group's sending permissions." }); }
+    }
     const [created] = await db.insert(scheduledMessages).values({
       chatJid: chat.jid, content: body.data.content, sendAt,
       recurrence: body.data.recurrence === "NONE" ? null : body.data.recurrence
@@ -471,6 +564,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         .returning();
       if (!claimed) continue;
       try {
+        if (claimed.chatJid.endsWith("@g.us") && !await getGroupSendPermission(claimed.chatJid)) throw new Error("Only group admins can send messages in this group.");
         await socket.sendMessage(claimed.chatJid, { text: claimed.content });
         if (claimed.recurrence) {
           const next = nextScheduledOccurrence(claimed.sendAt, claimed.recurrence);
