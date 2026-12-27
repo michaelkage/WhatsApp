@@ -71,9 +71,9 @@ function scheduleReconnect(): void {
   reconnectTimer.unref();
 }
 export async function requestPairingCode(phoneNumber: string): Promise<string> {
-  const digits = phoneNumber.replace(/\\D/g, "");
+  const digits = phoneNumber.replace(/\D/g, "");
   if (digits.length < 8 || digits.length > 15) throw new Error("Enter a valid international phone number, including country code.");
-  if (state === "connected") throw new Error("WhatsApp is already linked.");
+  if (getWhatsAppStatus().state === "connected") throw new Error("WhatsApp is already linked.");
   if (pairingRequest) return pairingRequest;
   if (pairingRequestedAt && Date.now() - pairingRequestedAt < PAIRING_CODE_TTL_MS) {
     throw new Error("A pairing code was already requested. Use that code or wait 60 seconds before requesting another.");
@@ -86,8 +86,8 @@ export async function requestPairingCode(phoneNumber: string): Promise<string> {
     // Baileys must finish opening its socket and emit the pairing QR state
     // before requestPairingCode can safely send its pairing query.
     while (Date.now() < deadline) {
-      if (state === "connected") throw new Error("WhatsApp is already linked.");
-      if (socket && (state === "qr_ready" || pairingRequestedAt > 0)) break;
+      if (getWhatsAppStatus().state === "connected") throw new Error("WhatsApp is already linked.");
+      if (socket && (getWhatsAppStatus().state === "qr_ready" || pairingRequestedAt > 0)) break;
       if (!socket && !starting && !stopping && !reconnectTimer) await startWhatsApp();
       await new Promise((resolve) => setTimeout(resolve, 150));
     }
