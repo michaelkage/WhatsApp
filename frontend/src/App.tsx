@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
-  Activity as ActivityIcon, Check, ChevronRight, CircleHelp, FileText, History as HistoryIcon, KeyRound,
+  Activity as ActivityIcon, Check, CircleHelp, FileText, History as HistoryIcon,
   LogOut, MessageCircle, MessageSquareText, RefreshCw, Search, Send,
   Settings2, ShieldCheck, Smartphone, Sparkles, Wifi, X, LoaderCircle, Download
 } from "lucide-react";
