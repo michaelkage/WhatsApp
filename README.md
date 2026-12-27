@@ -132,7 +132,7 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 - `POST /api/chats/:jid/read`
 - `GET /api/chats/:jid/messages?q=search&limit=200` (messages scoped to one conversation)
 - `GET /api/chats/:jid/avatar` (on-demand WhatsApp group profile picture)
-- `POST /api/chats/:jid/messages` (send a manually written text message, optionally quoting a message ID)
+- `POST /api/chats/:jid/messages` (send a manually written text message, optionally quoting a message ID; requires an `Idempotency-Key` header)
 - `POST /api/chats/:jid/messages/:messageId/generate-reply` (generate a contextual reply draft for an incoming direct message)
 - `DELETE /api/chats/:jid/messages/:messageId` (delete for me or, for your own messages, request delete for everyone)
 - `DELETE /api/chats/:jid/cleanup` (remove only this app's local chat data; never changes WhatsApp)
@@ -163,7 +163,7 @@ The product is a WhatsApp control workspace, not an AI-only chatbot. The default
 - **Intelligence:** AI drafts, provider choice and group summaries.
 - **Access:** responsive PWA that can be opened from multiple browsers/devices using the same private credentials. Team accounts and role-based access are future work.
 
-Scheduled messages use a durable PostgreSQL queue and an external cron dispatcher, not browser timers or in-memory jobs. Configure the dispatcher cron at one-minute intervals. Every manual send, approved AI reply, automatic reply and scheduled send also receives a durable outbound-delivery record with an idempotency key. Repeated requests with the same key return the recorded result instead of sending twice. If the WhatsApp call or process ends with an unknown result, the message is marked **Uncertain** and is never automatically resent; check the WhatsApp conversation before taking action. The System status panel lists these messages. Successful send receipts are retained for 30 days; uncertain records remain until the operator handles them. Keyword rules only create drafts for individual chats; they do not bypass the normal approval flow. Multiple dashboard devices do not mean multiple independent Baileys sessions; one backend owns the linked WhatsApp companion session.
+Scheduled messages use a durable PostgreSQL queue and an external cron dispatcher, not browser timers or in-memory jobs. Configure the dispatcher cron at one-minute intervals. Every manual send, approved AI reply, automatic reply and scheduled send also receives a durable outbound-delivery record with an idempotency key. Repeated requests with the same key return the recorded result instead of sending twice. If the WhatsApp call or process ends with an unknown result, the message is marked **Uncertain** and is never automatically resent; check the WhatsApp conversation before taking action. The System status panel lists these messages. Successful send receipts are retained for 30 days; uncertain records remain visible for operator review. Keyword rules only create drafts for individual chats; they do not bypass the normal approval flow. Multiple dashboard devices do not mean multiple independent Baileys sessions; one backend owns the linked WhatsApp companion session.
 
 ## Safety and operational notes
 
@@ -178,7 +178,7 @@ Scheduled messages use a durable PostgreSQL queue and an external cron dispatche
 
 ### Recurrence, conditional rules, reactions and media previews
 
-- Scheduled messages can repeat daily, weekly or monthly. The dispatcher advances the next run only after a successful send; a failed send is surfaced as failed and does not silently skip to the next recurrence.
+- Scheduled messages can repeat daily, weekly or monthly. The dispatcher advances the next run only after a confirmed successful send; a pre-submit failure is surfaced as failed, while an interrupted or ambiguous send is marked uncertain and is not automatically repeated.
 - Individual-chat keyword rules support contains, exact-message and starts-with matching, optional case sensitivity, and an optional sender-name condition. Matches create drafts for approval; group reply automation remains disabled.
 - Hold a message on touch devices or right-click on desktop to open its actions: direct reply, contextual AI reply for incoming one-to-one messages, quick reactions, Delete for me, and Delete for everyone on your own messages. Reactions are sent directly without an AI call or the global progress overlay.
 - The conversation composer supports real quoted replies; the outgoing WhatsApp message references the selected original message.
