@@ -694,3 +694,55 @@ button, .primary, .secondary, .quiet-btn, .text-btn { touch-action: manipulation
 @keyframes workspace-loading { 0% { transform:translateX(-120%); } 100% { transform:translateX(330%); } }
 @media(max-width:650px) { .workspace-gate-card { padding:30px 20px; border-radius:18px; } .ai-settings-panel { grid-template-columns:auto minmax(0,1fr); } .ai-settings-panel>.primary { grid-column:1/-1; width:100%; } }
 @media(prefers-reduced-motion:reduce) { .chat-list-section,.workspace-gate-pulse,.workspace-gate-track span { animation:none!important; } .chat-list-item .chat-avatar { transition:none; } }
+
+
+/* Cleaner workspace chrome and deliberate, touch-friendly motion. */
+.connection-panel-hidden { display:none; }
+.topbar { align-items:center; margin-bottom:20px; }
+.top-actions { gap:8px; }
+.account-switcher { max-width:150px; min-width:112px; height:34px; }
+.header-settings-btn { color:#b8e9c7; border-color:#355441; background:#142219; }
+.header-settings-btn:hover { color:#d8ffe3; background:#203729; }
+.chat-filters { display:flex; align-items:center; gap:5px; width:max-content; max-width:100%; padding:4px; margin:0 0 12px; border:1px solid #26372d; border-radius:9px; background:#0d1510; }
+.chat-filters button { display:inline-flex; align-items:center; gap:7px; min-height:32px; padding:6px 11px; border:1px solid transparent; border-radius:6px; background:transparent; color:#8fa196; font-size:10px; transition:color .18s ease,background .18s ease,border-color .18s ease,transform .18s ease; }
+.chat-filters button span { color:#71877a; font:9px "DM Mono",monospace; }
+.chat-filters button.selected { border-color:#355441; background:#1b2d22; color:#c6f5d2; }
+.chat-filters button.selected span { color:#a5dfb7; }
+.chat-list-item { animation:chat-item-enter .24s ease both; transition:background .18s ease,transform .18s ease,box-shadow .18s ease; }
+.chat-list-item:hover { transform:translateX(2px); }
+.chat-list-item:active { transform:scale(.99); }
+.chat-list-section-title { animation:chat-section-title-in .22s ease both; }
+.content { animation:workspace-view-enter .26s cubic-bezier(.2,.75,.25,1) both; }
+.chat-conversation-pane { animation:conversation-enter .24s cubic-bezier(.2,.75,.25,1) both; }
+.conversation-tabs button { transition:background .18s ease,color .18s ease,transform .18s ease; }
+.conversation-tabs button:active { transform:scale(.96); }
+button { transition:background-color .16s ease,border-color .16s ease,color .16s ease,box-shadow .16s ease,transform .16s ease; }
+button:active:not(:disabled) { transform:scale(.97); }
+.nav-item { transition:background .18s ease,color .18s ease,transform .18s ease; }
+.nav-item:active:not(:disabled) { transform:translateX(2px) scale(.99); }
+.modal-backdrop { animation:modal-backdrop-in .18s ease both; }
+.account-manager-modal,.status-people-modal,.device-sessions-modal,.system-diagnostics-modal { transform-origin:center; }
+@keyframes workspace-view-enter { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+@keyframes conversation-enter { from { opacity:0; transform:translateX(8px); } to { opacity:1; transform:translateX(0); } }
+@keyframes chat-item-enter { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:translateY(0); } }
+@keyframes chat-section-title-in { from { opacity:0; } to { opacity:1; } }
+@keyframes modal-backdrop-in { from { opacity:0; } to { opacity:1; } }
+@media(max-width:900px) {
+  .topbar { gap:10px; }
+  .topbar h1 { font-size:22px; }
+  .top-actions { gap:6px; }
+}
+@media(max-width:650px) {
+  .topbar { align-items:flex-start; margin-bottom:15px; }
+  .topbar h1 { font-size:20px; }
+  .top-actions { flex:0 0 auto; gap:5px; }
+  .top-actions .connection { padding:7px 8px; font-size:8px; }
+  .account-switcher { width:105px; min-width:0; max-width:105px; padding:0 5px; font-size:9px; }
+  .top-actions .icon-btn { width:32px; height:32px; }
+  .chat-filters { width:100%; }
+  .chat-filters button { flex:1; justify-content:center; padding-inline:7px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .content,.chat-conversation-pane,.chat-list-item,.chat-list-section-title,.modal-backdrop { animation:none!important; }
+  button,.chat-list-item,.nav-item,.conversation-tabs button { transition:none!important; }
+}
