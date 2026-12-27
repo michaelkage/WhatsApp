@@ -56,8 +56,6 @@ export default function App() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
-  const [expanded, setExpanded] = useState<string | null>(null);
-  const [chatSettingsOpen, setChatSettingsOpen] = useState(false);
   const [promptDraft, setPromptDraft] = useState("");
   const [thresholdDraft, setThresholdDraft] = useState("30");
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
@@ -185,7 +183,7 @@ export default function App() {
     await api(`/api/chats/${encodeURIComponent(chat.jid)}`, {
       method: "PATCH", body: JSON.stringify({ customPrompt: promptDraft.trim() || null, autoSummaryThreshold: Math.max(5, Math.min(500, Number(thresholdDraft) || 30)) })
     });
-    setExpanded(null); notify("Chat settings saved.");
+    notify("Chat settings saved.");
   };
   return <div className="app-shell">
     <aside className="sidebar">
