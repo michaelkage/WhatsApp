@@ -86,13 +86,19 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     return { success: true, whatsappSessionPreserved: true };
   });
   app.get("/api/operations/queue", async () => {
-    const jobs = await db.select({
-      status: messageJobs.status,
-      count: sql<number>`count(*)::int`
-    }).from(messageJobs).groupBy(messageJobs.status);
+    const [jobs, outbound] = await Promise.all([
+      db.select({
+        status: messageJobs.status,
+        count: sql<number>`count(*)::int`
+      }).from(messageJobs).groupBy(messageJobs.status),
+      db.select({
+        status: outboundMessages.status,
+        count: sql<number>`count(*)::int`
+      }).from(outboundMessages).groupBy(outboundMessages.status)
+    ]);
     const memory = process.memoryUsage();
     return {
-      jobs,
+      jobs, outbound,
       uptimeSeconds: Math.floor(process.uptime()),
       memoryMb: {
         rss: Math.round(memory.rss / 1024 / 1024),
