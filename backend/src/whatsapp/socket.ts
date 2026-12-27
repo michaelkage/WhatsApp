@@ -23,7 +23,9 @@ export async function startWhatsApp(): Promise<void> {
   starting = true; state = "connecting";
   try {
     const { state: auth, saveCreds } = await useNeonAuthState();
+    if (stopping || manualLogout) return;
     await saveCreds();
+    if (stopping || manualLogout) return;
     const sock = makeWASocket({
       auth, logger, browser: Browsers.ubuntu("Chrome"),
       syncFullHistory: false, markOnlineOnConnect: false, emitOwnEvents: false,

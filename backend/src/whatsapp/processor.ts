@@ -37,13 +37,14 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
   const jid = message.key.remoteJid;
   const id = message.key.id;
   if (!jid || !id || jid === "status@broadcast") return;
+  const isGroup = jid.endsWith("@g.us");
+  if (!isGroup && !jid.endsWith("@s.whatsapp.net") && !jid.endsWith("@lid")) return;
   const content = extractMessageText(message.message);
   if (!content) return;
   const fromMe = message.key.fromMe === true;
   const senderJid = message.key.participant ?? jid;
   const senderName = message.pushName?.trim() || senderJid.split("@")[0] || "Unknown";
   const timestamp = new Date(messageTimestampSeconds(message) * 1000);
-  const isGroup = jid.endsWith("@g.us");
   try {
     let chatName = senderName;
     if (isGroup) { try { chatName = await resolveGroupName(jid); } catch { chatName = `Group · ${jid.split("@")[0]}`; } }
