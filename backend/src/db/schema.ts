@@ -11,7 +11,10 @@ export const chats = pgTable("chats", {
   autoSummaryThreshold: integer("auto_summary_threshold").notNull().default(30),
   customPrompt: text("custom_prompt"),
   lastMessageAt: timestamp("last_message_at", { withTimezone: true }),
-  lastReadAt: timestamp("last_read_at", { withTimezone: true })
+  lastReadAt: timestamp("last_read_at", { withTimezone: true }),
+  isArchived: boolean("is_archived").notNull().default(false),
+  isMuted: boolean("is_muted").notNull().default(false),
+  digestEnabled: boolean("digest_enabled").notNull().default(true)
 }, (t) => [
   index("chats_last_message_idx").on(t.lastMessageAt),
   check("chats_reply_mode_check", sql`${t.replyMode} in ('DRAFT_ONLY','AUTO_REPLY','IGNORE')`),
