@@ -3,10 +3,12 @@ services:
     name: whatsapp-assistant-api
     runtime: node
     plan: free
+    region: ohio
     rootDir: backend
     buildCommand: npm install && npm run build
     startCommand: npm start
     healthCheckPath: /health
+    autoDeployTrigger: checksPass
     envVars:
       - key: NODE_ENV
         value: production
@@ -28,11 +30,13 @@ services:
         value: "true"
       - key: LOG_LEVEL
         value: warn
-  - type: static
+  - type: web
     name: whatsapp-assistant-dashboard
+    runtime: static
     rootDir: frontend
     buildCommand: npm install && npm run build
     staticPublishPath: dist
+    autoDeployTrigger: checksPass
     envVars:
       - key: VITE_BACKEND_URL
         sync: false

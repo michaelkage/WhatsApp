@@ -43,10 +43,12 @@ Deploy two independent services from this repository:
 
 - Root directory: `backend`
 - Runtime: Node 22
+- Region: Ohio (near the selected Neon database region, AWS us-east-2)
+- Compute plan: Free web service (512 MB RAM)
 - Build command: `npm install && npm run build`
 - Start command: `npm start` (V8 heap capped at 160 MB)
 - Health check path: `/health`
-- Plan: Free (subject to Render free-service limits)
+- Auto-deploy: after GitHub checks pass
 
 Set these environment variables in Render (never commit real values):
 
@@ -66,6 +68,7 @@ Set these environment variables in Render (never commit real values):
 - Build command: `npm install && npm run build`
 - Publish directory: `dist`
 - Set `VITE_BACKEND_URL` to the backend service URL.
+- Auto-deploy: after GitHub checks pass.
 
 The frontend stores the backend URL and API key in browser localStorage. Treat the dashboard as private; do not publish the API key or share browser access. Use HTTPS for both services.
 
