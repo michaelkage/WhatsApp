@@ -17,5 +17,15 @@ const schema = z.object({
   ANTHROPIC_API_KEY: z.string().optional(),
   AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(100).max(4000).default(700),
   AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(30000)
+}).superRefine((values, ctx) => {
+  const selectedKey = values.AI_PROVIDER === "google" ? values.GOOGLE_GENERATIVE_AI_API_KEY
+    : values.AI_PROVIDER === "openai" ? values.OPENAI_API_KEY : values.ANTHROPIC_API_KEY;
+  if (!selectedKey?.trim()) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["AI_PROVIDER"],
+      message: `The API key for the selected AI provider (${values.AI_PROVIDER}) is required.`
+    });
+  }
 });
 export const env = schema.parse(process.env);
