@@ -24,7 +24,8 @@ function nextScheduledOccurrence(previous: Date, recurrence: string): Date {
   }
   return next;
 }
-\nfunction safeEqual(a: string, b: string): boolean {
+
+function safeEqual(a: string, b: string): boolean {
   const left = Buffer.from(a); const right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
 }
