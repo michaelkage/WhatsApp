@@ -12,6 +12,8 @@ import SummaryContent from "./components/SummaryContent";
 import AutomationCenter from "./components/AutomationCenter";
 
 type Tab = "drafts" | "summaries" | "digests" | "automations" | "chats" | "history" | "activity";
+type ChatMessage = { id: string; senderName: string; content: string; fromMe: boolean; timestamp: string };
+type ChatRule = { id: number; name: string; triggerKeyword: string; responseText: string; enabled: boolean };
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
@@ -36,6 +38,12 @@ export default function App() {
   const [historyScope, setHistoryScope] = useState<{ chatJid: string; senderName: string } | null>(null);
   const [search, setSearch] = useState("");
   const [chatFilter, setChatFilter] = useState<"active" | "archived" | "muted">("active");
+  const [selectedChatJid, setSelectedChatJid] = useState<string | null>(null);
+  const [selectedChatTab, setSelectedChatTab] = useState<"messages" | "summaries" | "activity" | "rules">("messages");
+  const [selectedMessages, setSelectedMessages] = useState<ChatMessage[]>([]);
+  const [selectedOutputs, setSelectedOutputs] = useState<Output[]>([]);
+  const [selectedActivity, setSelectedActivity] = useState<Activity[]>([]);
+  const [selectedRules, setSelectedRules] = useState<ChatRule[]>([]);
   const [phone, setPhone] = useState("");
   const [pairCode, setPairCode] = useState("");
   const [pairCodeExpiresAt, setPairCodeExpiresAt] = useState<number | null>(null);
@@ -60,6 +68,21 @@ export default function App() {
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load dashboard"); }
   }, [connected]);
   useEffect(() => { void refresh(); if (!connected) return; const timer = window.setInterval(() => void refresh(), 12_000); return () => window.clearInterval(timer); }, [refresh, connected]);
+  useEffect(() => {
+    if (!connected || !selectedChatJid) return;
+    const jid = encodeURIComponent(selectedChatJid);
+    void Promise.all([
+      api<ChatMessage[]>("/api/chats/" + jid + "/messages"),
+      api<Output[]>("/api/outputs?chatJid=" + jid + "&limit=60"),
+      api<Activity[]>("/api/activity?chatJid=" + jid + "&limit=60"),
+      api<ChatRule[]>("/api/automation-rules?chatJid=" + jid)
+    ]).then(([messages, outputs, events, rules]) => {
+      setSelectedMessages(messages);
+      setSelectedOutputs(outputs);
+      setSelectedActivity(events);
+      setSelectedRules(rules);
+    }).catch((e) => setError(e instanceof Error ? e.message : "Could not open conversation"));
+  }, [connected, selectedChatJid]);
   useEffect(() => {
     if (!connected || tab !== "summaries") return;
     const timer = window.setTimeout(() => {
@@ -103,6 +126,7 @@ export default function App() {
       : chatFilter === "archived" ? c.isArchived : c.isMuted;
     return matchesSearch && matchesView;
   }), [chats, search, chatFilter]);
+  const selectedChat = chats.find((chat) => chat.jid === selectedChatJid) ?? null;
   const summaryGroups = useMemo(() => {
     const grouped = new Map<string, Output[]>();
     for (const item of summaries) grouped.set(item.chatName, [...(grouped.get(item.chatName) ?? []), item]);
@@ -191,10 +215,23 @@ export default function App() {
           <button className={chatFilter === "archived" ? "selected" : ""} onClick={() => setChatFilter("archived")}>Archived <span>{chats.filter((c) => c.isArchived).length}</span></button>
           <button className={chatFilter === "muted" ? "selected" : ""} onClick={() => setChatFilter("muted")}>Muted <span>{chats.filter((c) => c.isMuted).length}</span></button>
         </div>
-        <div className="chat-list">{filteredChats.map((chat) => <article className="chat-card" key={chat.jid}><div className="chat-main"><div className={chat.isGroup ? "chat-avatar group" : "chat-avatar"}>{chat.isGroup ? <MessageCircle size={18} /> : <Smartphone size={18} />}</div><div className="chat-title"><strong>{chat.name}</strong><small>{chat.isGroup ? "GROUP" : "DIRECT"} · {chat.jid}</small></div><div className="chat-counts">{chat.unreadCount > 0 && <span>{chat.unreadCount} new</span>}{chat.isGroup && <span>{chat.unsummarizedCount} to summarize</span>}</div></div>
+        <div className="chat-workspace"><div className="chat-list chat-list-pane">{filteredChats.map((chat) => <article className={selectedChatJid === chat.jid ? "chat-card selected-chat" : "chat-card"} key={chat.jid}><div className="chat-main"><div className={chat.isGroup ? "chat-avatar group" : "chat-avatar"}>{chat.isGroup ? <MessageCircle size={18} /> : <Smartphone size={18} />}</div><div className="chat-title"><strong>{chat.name}</strong><small>{chat.isGroup ? "GROUP" : "DIRECT"} · {chat.jid}</small></div><div className="chat-counts">{chat.unreadCount > 0 && <span>{chat.unreadCount} new</span>}{chat.isGroup && <span>{chat.unsummarizedCount} to summarize</span>}</div><button className="chat-open" onClick={() => { setSelectedChatJid(chat.jid); setSelectedChatTab("messages"); }}>Open</button></div>
           <div className="chat-controls">{!chat.isGroup && <div className="mode-switch">{(["DRAFT_ONLY", "AUTO_REPLY", "IGNORE"] as ReplyMode[]).map((mode) => <button key={mode} className={chat.replyMode === mode ? `selected ${mode.toLowerCase()}` : ""} onClick={() => void run(`mode-${chat.jid}`, () => updateMode(chat, mode))}>{modeLabel[mode]}</button>)}</div>}{chat.isGroup && <span className="group-replies-off">Group replies disabled</span>}<button className="quiet-btn small-btn" onClick={() => void run(`mute-${chat.jid}`, async () => { await api(`/api/chats/${encodeURIComponent(chat.jid)}`, { method: "PATCH", body: JSON.stringify({ isMuted: !chat.isMuted }) }); notify(chat.isMuted ? "Chat unmuted." : "Chat muted."); })}>{chat.isMuted ? "Unmute" : "Mute"}</button><button className="quiet-btn small-btn" onClick={() => void run(`archive-${chat.jid}`, async () => { await api(`/api/chats/${encodeURIComponent(chat.jid)}`, { method: "PATCH", body: JSON.stringify({ isArchived: !chat.isArchived }) }); notify(chat.isArchived ? "Chat restored." : "Chat archived."); })}>{chat.isArchived ? "Restore" : "Archive"}</button>{chat.isGroup && <button className="quiet-btn small-btn" onClick={() => void run(`digest-${chat.jid}`, async () => { await api(`/api/chats/${encodeURIComponent(chat.jid)}`, { method: "PATCH", body: JSON.stringify({ digestEnabled: !chat.digestEnabled }) }); notify(chat.digestEnabled ? "Removed from daily digest." : "Added to daily digest."); })}>{chat.digestEnabled ? "Digest on" : "Digest off"}</button>}<button className="icon-btn" title="Chat settings" onClick={() => { setExpanded(expanded === chat.jid ? null : chat.jid); setPromptDraft(chat.customPrompt ?? ""); setThresholdDraft(String(chat.autoSummaryThreshold)); }}><Settings2 size={17} /></button><button className="secondary small-btn" disabled={busy === `history-${chat.jid}`} onClick={() => void run(`history-${chat.jid}`, async () => { const result = await api<{ requested: number }>(`/api/chats/${encodeURIComponent(chat.jid)}/history`, { method: "POST", body: JSON.stringify({ count: 50 }) }); notify(`Requested up to ${result.requested} older messages. WhatsApp may take a moment.`); })}><HistoryIcon size={14} /> Load older</button>{chat.isGroup && <button className="secondary small-btn" onClick={() => void run(`sum-${chat.jid}`, async () => { await api(`/api/chats/${encodeURIComponent(chat.jid)}/summarize`, { method: "POST" }); notify("Summary created."); })}>Summarize now</button>}</div>
           {expanded === chat.jid && <div className="chat-settings"><label>Custom AI instructions</label><textarea rows={2} value={promptDraft} onChange={(e) => setPromptDraft(e.target.value)} placeholder="Keep replies casual and short..." /><label>Summary threshold (messages)</label><input type="number" min="5" max="500" value={thresholdDraft} onChange={(e) => setThresholdDraft(e.target.value)} /><div className="settings-actions"><button className="text-btn" onClick={() => setExpanded(null)}>Cancel</button><button className="primary" onClick={() => void run(`settings-${chat.jid}`, () => saveChatSettings(chat))}><Check size={15} /> Save settings</button></div></div>}
         </article>)}</div>
+        {selectedChat && <section className="chat-conversation-pane">
+          <div className="conversation-head"><div className={selectedChat.isGroup ? "chat-avatar group" : "chat-avatar"}>{selectedChat.isGroup ? <MessageCircle size={18}/> : <Smartphone size={18}/>}</div><div><strong>{selectedChat.name}</strong><small>{selectedChat.isGroup ? "GROUP CONVERSATION" : "DIRECT CONVERSATION"}</small></div><button className="icon-btn" title="Close conversation" onClick={() => setSelectedChatJid(null)}><X size={16}/></button></div>
+          <div className="conversation-tabs">
+            {(["messages", "summaries", "activity", "rules"] as const).map((panel) => <button key={panel} className={selectedChatTab === panel ? "active" : ""} onClick={() => setSelectedChatTab(panel)}>{panel}</button>)}
+          </div>
+          <div className="conversation-content">
+            {selectedChatTab === "messages" && (selectedMessages.length ? <div className="conversation-messages">{selectedMessages.slice().reverse().map((message) => <article className={message.fromMe ? "conversation-bubble mine" : "conversation-bubble"} key={message.id}><small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small><p>{message.content}</p></article>)}</div> : <Empty icon={<MessageCircle/>} title="No messages in this chat yet" body="Recorded messages for this conversation will appear here."/>)}
+            {selectedChatTab === "summaries" && (selectedOutputs.filter((item) => item.type === "SUMMARY").length ? <div className="conversation-results">{selectedOutputs.filter((item) => item.type === "SUMMARY").map((item) => <article className="summary-card" key={item.id}><div className="summary-top"><span className="tag">SUMMARY</span><time>{fmt(item.createdAt)}</time></div><SummaryContent content={item.content} chatJid={item.chatJid} onPersonClick={(name) => { setHistoryScope({ chatJid: item.chatJid, senderName: name }); setTab("history"); void api<MessageRecord[]>("/api/messages?chatJid=" + encodeURIComponent(item.chatJid) + "&sender=" + encodeURIComponent(name) + "&limit=200").then(setMessageHistory); }}/></article>)}</div> : <Empty icon={<FileText/>} title="No summaries yet" body="Summaries for this conversation will appear here."/>)}
+            {selectedChatTab === "activity" && (selectedActivity.length ? <div className="activity-list">{selectedActivity.map((event) => <article className="activity-row" key={event.id}><div className="activity-symbol"><ActivityIcon size={15}/></div><div className="activity-info"><strong>{event.action.replaceAll("_", " ")}</strong><small>{event.detail ?? event.provider ?? "Activity"}</small></div><time>{fmt(event.createdAt)}</time></article>)}</div> : <Empty icon={<ActivityIcon/>} title="No activity yet" body="AI and automation events for this chat will appear here."/>)}
+            {selectedChatTab === "rules" && (selectedChat.isGroup ? <Empty icon={<ShieldCheck/>} title="Group replies are disabled" body="Groups can be summarized and included in daily digests, but never receive generated replies."/> : selectedRules.length ? <div className="automation-rows">{selectedRules.map((rule) => <article className="automation-row" key={rule.id}><div className="automation-row-main"><strong>{rule.name}</strong><p>Keyword: {rule.triggerKeyword}</p><small>{rule.responseText}</small></div><span className={rule.enabled ? "rule-enabled" : "rule-paused"}>{rule.enabled ? "Enabled" : "Paused"}</span></article>)}</div> : <Empty icon={<Settings2/>} title="No rules for this chat" body="Create a keyword rule in the Automations section."/>)}
+          </div>
+        </section>}
+      </div>
       </section>}
       {tab === "history" && <section className="content"><div className="section-head"><div><div className="eyebrow">MESSAGE ARCHIVE</div><h2>{historyScope ? historyScope.senderName + " in this chat" : "Recent messages"}</h2><p>{historyScope ? "Messages are filtered to this exact person and the originating group." : "Search the messages this dashboard has recorded. History is retained for 7 days."}</p></div>{historyScope && <button className="quiet-btn" onClick={() => { setHistoryScope(null); void api<MessageRecord[]>("/api/messages?limit=120").then(setMessageHistory); }}>Clear person filter</button>}</div><div className="search-box"><Search size={16} /><input placeholder="Search message text, sender or chat..." value={historySearch} onChange={(e) => setHistorySearch(e.target.value)} /></div><div className="message-history">{messageHistory.filter((message) => `${message.chatName} ${message.senderName} ${message.content}`.toLowerCase().includes(historySearch.toLowerCase())).map((message) => <article className={message.fromMe ? "history-message mine" : "history-message"} key={message.id}><div className="history-meta"><strong>{message.chatName}</strong><time>{fmt(message.timestamp)}</time></div><div className="history-sender">{message.fromMe ? "You" : message.senderName}</div><p>{message.content}</p></article>)}{messageHistory.length === 0 && <Empty icon={<HistoryIcon />} title="No messages recorded yet" body="Once WhatsApp is connected, incoming and outgoing text messages will appear here." />}</div></section>}
       {tab === "activity" && <section className="content"><div className="section-head"><div><div className="eyebrow">SYSTEM ACTIVITY</div><h2>Activity ledger</h2><p>Automation, AI checks, replies, summaries and connection events.</p></div></div>
