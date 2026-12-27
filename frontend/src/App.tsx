@@ -388,7 +388,7 @@ export default function App() {
               <button className="icon-btn" title="Conversation settings" onClick={() => setSelectedChatTab("settings")}><Settings2 size={17}/></button>
             </div>
             <div className="conversation-tabs">
-              {(selectedChat.isGroup ? ["messages", "summaries", "activity", "settings"] as const : ["messages", "replies", "activity", "rules", "settings"] as const).map((panel) =>
+              {(selectedChat.isGroup ? ["messages", "media", "summaries", "activity", "settings"] as const : ["messages", "media", "replies", "activity", "rules", "settings"] as const).map((panel) =>
                 <button key={panel} className={selectedChatTab === panel ? "active" : ""} onClick={() => setSelectedChatTab(panel)}>{panel}</button>
               )}
             </div>
@@ -485,7 +485,7 @@ function MediaPreview({ message, url, loading, onLoad }: { message: ChatMessage;
     {url && type === "VIDEO" && <video className="video-media" src={url} controls preload="metadata" playsInline/>}
     {url && (type === "AUDIO" || type === "VOICE_NOTE") && <audio src={url} controls preload="none"/>}
     {url && type === "DOCUMENT" && <a className="document-media-link" href={url} target="_blank" rel="noreferrer">{message.mediaFileName || "Open shared document"}</a>}
-    {!url && <button type="button" className="media-load-button" onClick={onLoad} disabled={loading}>{loading ? "Loading media…" : label}</button>}
+    {!url && message.mediaThumbnail && (type === "IMAGE" || type === "VIDEO") && <img className="image-media media-thumb-preview" src={"data:image/jpeg;base64," + message.mediaThumbnail} alt="Small media preview" loading="lazy"/>}\n    {!url && <button type="button" className="media-load-button" onClick={onLoad} disabled={loading}>{loading ? "Loading media…" : label}</button>}
     <span className="media-caption">{mediaTitle(message)}</span>
   </div>;
 }
