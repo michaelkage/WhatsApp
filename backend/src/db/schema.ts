@@ -63,6 +63,9 @@ export const messages = pgTable("messages", {
   content: text("content").notNull(), fromMe: boolean("from_me").notNull().default(false),
   mediaType: text("media_type"), mediaMimeType: text("media_mime_type"), mediaThumbnail: text("media_thumbnail"), mediaDuration: integer("media_duration"), mediaFileName: text("media_file_name"), mediaPayload: text("media_payload"),
   isSummarized: boolean("is_summarized").notNull().default(false),
+  readAt: timestamp("read_at", { withTimezone: true }),
+  receiptStatus: text("receipt_status").notNull().default("SENT"),
+  receiptUpdatedAt: timestamp("receipt_updated_at", { withTimezone: true }),
   timestamp: timestamp("timestamp", { withTimezone: true }).notNull()
 }, (t) => [
   index("messages_chat_time_idx").on(t.chatJid, t.timestamp),
