@@ -5,7 +5,7 @@ export type Output = {
   provider: string | null; model: string | null; createdAt: string;
 };
 export type Chat = {
-  jid: string; name: string; isGroup: boolean; replyMode: ReplyMode;
+  jid: string; name: string; isGroup: boolean; canSend: boolean; replyMode: ReplyMode;
   autoSummaryThreshold: number; customPrompt: string | null; lastMessageAt: string | null;
   lastMessagePreview: string | null; lastMessageFromMe: boolean | null; lastMessageSenderName: string | null;
   isArchived: boolean; isMuted: boolean; digestEnabled: boolean;
