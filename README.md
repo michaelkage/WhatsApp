@@ -2,6 +2,10 @@
 
 A private control panel for a WhatsApp account, built with Baileys, Fastify, Neon PostgreSQL and a separate React PWA. AI is one capability alongside message history, per-chat automation rules, scheduled operations and multi-device dashboard access. New chats default to **DRAFT_ONLY**: suggestions are saved for approval and never sent automatically. **AUTO_REPLY** must be enabled per chat.
 
+## Conversation workspace
+
+The open conversation keeps its chat header and tool tabs in a compact, persistent toolbar. Scrolling long message histories moves only the conversation body; the exit-to-chats control and conversation tools remain available. On smaller screens, an open conversation uses the full screen so returning to the chat list never requires scrolling back to the top.
+
 ## Architecture
 
 - `backend/`: Node.js 22+, TypeScript, Fastify and Baileys.
