@@ -200,7 +200,14 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
   const fromMe = message.key.fromMe === true;
   const senderJid = message.key.participant ?? jid;
   let senderName = message.pushName?.trim() || senderJid.split("@")[0] || "Unknown";
-  const timestamp = new Date(messageTimestampSeconds(message) * 1000);
+  const messageSeconds = messageTimestampSeconds(message);
+  const hasValidTimestamp = Number.isFinite(messageSeconds);
+  // Keep malformed-timestamp messages in history at receive time, but never
+  // let them trigger AI or automation based on an untrustworthy age.
+  const timestamp = new Date((hasValidTimestamp ? messageSeconds : Date.now() / 1000) * 1000);
+  if (!hasValidTimestamp) {
+    console.warn("Incoming WhatsApp message had an invalid timestamp; using receive time", { messageId: id });
+  }
   try {
     let chatName = senderName;
     let groupInfo: GroupInfo | null = null;
@@ -240,7 +247,7 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
         return;
       }
     }
-    if (fromMe || Date.now() - timestamp.getTime() > MAX_AGE_MS || timestamp.getTime() > Date.now() + 60_000) return;
+    if (fromMe || !hasValidTimestamp || Date.now() - timestamp.getTime() > MAX_AGE_MS || timestamp.getTime() > Date.now() + 60_000) return;
     const [chat] = await db.select().from(chats).where(eq(chats.jid, jid)).limit(1);
     if (!chat || chat.isMuted) return;
     if (isGroup) {
