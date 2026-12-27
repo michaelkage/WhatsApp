@@ -8,7 +8,7 @@ The open conversation keeps its chat header and tool tabs in a compact, persiste
 
 ## Architecture
 
-- `backend/`: Node.js 22+, TypeScript, Fastify and Baileys.
+- `backend/`: Node.js 22+, TypeScript, Fastify and Baileys. API route registration lives in `backend/src/routes/index.ts`; authentication and device-session lifecycle are isolated in `backend/src/routes/auth.ts`.
 - `frontend/`: React/Vite control dashboard, built as an installable Progressive Web App (PWA).
 - GitHub Pages hosts the dashboard at [michaelkage.github.io/WhatsApp](https://michaelkage.github.io/WhatsApp/); the app itself is at [michaelkage.github.io/WhatsApp/app](https://michaelkage.github.io/WhatsApp/app/).
 - Render hosts only the API. Neon PostgreSQL stores Baileys credentials, messages, chat rules and AI outputs.
@@ -16,7 +16,7 @@ The open conversation keeps its chat header and tool tabs in a compact, persiste
 - WhatsApp credentials and Signal keys are stored in Neon. No Baileys auth files are written to disk.
 - Incoming live WhatsApp events are first written to a PostgreSQL-backed durable queue before processing. Workers claim jobs with PostgreSQL row locking, retry transient failures with backoff, recover stale in-progress jobs after restarts, and retain failed jobs for protected manual recovery. Completed queue records are pruned after seven days; failed records after 30 days. Messages are deduplicated by WhatsApp message ID, searchable in the dashboard history, and retained for seven days. Opening a conversation sends real WhatsApp read receipts for its incoming messages; the active conversation is checked periodically so newly arriving messages are marked read too. Muted chats are excluded from new AI drafts, automatic group summaries, daily digests, global message history, summary feeds and global activity; they remain available in the Muted management filter. Group automatic summaries are opt-in per group: new groups default to off, and the “Auto summaries” control enables both message-threshold summaries and inclusion in the consolidated daily digest. Manual summaries remain available. Status auto-viewing is separately opt-in per contact from “Status people”; it never views every account status by default.
 - Group metadata is used to resolve participant display names and determine whether the linked account can send in admin-only announcement groups. Unverified group permissions default to read-only until refreshed.
-- The dashboard can be opened on multiple devices using the same private backend URL and API key; the WhatsApp session itself remains one linked companion-device session.
+- The dashboard can be opened on multiple devices using the same private backend URL. The backend API key is exchanged for a random 30-day browser/device session token; only its SHA-256 hash is stored server-side, and access can be revoked from the Devices panel. The WhatsApp session itself remains one linked companion-device session.
 - AI calls are concurrency-limited; prompt context is bounded and treated as untrusted data. The selected provider key is validated at startup.
 
 ## Guided self-hosting setup
