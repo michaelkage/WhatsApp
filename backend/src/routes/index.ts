@@ -165,26 +165,10 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const filters = [];
     const search = query.q?.trim();
     if (search) {
-      const escaped = search.replace(/[\\%_]/g, "\\    if (search) filters.push(or(
-      ilike(messages.content, `%${search}%`),
-      ilike(messages.senderName, `%${search}%`),
-      ilike(chats.name, `%${search}%`)
-    )!);
-    if (query.chatJid) filters.push(eq(messages.chatJid, query.chatJid));
-    if (query.sender) filters.push(eq(messages.senderName, query.sender));
-    const where = filters.length ? and(...filters) : undefined;
-    return db.select({
-      id: messages.id, chatJid: messages.chatJid, chatName: chats.name,
-      senderName: messages.senderName, content: messages.content,
-      fromMe: messages.fromMe, timestamp: messages.timestamp, mediaType: messages.mediaType,
-      mediaMimeType: messages.mediaMimeType, mediaThumbnail: messages.mediaThumbnail,
-      mediaDuration: messages.mediaDuration, mediaFileName: messages.mediaFileName
-    }).from(messages).innerJoin(chats, eq(messages.chatJid, chats.jid))
-      .where(where ? and(where, eq(chats.isMuted, false)) : eq(chats.isMuted, false)).orderBy(desc(messages.timestamp)).limit(query.limit);");
       const exact = or(
-        ilike(messages.content, `%${escaped}%`),
-        ilike(messages.senderName, `%${escaped}%`),
-        ilike(chats.name, `%${escaped}%`)
+        ilike(messages.content, `%${search}%`),
+        ilike(messages.senderName, `%${search}%`),
+        ilike(chats.name, `%${search}%`)
       )!;
       filters.push(search.length >= 3 ? or(
         exact, sql`${messages.content} % ${search}`,
