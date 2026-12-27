@@ -629,7 +629,6 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const [claimed] = await db.update(aiOutputs).set({ status: "SENDING" })
       .where(and(eq(aiOutputs.id, params.data.id), eq(aiOutputs.status, "PENDING"), eq(aiOutputs.type, "DRAFT"))).returning();
     if (!claimed) return reply.code(409).send({ error: "This draft is no longer sendable" });
-    const { getSocket } = await import("../whatsapp/socket.js");
     const socket = getSocket();
     if (!socket) {
       await db.update(aiOutputs).set({ status: "PENDING" }).where(eq(aiOutputs.id, claimed.id));
