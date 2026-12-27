@@ -659,3 +659,38 @@ button, .primary, .secondary, .quiet-btn, .text-btn { touch-action: manipulation
   .chat-workspace.conversation-open { height:calc(100dvh - 260px); min-height:420px; }
   .chat-conversation-pane { height:100%; min-height:0; }
 }
+
+
+/* Refined unread/group inbox sections and open-source motion/icon system. */
+.chat-list-section { display:grid; gap:0; animation:chat-section-in .28s ease both; }
+.chat-list-section + .chat-list-section { border-top:1px solid #29372f; }
+.chat-list-section-title { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:9px; margin:0; padding:12px 13px 9px; color:#a9bdb0; background:#0e1511; font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+.chat-list-section-title svg { color:#88b99a; }
+.chat-list-section-title b { margin-left:auto; color:#738b7c; font:10px "DM Mono",monospace; }
+.unread-section-title { color:#c8f3d5; }
+.unread-section-title svg { color:#a5edbd; }
+.quote-reply-toggle { display:flex; align-items:center; gap:7px; margin-top:5px; color:#9fb6a8; font-size:10px; }
+.quote-reply-toggle input { width:14px; height:14px; accent-color:#8de5ac; }
+.app-settings-modal { display:grid; gap:13px; }
+.app-settings-modal .settings-panel { margin:0; }
+.ai-settings-panel { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:13px; }
+.ai-settings-panel h3,.ai-settings-panel p { margin:0; }
+.ai-settings-panel p { margin-top:4px; color:#8d9f94; font-size:11px; line-height:1.5; }
+.settings-panel-icon { width:42px; height:42px; display:grid; place-items:center; border:1px solid #355b43; border-radius:12px; color:#b8f6cd; background:#1b3224; }
+.settings-open-btn { display:flex; align-items:center; gap:7px; }
+.workspace-gate { position:fixed; inset:0; z-index:5000; display:grid; place-items:center; padding:24px; min-height:100dvh; background:radial-gradient(ellipse at 50% 42%,#173122 0%,#0b110d 48%,#070a08 100%); }
+.workspace-gate-card { width:min(460px,100%); display:grid; justify-items:center; gap:15px; padding:38px 32px; border:1px solid #304c39; border-radius:22px; background:#0d1510ee; box-shadow:0 28px 100px #0009,0 0 70px #4bd17c12; text-align:center; }
+.workspace-gate-mark { position:relative; width:76px; height:76px; display:grid; place-items:center; border:1px solid #548d65; border-radius:23px; color:#c1f7d0; background:#193423; box-shadow:0 0 38px #59db8b25; }
+.workspace-gate-pulse { position:absolute; inset:-7px; border:1px solid #8ee4aa55; border-radius:28px; animation:workspace-pulse 2s ease-out infinite; }
+.workspace-gate-card .eyebrow { margin-top:7px; color:#8ac99e; }
+.workspace-gate-card h1 { max-width:360px; margin:0; color:#eaf6ed; font-size:clamp(24px,5vw,31px); line-height:1.12; letter-spacing:-.8px; }
+.workspace-gate-card p { max-width:360px; margin:0; color:#9aada0; font-size:13px; line-height:1.7; overflow-wrap:anywhere; }
+.workspace-gate-track { width:min(280px,100%); height:4px; margin-top:6px; overflow:hidden; border-radius:9px; background:#25362b; }
+.workspace-gate-track span { display:block; width:38%; height:100%; border-radius:9px; background:#9be9b2; animation:workspace-loading 1.25s ease-in-out infinite; }
+.workspace-gate-card>small { color:#60796a; font:9px "DM Mono",monospace; letter-spacing:.09em; }
+.workspace-gate-button { display:flex; align-items:center; gap:8px; margin-top:4px; }
+@keyframes chat-section-in { from { opacity:0; transform:translateY(7px); } to { opacity:1; transform:translateY(0); } }
+@keyframes workspace-pulse { 0% { transform:scale(.92); opacity:.75; } 100% { transform:scale(1.22); opacity:0; } }
+@keyframes workspace-loading { 0% { transform:translateX(-120%); } 100% { transform:translateX(330%); } }
+@media(max-width:650px) { .workspace-gate-card { padding:30px 20px; border-radius:18px; } .ai-settings-panel { grid-template-columns:auto minmax(0,1fr); } .ai-settings-panel>.primary { grid-column:1/-1; width:100%; } }
+@media(prefers-reduced-motion:reduce) { .chat-list-section,.workspace-gate-pulse,.workspace-gate-track span { animation:none!important; } .chat-list-item .chat-avatar { transition:none; } }
