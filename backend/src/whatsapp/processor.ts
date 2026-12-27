@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import type { WAMessage } from "@whiskeysockets/baileys";
+import { BufferJSON, type WAMessage } from "@whiskeysockets/baileys";
 import { db } from "../db/index.js";
 import { aiActivity, aiOutputs, automationRules, chats, messages } from "../db/schema.js";
 import { draftReply } from "../ai/drafter.js";
@@ -8,9 +8,9 @@ import { aiConfig } from "../ai/provider.js";
 import { extractMessageText, messageTimestampSeconds } from "./text.js";
 import { getSocket } from "./socket.js";
 const MAX_AGE_MS = 2 * 60_000;
-type MediaDetails = { type: string | null; mimeType: string | null; thumbnail: string | null; duration: number | null; fileName: string | null };
+type MediaDetails = { type: string | null; mimeType: string | null; thumbnail: string | null; duration: number | null; fileName: string | null; payload: string | null };
 function extractMediaDetails(message: WAMessage["message"]): MediaDetails {
-  if (!message) return { type: null, mimeType: null, thumbnail: null, duration: null, fileName: null };
+  if (!message) return { type: null, mimeType: null, thumbnail: null, duration: null, fileName: null, payload: null };
   const content = message.ephemeralMessage?.message ?? message.viewOnceMessage?.message ?? message;
   const payload = content.imageMessage ? { type: "IMAGE", value: content.imageMessage } :
     content.videoMessage ? { type: "VIDEO", value: content.videoMessage } :
@@ -21,9 +21,15 @@ function extractMediaDetails(message: WAMessage["message"]): MediaDetails {
   const raw = "jpegThumbnail" in payload.value ? payload.value.jpegThumbnail : undefined;
   const thumbnail = raw && raw.length <= 48_000 ? Buffer.from(raw).toString("base64") : null;
   const details = payload.value as { seconds?: number; fileName?: string };
+  // Keep only the small WhatsApp media envelope (media key + download path).
+  // The binary itself is fetched on demand and is never persisted by this app.
+  const mediaContent = { ...payload.value } as Record<string, unknown>;
+  delete mediaContent.jpegThumbnail;
+  const mediaPayload = JSON.stringify({ type: payload.type, content: mediaContent }, BufferJSON.replacer);
   return { type: payload.type, mimeType: payload.value.mimetype ?? null, thumbnail,
     duration: Number.isFinite(details.seconds) ? Math.max(0, Math.floor(details.seconds!)) : null,
-    fileName: typeof details.fileName === "string" ? details.fileName.slice(0, 255) : null };
+    fileName: typeof details.fileName === "string" ? details.fileName.slice(0, 255) : null,
+    payload: mediaPayload.length <= 12_000 ? mediaPayload : null };
 }
 
 let active = 0;
@@ -120,7 +126,7 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
     const inserted = await db.insert(messages).values({
       id, chatJid: jid, senderJid, senderName, content, fromMe, timestamp,
       mediaType: media.type, mediaMimeType: media.mimeType, mediaThumbnail: media.thumbnail,
-      mediaDuration: media.duration, mediaFileName: media.fileName
+      mediaDuration: media.duration, mediaFileName: media.fileName, mediaPayload: media.payload
     }).onConflictDoNothing().returning({ id: messages.id });
     if (!inserted.length) return;
     if (fromMe || Date.now() - timestamp.getTime() > MAX_AGE_MS || timestamp.getTime() > Date.now() + 60_000) return;
@@ -254,7 +260,8 @@ export async function persistHistoryBatch(
     rows.push({
       id, chatJid: jid, senderJid, senderName, content,
       fromMe: message.key.fromMe === true, timestamp,
-      mediaType: media.type, mediaMimeType: media.mimeType, mediaThumbnail: media.thumbnail
+      mediaType: media.type, mediaMimeType: media.mimeType, mediaThumbnail: media.thumbnail,
+      mediaDuration: media.duration, mediaFileName: media.fileName, mediaPayload: media.payload
     });
     const previous = latestByChat.get(jid);
     if (!previous || timestamp > previous) latestByChat.set(jid, timestamp);
