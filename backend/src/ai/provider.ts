@@ -17,10 +17,7 @@ export function getAIModel(): LanguageModel {
       return createAnthropic({ apiKey: env.ANTHROPIC_API_KEY })(env.AI_MODEL);
   }
 }
-
 export const aiConfig = {
-  provider: env.AI_PROVIDER,
-  model: env.AI_MODEL,
-  maxOutputTokens: env.AI_MAX_OUTPUT_TOKENS,
-  timeoutMs: env.AI_TIMEOUT_MS
+  provider: env.AI_PROVIDER, model: env.AI_MODEL,
+  maxOutputTokens: env.AI_MAX_OUTPUT_TOKENS, timeoutMs: env.AI_TIMEOUT_MS
 };

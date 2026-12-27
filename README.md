@@ -4,8 +4,9 @@ A private WhatsApp assistant built with Baileys, Fastify, Neon PostgreSQL and a 
 
 ## Architecture
 
-- `backend/`: Node.js 20+, TypeScript, Fastify, Baileys 7.3.1, Drizzle and Neon.
+- `backend/`: Node.js 22+, TypeScript, Fastify, Baileys 7.3.1, Drizzle and Neon.
 - `frontend/`: independent React/Vite static app. It does not run inside the API process.
+- Vercel AI SDK 7 with Google, OpenAI and Anthropic provider adapters.
 - WhatsApp credentials and Signal keys are stored in `baileys_auth` in Neon. No Baileys auth files are written to disk.
 - Messages are deduplicated by WhatsApp message ID and retained for seven days.
 - AI activity is recorded in `ai_activity`; model/provider metadata is stored with outputs.

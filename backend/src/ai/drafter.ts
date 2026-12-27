@@ -8,13 +8,10 @@ export async function draftReply(chatJid: string, incomingText: string): Promise
   const [chat] = await db.select().from(chats).where(eq(chats.jid, chatJid)).limit(1);
   const history = await db.select().from(messages)
     .where(eq(messages.chatJid, chatJid)).orderBy(desc(messages.timestamp)).limit(18);
-  const transcript = history.reverse().map((m) =>
-    `${m.fromMe ? "Me" : m.senderName}: ${m.content}`
-  ).join("\n");
-
+  const transcript = history.reverse().map((m) => `${m.fromMe ? "Me" : m.senderName}: ${m.content}`).join("\n");
   const result = await generateText({
     model: getAIModel(),
-    system: [
+    instructions: [
       "You draft WhatsApp replies for the account owner.",
       "Write a natural, concise response matching the conversation's tone.",
       "Do not claim the user did something they have not said they did.",

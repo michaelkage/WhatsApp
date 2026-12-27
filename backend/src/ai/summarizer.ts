@@ -17,7 +17,7 @@ export async function summarizeGroup(chatJid: string, reason: SummaryReason, min
     const transcript = pending.map((m) => `[${m.timestamp.toISOString()}] ${m.senderName}: ${m.content}`).join("\n");
     const generated = await generateText({
       model: getAIModel(),
-      system: "Summarize this WhatsApp group conversation factually and concisely. Never invent decisions or action owners. Use exactly these headings: Key Topics, Decisions Made, Action Items / Questions for Me. Under each heading use bullets; write 'None noted' when empty.",
+      instructions: "Summarize this WhatsApp group conversation factually and concisely. Never invent decisions or action owners. Use exactly these headings: Key Topics, Decisions Made, Action Items / Questions for Me. Under each heading use bullets; write 'None noted' when empty.",
       prompt: `Group: ${chat.name}\nReason: ${reason}\n\nMessages:\n${transcript}`,
       maxOutputTokens: aiConfig.maxOutputTokens,
       abortSignal: AbortSignal.timeout(aiConfig.timeoutMs)
