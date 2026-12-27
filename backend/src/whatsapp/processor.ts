@@ -7,6 +7,7 @@ import { summarizeThresholdGroup } from "../ai/summarizer.js";
 import { aiConfig } from "../ai/provider.js";
 import { extractMessageText, messageTimestampSeconds } from "./text.js";
 import { getSocket } from "./socket.js";
+import { evaluateSendPolicy } from "./send-policy.js";
 const MAX_AGE_MS = 2 * 60_000;
 type MediaDetails = { type: string | null; mimeType: string | null; thumbnail: string | null; duration: number | null; fileName: string | null; payload: string | null };
 function extractMediaDetails(message: WAMessage["message"]): MediaDetails {
@@ -259,11 +260,15 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
     }
     const reply = await draftReply(jid, content, id);
     if (!reply) return;
-    const [latestChat] = await db.select({ replyMode: chats.replyMode, isMuted: chats.isMuted }).from(chats).where(eq(chats.jid, jid)).limit(1);
+    const [latestChat] = await db.select({ replyMode: chats.replyMode, isMuted: chats.isMuted, isGroup: chats.isGroup }).from(chats).where(eq(chats.jid, jid)).limit(1);
     if (!latestChat || latestChat.isMuted || latestChat.replyMode === "IGNORE") return;
     if (latestChat.replyMode === "AUTO_REPLY") {
       const socket = getSocket();
-      if (!socket) throw new Error("WhatsApp disconnected before automatic reply delivery.");
+      const decision = evaluateSendPolicy({
+        intent: "AUTO_REPLY", isGroup: latestChat.isGroup, isMuted: latestChat.isMuted,
+        replyMode: latestChat.replyMode, incomingMessage: !fromMe, connected: Boolean(socket)
+      });
+      if (!decision.allowed) throw new Error(decision.reason);
       const [output] = await db.insert(aiOutputs).values({
         chatJid: jid, triggerMessageId: id, type: "DRAFT", content: reply,
         status: "SENDING", provider: aiConfig.provider, model: aiConfig.model
