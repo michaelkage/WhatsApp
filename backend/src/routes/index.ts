@@ -286,25 +286,30 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!params.success) return reply.code(400).send({ error: "Invalid chat" });
     const [chat] = await db.select({ lastReadAt: chats.lastReadAt }).from(chats).where(eq(chats.jid, params.data.jid)).limit(1);
     if (!chat) return reply.code(404).send({ error: "Chat not found" });
-    if (!areReadReceiptsEnabled()) return { success: true, whatsappRead: false, readCount: 0, suppressed: true };
+    const readReceiptsEnabled = areReadReceiptsEnabled();
     const filters = [eq(messages.chatJid, params.data.jid), eq(messages.fromMe, false)];
     if (chat.lastReadAt) filters.push(gt(messages.timestamp, chat.lastReadAt));
     const unread = await db.select({ id: messages.id, senderJid: messages.senderJid, timestamp: messages.timestamp }).from(messages)
       .where(and(...filters)).orderBy(asc(messages.timestamp)).limit(200);
     const current = getSocket();
-    if (!current) return { success: true, whatsappRead: false, readCount: 0 };
     if (unread.length) {
-      await current.readMessages(unread.map((message) => ({
-        remoteJid: params.data.jid, id: message.id, fromMe: false,
-        ...(params.data.jid.endsWith("@g.us") ? { participant: message.senderJid } : {})
-      })));
-      await db.update(messages).set({ readAt: new Date() }).where(and(
+      const lastReadMessage = unread[unread.length - 1]!;
+      // Local read state always advances when the dashboard conversation is opened.
+      // The privacy switch controls only whether a WhatsApp read receipt is sent.
+      if (readReceiptsEnabled && current) {
+        await current.readMessages(unread.map((message) => ({
+          remoteJid: params.data.jid, id: message.id, fromMe: false,
+          ...(params.data.jid.endsWith("@g.us") ? { participant: message.senderJid } : {})
+        })));
+      }
+      const readAt = new Date();
+      await db.update(messages).set({ readAt }).where(and(
         eq(messages.chatJid, params.data.jid), eq(messages.fromMe, false),
-        lte(messages.timestamp, unread[unread.length - 1]!.timestamp)
+        lte(messages.timestamp, lastReadMessage.timestamp)
       ));
-      await db.update(chats).set({ lastReadAt: unread[unread.length - 1]!.timestamp }).where(eq(chats.jid, params.data.jid));
+      await db.update(chats).set({ lastReadAt: lastReadMessage.timestamp }).where(eq(chats.jid, params.data.jid));
     }
-    return { success: true, whatsappRead: true, readCount: unread.length };
+    return { success: true, localRead: true, whatsappRead: readReceiptsEnabled && Boolean(current), readCount: unread.length };
   });
   app.get("/api/chats/:jid/permissions", async (request, reply) => {
     const params = jidParams.safeParse(request.params);
