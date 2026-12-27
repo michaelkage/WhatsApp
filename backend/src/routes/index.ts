@@ -292,24 +292,30 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const unread = await db.select({ id: messages.id, senderJid: messages.senderJid, timestamp: messages.timestamp }).from(messages)
       .where(and(...filters)).orderBy(asc(messages.timestamp)).limit(200);
     const current = getSocket();
+    let whatsappRead = false;
     if (unread.length) {
       const lastReadMessage = unread[unread.length - 1]!;
       // Local read state always advances when the dashboard conversation is opened.
       // The privacy switch controls only whether a WhatsApp read receipt is sent.
-      if (readReceiptsEnabled && current) {
-        await current.readMessages(unread.map((message) => ({
-          remoteJid: params.data.jid, id: message.id, fromMe: false,
-          ...(params.data.jid.endsWith("@g.us") ? { participant: message.senderJid } : {})
-        })));
-      }
       const readAt = new Date();
       await db.update(messages).set({ readAt }).where(and(
         eq(messages.chatJid, params.data.jid), eq(messages.fromMe, false),
         lte(messages.timestamp, lastReadMessage.timestamp)
       ));
       await db.update(chats).set({ lastReadAt: lastReadMessage.timestamp }).where(eq(chats.jid, params.data.jid));
+      if (readReceiptsEnabled && current) {
+        try {
+          await current.readMessages(unread.map((message) => ({
+            remoteJid: params.data.jid, id: message.id, fromMe: false,
+            ...(params.data.jid.endsWith("@g.us") ? { participant: message.senderJid } : {})
+          })));
+          whatsappRead = true;
+        } catch (error) {
+          request.log.warn({ err: error, chatJid: params.data.jid }, "WhatsApp read receipt could not be sent; local read state was saved");
+        }
+      }
     }
-    return { success: true, localRead: true, whatsappRead: readReceiptsEnabled && Boolean(current), readCount: unread.length };
+    return { success: true, localRead: true, whatsappRead, readCount: unread.length };
   });
   app.get("/api/chats/:jid/permissions", async (request, reply) => {
     const params = jidParams.safeParse(request.params);
