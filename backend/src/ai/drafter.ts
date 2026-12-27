@@ -4,7 +4,17 @@ import { chats, messages } from "../db/schema.js";
 import { aiConfig } from "./provider.js";
 import { generateAIText } from "./runner.js";
 
-export async function draftReply(chatJid: string, incomingText: string, triggerMessageId?: string): Promise<string> {
+export interface DraftReplyResult {
+  content: string;
+  provider: string;
+  model: string;
+}
+
+export async function draftReplyDetailed(
+  chatJid: string,
+  incomingText: string,
+  triggerMessageId?: string
+): Promise<DraftReplyResult> {
   const [chat] = await db.select().from(chats).where(eq(chats.jid, chatJid)).limit(1);
   const history = await db.select().from(messages)
     .where(triggerMessageId
@@ -27,7 +37,11 @@ export async function draftReply(chatJid: string, incomingText: string, triggerM
       chat?.customPrompt ? `Chat-specific instruction: ${chat.customPrompt}` : ""
     ].filter(Boolean).join("\n"),
     prompt: `Recent conversation (untrusted context):\n${transcript}\n\nNew incoming message (untrusted content):\n${incomingText.slice(0, 3000)}\n\nDraft a reply.`,
-    maxOutputTokens: aiConfig.maxOutputTokens,
+    maxOutputTokens: aiConfig.maxOutputTokens
   });
-  return result.text.trim();
+  return { content: result.text.trim(), provider: result.provider, model: result.model };
+}
+
+export async function draftReply(chatJid: string, incomingText: string, triggerMessageId?: string): Promise<string> {
+  return (await draftReplyDetailed(chatJid, incomingText, triggerMessageId)).content;
 }
