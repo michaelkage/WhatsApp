@@ -68,7 +68,7 @@ function scheduleReconnect(): void {
 export async function requestPairingCode(phoneNumber: string): Promise<string> {
   const digits = phoneNumber.replace(/\D/g, "");
   if (digits.length < 8 || digits.length > 15) throw new Error("Enter a valid international phone number, including country code.");
-  if (state === "connected") throw new Error("WhatsApp is already linked.");
+  if (getWhatsAppStatus().state === "connected") throw new Error("WhatsApp is already linked.");
   if (pairingRequest) return pairingRequest;
   if (pairingRequestedAt && Date.now() - pairingRequestedAt < PAIRING_CODE_TTL_MS) {
     throw new Error("A pairing code was already requested. Use that code or wait 60 seconds before requesting another.");
@@ -78,12 +78,12 @@ export async function requestPairingCode(phoneNumber: string): Promise<string> {
     await startWhatsApp();
     const deadline = Date.now() + 15_000;
     while (!socket && Date.now() < deadline) {
-      if (state === "connected") throw new Error("WhatsApp is already linked.");
+      if (getWhatsAppStatus().state === "connected") throw new Error("WhatsApp is already linked.");
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     const current = socket;
     if (!current) throw new Error("WhatsApp is still starting. Wait a few seconds and try again.");
-    if (state === "connected") throw new Error("WhatsApp is already linked.");
+    if (getWhatsAppStatus().state === "connected") throw new Error("WhatsApp is already linked.");
 
     // Phone-number pairing does not require a second screen or QR scan.
     // Baileys can issue the code as soon as its socket is initialized.
