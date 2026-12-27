@@ -2,7 +2,7 @@ import makeWASocket, { Browsers, DisconnectReason, type WASocket, type WAMessage
 import pino from "pino";
 import { asc, eq } from "drizzle-orm";
 import { db } from "../db/index.js";
-import { statusWatchers, baileysAuth, messages } from "../db/schema.js";
+import { accountSettings, statusWatchers, baileysAuth, messages } from "../db/schema.js";
 import { useNeonAuthState } from "./dbAuthState.js";
 import { enqueueIncomingMessage, persistHistoryBatch } from "./processor.js";
 import { env } from "../config/env.js";
@@ -22,11 +22,19 @@ let lastChatResyncAt = 0;
 const historyRequestCooldown = new Map<string, number>();
 let pairingRequest: Promise<string> | null = null;
 const watchedStatusContacts = new Set<string>();
+let statusWatcherEnabled = false;
+let readReceiptsEnabled = true;
 function normalizeStatusJid(value: string): string { return value.trim().toLowerCase().replace(/:\d+@/, "@"); }
+export function setStatusWatcherEnabled(enabled: boolean): void { statusWatcherEnabled = enabled; }
+export function setReadReceiptsEnabled(enabled: boolean): void { readReceiptsEnabled = enabled; }
+export function areReadReceiptsEnabled(): boolean { return readReceiptsEnabled; }
 export async function setStatusWatcherContact(jid: string, enabled: boolean): Promise<void> {
   if (enabled) {
     await db.insert(statusWatchers).values({ jid }).onConflictDoNothing();
     watchedStatusContacts.add(normalizeStatusJid(jid));
+    statusWatcherEnabled = true;
+    await db.insert(accountSettings).values({ id: "default", statusWatcherEnabled: true })
+      .onConflictDoUpdate({ target: accountSettings.id, set: { statusWatcherEnabled: true, updatedAt: new Date() } });
   } else {
     await db.delete(statusWatchers).where(eq(statusWatchers.jid, jid));
     watchedStatusContacts.delete(normalizeStatusJid(jid));
@@ -101,9 +109,12 @@ export async function startWhatsApp(): Promise<void> {
   manualLogout = false;
   starting = true; state = "connecting";
   try {
+    const [settings] = await db.select().from(accountSettings).limit(1);
     const watchedContacts = await db.select({ jid: statusWatchers.jid }).from(statusWatchers);
     watchedStatusContacts.clear();
     for (const contact of watchedContacts) watchedStatusContacts.add(normalizeStatusJid(contact.jid));
+    statusWatcherEnabled = settings?.statusWatcherEnabled ?? watchedContacts.length > 0;
+    readReceiptsEnabled = settings?.readReceiptsEnabled ?? true;
     const { state: auth, saveCreds } = await useNeonAuthState();
     if (stopping || manualLogout) return;
     await saveCreds();
@@ -152,7 +163,7 @@ export async function startWhatsApp(): Promise<void> {
           const authors = [statusKey.participant, statusKey.participantAlt]
             .filter((value): value is string => typeof value === "string" && value.length > 0)
             .map(normalizeStatusJid);
-          if (message.key.id && authors.some((author) => watchedStatusContacts.has(author))) {
+          if (statusWatcherEnabled && message.key.id && authors.some((author) => watchedStatusContacts.has(author))) {
             void sock.readMessages([message.key]).catch((error) => logger.warn({ err: error }, "Selected-contact status view failed"));
           }
           continue;

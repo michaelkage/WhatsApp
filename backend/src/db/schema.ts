@@ -48,6 +48,8 @@ export const chats = pgTable("chats", {
 export const accountSettings = pgTable("account_settings", {
   id: text("id").primaryKey().default("default"),
   statusWatcherEnabled: boolean("status_watcher_enabled").notNull().default(false),
+  readReceiptsEnabled: boolean("read_receipts_enabled").notNull().default(true),
+  messageRetentionDays: integer("message_retention_days").notNull().default(7),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
 });
 export const statusWatchers = pgTable("status_watchers", {

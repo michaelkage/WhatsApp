@@ -3,11 +3,11 @@ import { and, asc, desc, eq, gt, ilike, lte, lt, ne, or, sql } from "drizzle-orm
 import { BufferJSON, downloadContentFromMessage } from "@whiskeysockets/baileys";
 import { z } from "zod";
 import { db, pool } from "../db/index.js";
-import { aiActivity, aiOutputs, automationRuleRuns, automationRules, chats, dailyDigests, messageJobs, messages, outboundMessages, scheduledMessages, statusWatchers } from "../db/schema.js";
+import { accountSettings, aiActivity, aiOutputs, automationRuleRuns, automationRules, chats, dailyDigests, messageJobs, messages, outboundMessages, scheduledMessages, statusWatchers } from "../db/schema.js";
 import { draftReply, draftReplyDetailed } from "../ai/drafter.js";
 import { generateAIText } from "../ai/runner.js";
 import { summarizeEligibleGroups, summarizeGroup } from "../ai/summarizer.js";
-import { getGroupSendPermission, getSocket, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, setStatusWatcherContact, startWhatsApp } from "../whatsapp/socket.js";
+import { areReadReceiptsEnabled, getGroupSendPermission, getSocket, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, setReadReceiptsEnabled, setStatusWatcherContact, setStatusWatcherEnabled, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
 import { refreshGroupParticipantNames } from "../whatsapp/processor.js";
 import { evaluateSendPolicy } from "../whatsapp/send-policy.js";
@@ -22,13 +22,21 @@ const jidParams = z.object({ jid: z.string().min(3).max(180) });
 const outputParams = z.object({ id: z.coerce.number().int().positive() });
 export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.get("/health", async (_request, reply) => reply.code(200).send({ status: "ok", whatsapp: getWhatsAppStatus().state }));
+  app.get("/health/ready", async (_request, reply) => {
+    try {
+      await pool.query("SELECT 1");
+      return { status: "ready", database: "connected", whatsapp: getWhatsAppStatus().state };
+    } catch {
+      return reply.code(503).send({ status: "not_ready", database: "unavailable", whatsapp: getWhatsAppStatus().state });
+    }
+  });
   app.addHook("preHandler", async (request, reply) => {
-    if (request.url === "/health" || request.url === "/api/auth/session" || request.url === "/api/cron/daily-digest" || request.url === "/api/cron/dispatch") return;
+    if (request.url === "/health" || request.url === "/health/ready" || request.url === "/api/auth/session" || request.url === "/api/cron/daily-digest" || request.url === "/api/cron/dispatch") return;
     await authenticateApiRequest(request, reply);
   });
   await registerAuthRoutes(app);
   app.get("/api/data/export", async (_request, reply) => {
-    const [chatRows, messageRows, outputRows, digestRows, scheduledRows, ruleRows, activityRows, watcherRows, outboundRows] = await Promise.all([
+    const [chatRows, messageRows, outputRows, digestRows, scheduledRows, ruleRows, activityRows, watcherRows, outboundRows, settingsRows] = await Promise.all([
       db.select().from(chats),
       db.select({
         id: messages.id, chatJid: messages.chatJid, senderJid: messages.senderJid,
@@ -43,7 +51,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       db.select().from(automationRules),
       db.select().from(aiActivity),
       db.select().from(statusWatchers),
-      db.select().from(outboundMessages)
+      db.select().from(outboundMessages),
+      db.select().from(accountSettings)
     ]);
     reply.header("Cache-Control", "private, no-store");
     reply.header("Content-Disposition", 'attachment; filename="whatsapp-workspace-export.json"');
@@ -54,7 +63,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       data: {
         chats: chatRows, messages: messageRows, aiOutputs: outputRows,
         dailyDigests: digestRows, scheduledMessages: scheduledRows,
-        automationRules: ruleRows, aiActivity: activityRows, statusWatchers: watcherRows, outboundMessages: outboundRows
+        automationRules: ruleRows, aiActivity: activityRows, statusWatchers: watcherRows, outboundMessages: outboundRows,
+        accountSettings: settingsRows
       }
     };
   });
@@ -75,7 +85,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     return { success: true, whatsappSessionPreserved: true };
   });
   app.get("/api/operations/queue", async () => {
-    const [jobs, outbound] = await Promise.all([
+    const [jobs, outbound, queueState] = await Promise.all([
       db.select({
         status: messageJobs.status,
         count: sql<number>`count(*)::int`
@@ -83,11 +93,19 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       db.select({
         status: outboundMessages.status,
         count: sql<number>`count(*)::int`
-      }).from(outboundMessages).groupBy(outboundMessages.status)
+      }).from(outboundMessages).groupBy(outboundMessages.status),
+      pool.query<{ oldest_pending_seconds: number | null; processing_count: number }>(`
+        SELECT EXTRACT(EPOCH FROM (now() - min(created_at) FILTER (WHERE status = 'PENDING')))::int AS oldest_pending_seconds,
+          count(*) FILTER (WHERE status = 'PROCESSING')::int AS processing_count
+        FROM message_jobs
+      `)
     ]);
     const memory = process.memoryUsage();
     return {
       jobs, outbound,
+      queue: { oldestPendingSeconds: queueState.rows[0]?.oldest_pending_seconds ?? null, processingCount: queueState.rows[0]?.processing_count ?? 0 },
+      database: "connected",
+      pool: { total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount },
       uptimeSeconds: Math.floor(process.uptime()),
       memoryMb: {
         rss: Math.round(memory.rss / 1024 / 1024),
@@ -126,6 +144,39 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     return { success: true, id: job.id };
   });
   app.get("/api/whatsapp/status", async () => getWhatsAppStatus());
+  app.get("/api/privacy/settings", async () => {
+    const [[settings], watched] = await Promise.all([
+      db.select().from(accountSettings).limit(1),
+      db.select({ jid: statusWatchers.jid }).from(statusWatchers).limit(1)
+    ]);
+    return {
+      statusWatcherEnabled: settings?.statusWatcherEnabled ?? watched.length > 0,
+      readReceiptsEnabled: settings?.readReceiptsEnabled ?? true,
+      messageRetentionDays: settings?.messageRetentionDays ?? 7
+    };
+  });
+  app.patch("/api/privacy/settings", async (request, reply) => {
+    const body = z.object({
+      statusWatcherEnabled: z.boolean().optional(),
+      readReceiptsEnabled: z.boolean().optional(),
+      messageRetentionDays: z.number().int().min(1).max(3650).optional()
+    }).strict().refine((value) => Object.keys(value).length > 0).safeParse(request.body);
+    if (!body.success) return reply.code(400).send({ error: "Choose at least one valid privacy setting." });
+    const [[current], watched] = await Promise.all([
+      db.select().from(accountSettings).limit(1),
+      db.select({ jid: statusWatchers.jid }).from(statusWatchers).limit(1)
+    ]);
+    const next = {
+      statusWatcherEnabled: body.data.statusWatcherEnabled ?? current?.statusWatcherEnabled ?? watched.length > 0,
+      readReceiptsEnabled: body.data.readReceiptsEnabled ?? current?.readReceiptsEnabled ?? true,
+      messageRetentionDays: body.data.messageRetentionDays ?? current?.messageRetentionDays ?? 7
+    };
+    await db.insert(accountSettings).values({ id: "default", ...next })
+      .onConflictDoUpdate({ target: accountSettings.id, set: { ...next, updatedAt: new Date() } });
+    setStatusWatcherEnabled(next.statusWatcherEnabled);
+    setReadReceiptsEnabled(next.readReceiptsEnabled);
+    return next;
+  });
   app.get("/api/status-watchers", async () => db.select({
     jid: chats.jid, name: chats.name,
     enabled: sql<boolean>`(${statusWatchers.jid} is not null)`
@@ -232,6 +283,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!params.success) return reply.code(400).send({ error: "Invalid chat" });
     const [chat] = await db.select({ lastReadAt: chats.lastReadAt }).from(chats).where(eq(chats.jid, params.data.jid)).limit(1);
     if (!chat) return reply.code(404).send({ error: "Chat not found" });
+    if (!areReadReceiptsEnabled()) return { success: true, whatsappRead: false, readCount: 0, suppressed: true };
     const filters = [eq(messages.chatJid, params.data.jid), eq(messages.fromMe, false)];
     if (chat.lastReadAt) filters.push(gt(messages.timestamp, chat.lastReadAt));
     const unread = await db.select({ id: messages.id, senderJid: messages.senderJid, timestamp: messages.timestamp }).from(messages)
