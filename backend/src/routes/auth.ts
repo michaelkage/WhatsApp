@@ -5,7 +5,7 @@ import { z } from "zod";
 import { db } from "../db/index.js";
 import { apiSessions } from "../db/schema.js";
 
-function safeEqual(a: string, b: string): boolean {
+export function safeEqual(a: string, b: string): boolean {
   const left = Buffer.from(a);
   const right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
