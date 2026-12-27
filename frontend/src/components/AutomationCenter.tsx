@@ -21,6 +21,10 @@ const localDateTime = (value: Date) => {
 
 export default function AutomationCenter({ chats, timeFormat }: Props) {
   const [scheduled, setScheduled] = useState<ScheduledMessage[]>([]);
+  const [editingScheduleId, setEditingScheduleId] = useState<number | null>(null);
+  const [editingContent, setEditingContent] = useState("");
+  const [editingSendAt, setEditingSendAt] = useState("");
+  const [editingRecurrence, setEditingRecurrence] = useState<"NONE" | "DAILY" | "WEEKLY" | "MONTHLY">("NONE");
   const [rules, setRules] = useState<AutomationRule[]>([]);
   const [chatJid, setChatJid] = useState("");
   const [message, setMessage] = useState("");
@@ -122,6 +126,32 @@ export default function AutomationCenter({ chats, timeFormat }: Props) {
     finally { setBusy(false); }
   };
 
+  const beginScheduleEdit = (item: ScheduledMessage) => {
+    setEditingScheduleId(item.id);
+    setEditingContent(item.content);
+    setEditingSendAt(localDateTime(new Date(item.sendAt)));
+    setEditingRecurrence((item.recurrence as "DAILY" | "WEEKLY" | "MONTHLY" | null) ?? "NONE");
+  };
+
+  const saveScheduleEdit = async (id: number) => {
+    if (!editingContent.trim() || !editingSendAt) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api("/api/scheduled-messages/" + id, {
+        method: "PATCH",
+        body: JSON.stringify({
+          content: editingContent.trim(),
+          sendAt: new Date(editingSendAt).toISOString(),
+          recurrence: editingRecurrence
+        })
+      });
+      setEditingScheduleId(null);
+      setNotice("Scheduled message updated.");
+      await refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not update scheduled message"); }
+    finally { setBusy(false); }
+  };
+
   const toggleRule = async (rule: AutomationRule) => {
     setBusy(true); setError(""); setNotice("");
     try {
@@ -185,8 +215,13 @@ export default function AutomationCenter({ chats, timeFormat }: Props) {
     <section className="automation-panel automation-list-panel">
       <div className="automation-heading"><Clock3 size={18}/><div><h3>Scheduled messages</h3><p>Upcoming, sent, cancelled, failed and uncertain messages. Uncertain means WhatsApp may have received it; check the conversation before retrying.</p></div></div>
       {scheduled.length ? <div className="automation-rows">{scheduled.map((item) => <article className="automation-row" key={item.id}>
-        <div className="automation-row-main"><strong>{item.chatName}</strong><p>{item.content}</p><small>{displayDateTime(item.sendAt, timeFormat)} · {item.status}{item.recurrence ? ` · repeats ${item.recurrence.toLowerCase()}` : ""}</small>{item.lastError && <small className="automation-error">{item.lastError}</small>}</div>
-        {item.status === "SCHEDULED" && <button className="quiet-btn small-btn" disabled={busy} onClick={() => void cancelScheduled(item.id)}>Cancel</button>}
+        {editingScheduleId === item.id ? <div className="schedule-edit-form">
+          <textarea rows={3} maxLength={4000} value={editingContent} onChange={(event) => setEditingContent(event.target.value)} />
+          <label>Send at</label><input type="datetime-local" min={localDateTime(new Date(Date.now() + 10_000))} value={editingSendAt} onChange={(event) => setEditingSendAt(event.target.value)} />
+          <label>Repeat</label><select value={editingRecurrence} onChange={(event) => setEditingRecurrence(event.target.value as typeof editingRecurrence)}><option value="NONE">Once</option><option value="DAILY">Every day</option><option value="WEEKLY">Every week</option><option value="MONTHLY">Every month</option></select>
+          <div className="schedule-edit-actions"><button className="primary" disabled={busy || !editingContent.trim() || !editingSendAt} onClick={() => void saveScheduleEdit(item.id)}>Save changes</button><button className="quiet-btn" disabled={busy} onClick={() => setEditingScheduleId(null)}>Discard</button></div>
+        </div> : <div className="automation-row-main"><strong>{item.chatName}</strong><p>{item.content}</p><small>{displayDateTime(item.sendAt, timeFormat)} · {item.status}{item.recurrence ? ` · repeats ${item.recurrence.toLowerCase()}` : ""}</small>{item.lastError && <small className="automation-error">{item.lastError}</small>}</div>}
+        {item.status === "SCHEDULED" && editingScheduleId !== item.id && <div className="schedule-row-actions"><button className="quiet-btn small-btn" disabled={busy} onClick={() => beginScheduleEdit(item)}>Edit</button><button className="quiet-btn small-btn" disabled={busy} onClick={() => void cancelScheduled(item.id)}>Cancel</button></div>}
       </article>)}</div> : <p className="automation-empty">No scheduled messages yet.</p>}
     </section>
     <section className="automation-panel automation-list-panel">

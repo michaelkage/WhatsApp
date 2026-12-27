@@ -619,3 +619,9 @@ button, .primary, .secondary, .quiet-btn, .text-btn { touch-action: manipulation
 .group-insights-days small { color:#718579; font-size:8px; }
 .media-download-link { display:inline-flex; color:#a6e9bd; font-size:10px; text-decoration:none; margin-top:6px; }
 .media-download-link:hover { text-decoration:underline; }
+
+.schedule-edit-form { display:grid; gap:8px; width:100%; }
+.schedule-edit-form textarea,.schedule-edit-form input,.schedule-edit-form select { width:100%; min-width:0; }
+.schedule-edit-form label { color:#8fa69a; font-size:10px; }
+.schedule-edit-actions,.schedule-row-actions { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+.schedule-row-actions { align-self:center; }
