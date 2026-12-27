@@ -125,6 +125,7 @@ export default function App() {
   useEffect(() => {
     if (!connected || tab !== "summaries") return;
     const timer = window.setTimeout(() => {
+      setSummaryLoading(true);
       const query = summarySearch.trim();
       const url = "/api/outputs?type=SUMMARY&limit=100" + (query ? "&q=" + encodeURIComponent(query) : "");
       void api<Output[]>(url).then(setSummaries).catch((e) => setError(e instanceof Error ? e.message : "Summary search failed")).finally(() => setSummaryLoading(false));
