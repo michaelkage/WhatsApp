@@ -20,7 +20,7 @@ export type Activity = {
   createdAt: string; chatName: string | null; chatJid: string | null;
 };
 export type WhatsAppStatus = { state: "disconnected" | "connecting" | "qr_ready" | "connected"; qr: string | null; account?: { id: string; phoneNumber: string; name: string | null } | null; reconnectInSeconds?: number; lastDisconnectCode?: number | null };
-export type MessageRecord = { id: string; chatJid: string; chatName: string; senderName: string; content: string; fromMe: boolean; timestamp: string; mediaType?: string | null; mediaMimeType?: string | null; mediaThumbnail?: string | null };
+export type MessageRecord = { id: string; chatJid: string; chatName: string; senderName: string; content: string; fromMe: boolean; timestamp: string; mediaType?: string | null; mediaMimeType?: string | null; mediaThumbnail?: string | null; mediaDuration?: number | null; mediaFileName?: string | null };
 const BACKEND_KEY = "wa-assistant-backend";
 const API_KEY = "wa-assistant-api-key";
 export const savedConfig = () => ({
