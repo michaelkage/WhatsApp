@@ -13,11 +13,13 @@ let reconnectTimer: NodeJS.Timeout | null = null;
 let reconnectAttempts = 0;
 let starting = false;
 let stopping = false;
+let manualLogout = false;
 const logger = pino({ level: env.LOG_LEVEL === "debug" ? "warn" : "silent" });
 export function getSocket(): WASocket | null { return socket; }
 export function getWhatsAppStatus() { return { state, qr: state === "qr_ready" ? qr : null }; }
 export async function startWhatsApp(): Promise<void> {
   if (!env.WHATSAPP_ENABLED || starting || stopping || socket) return;
+  manualLogout = false;
   starting = true; state = "connecting";
   try {
     const { state: auth, saveCreds } = await useNeonAuthState();
@@ -40,7 +42,9 @@ export async function startWhatsApp(): Promise<void> {
         const code = (update.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
         socket = null; qr = null; state = "disconnected";
         if (code === DisconnectReason.loggedOut) {
-          void db.delete(baileysAuth).catch((e) => console.error("Auth cleanup failed:", e));
+          void db.delete(baileysAuth).then(() => {
+            if (!manualLogout && !stopping) scheduleReconnect();
+          }).catch((e) => console.error("Auth cleanup failed:", e));
           return;
         }
         scheduleReconnect();
@@ -51,7 +55,7 @@ export async function startWhatsApp(): Promise<void> {
   } finally { starting = false; }
 }
 function scheduleReconnect(): void {
-  if (stopping || reconnectTimer) return;
+  if (stopping || manualLogout || reconnectTimer) return;
   const delay = Math.min(30_000, 1_000 * 2 ** Math.min(reconnectAttempts++, 5));
   reconnectTimer = setTimeout(() => { reconnectTimer = null; void startWhatsApp().catch((e) => console.error("Reconnect failed:", e)); }, delay);
   reconnectTimer.unref();
@@ -70,10 +74,14 @@ export async function stopWhatsApp(): Promise<void> {
   try { current?.end(new Error("Service shutting down")); } catch { /* already closed */ }
 }
 export async function logoutWhatsApp(): Promise<void> {
+  manualLogout = true;
   stopping = true;
   if (reconnectTimer) clearTimeout(reconnectTimer);
   reconnectTimer = null;
   const current = socket; socket = null; qr = null; state = "disconnected";
   try { if (current) await current.logout(); }
-  finally { await db.delete(baileysAuth); stopping = false; }
+  finally {
+    try { await db.delete(baileysAuth); }
+    finally { stopping = false; }
+  }
 }

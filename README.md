@@ -92,6 +92,7 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 
 - `GET /health`
 - `GET /api/whatsapp/status`
+- `POST /api/whatsapp/connect`
 - `POST /api/whatsapp/pair-code` — `{ "phoneNumber": "234..." }`
 - `POST /api/whatsapp/logout`
 - `GET /api/chats`
