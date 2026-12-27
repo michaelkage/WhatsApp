@@ -126,11 +126,13 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 - `POST /api/whatsapp/pair-code` (waits for Baileys pairing readiness; does not require scanning a QR code)
 - `POST /api/whatsapp/logout`
 - `POST /api/ai/test`
-- `GET /api/messages?q=search&limit=120`
+- `GET /api/messages?q=search&limit=120&before=ISO&beforeId=ID` (indexed fuzzy/substring search with stable keyset pagination)
 - `GET /api/chats`
 - `PATCH /api/chats/:jid`
 - `POST /api/chats/:jid/read`
 - `GET /api/chats/:jid/messages?q=search&limit=200` (messages scoped to one conversation)
+- `GET /api/chats/:jid/media?limit=60&type=IMAGE` (private, cursor-paginated media gallery)
+- `GET /api/chats/:jid/insights?days=7` (group activity and participant contribution counts)
 - `GET /api/chats/:jid/avatar` (on-demand WhatsApp group profile picture)
 - `POST /api/chats/:jid/messages` (send a manually written text message, optionally quoting a message ID; requires an `Idempotency-Key` header)
 - `POST /api/chats/:jid/messages/:messageId/generate-reply` (generate a contextual reply draft for an incoming direct message)
@@ -141,10 +143,14 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 - `GET /api/digests`
 - `GET /api/scheduled-messages`
 - `POST /api/scheduled-messages`
+- `PATCH /api/scheduled-messages/:id` (edit a message that is still scheduled)
 - `PATCH /api/scheduled-messages/:id/cancel`
 - `GET /api/automation-rules`
 - `POST /api/automation-rules`
 - `PATCH /api/automation-rules/:id`
+- `POST /api/automation-rules/preview` (dry-run rule matching; never sends)
+- `GET /api/automation-rules/:id/runs` (rule execution history)
+- `DELETE /api/automation-rules/:id`
 - `GET /api/outputs?type=DRAFT&status=PENDING` (only drafts triggered by incoming messages)
 - `POST /api/outputs/:id/send` (idempotent approved-reply delivery)
 - `POST /api/outputs/:id/regenerate`
@@ -165,6 +171,10 @@ The product is a WhatsApp control workspace, not an AI-only chatbot. The default
 
 Scheduled messages use a durable PostgreSQL queue and an external cron dispatcher, not browser timers or in-memory jobs. Configure the dispatcher cron at one-minute intervals. Every manual send, approved AI reply, automatic reply and scheduled send also receives a durable outbound-delivery record with an idempotency key. Repeated requests with the same key return the recorded result instead of sending twice. If the WhatsApp call or process ends with an unknown result, the message is marked **Uncertain** and is never automatically resent; check the WhatsApp conversation before taking action. The System status panel lists these messages. Successful send receipts are retained for 30 days; uncertain records remain visible for operator review. Keyword rules only create drafts for individual chats; they do not bypass the normal approval flow. Multiple dashboard devices do not mean multiple independent Baileys sessions; one backend owns the linked WhatsApp companion session.
 
+## Search, automation and data indexes
+
+The database uses PostgreSQL trigram indexes for message text, sender names, chat names and AI output text. Global message search supports substring and fuzzy matching, stable timestamp/id cursors and muted-chat exclusion. Media browsing uses a chat/type/time index and loads bounded pages instead of expanding the full message history.
+
 ## Safety and operational notes
 
 - The listener stores WhatsApp history batches and refreshes chat metadata through app-state sync for already-linked sessions. Historical messages are stored as context but never trigger AI replies. Draft endpoints and the dashboard exclude messages sent by the account owner; direct manual sending remains available in each conversation. Live reply generation ignores status broadcasts, messages from the account owner, non-text messages and messages older than two minutes.
@@ -179,7 +189,10 @@ Scheduled messages use a durable PostgreSQL queue and an external cron dispatche
 ### Recurrence, conditional rules, reactions and media previews
 
 - Scheduled messages can repeat daily, weekly or monthly. The dispatcher advances the next run only after a confirmed successful send; a pre-submit failure is surfaced as failed, while an interrupted or ambiguous send is marked uncertain and is not automatically repeated.
-- Individual-chat keyword rules support contains, exact-message and starts-with matching, optional case sensitivity, and an optional sender-name condition. Matches create drafts for approval; group reply automation remains disabled.
+- Individual-chat keyword rules support contains, exact-message and starts-with matching, optional case sensitivity, sender-name conditions, explicit priority (0–1000), and cooldowns (up to 24 hours). Higher-priority matches win; ties use creation order. Matching creates drafts for approval only. Rule previews are read-only, execution history is retained, and group reply automation remains disabled.
+- Scheduled recurring messages advance to the next future occurrence after a delayed dispatch; the system does not burst-send every missed recurrence after an outage. Scheduled messages can be edited while still pending.
+- Group insights show recent participant contributions and daily activity without changing summary preferences. Group summaries remain opt-in and muted groups remain excluded.
+- Media gallery pages load only when opened, with cursor pagination. Media binaries are still retrieved on demand and held only in memory for the response.
 - Hold a message on touch devices or right-click on desktop to open its actions: direct reply, contextual AI reply for incoming one-to-one messages, quick reactions, Delete for me, and Delete for everyone on your own messages. Reactions are sent directly without an AI call or the global progress overlay.
 - The conversation composer supports real quoted replies; the outgoing WhatsApp message references the selected original message.
 - Media messages retain only a small WhatsApp media envelope (download key/path) and optional compact thumbnail; original binary files are fetched from WhatsApp on demand, bounded by media-type size limits and a two-download concurrency cap, and held only in memory for the response. Original files are never copied into the database or filesystem. Responses are private, marked no-store and protected against content-type sniffing.

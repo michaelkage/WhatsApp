@@ -10,7 +10,8 @@ type ScheduledMessage = {
 };
 type AutomationRule = {
   id: number; chatJid: string; chatName: string; name: string; triggerKeyword: string;
-  responseText: string; enabled: boolean; matchType: string; caseSensitive: boolean; senderContains: string | null; createdAt: string;
+  responseText: string; enabled: boolean; matchType: string; caseSensitive: boolean; senderContains: string | null;
+  priority: number; cooldownSeconds: number; lastMatchedAt: string | null; createdAt: string;
 };
 const displayDateTime = (value: string, format: "12h" | "24h") => new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", hour12: format === "12h" }).format(new Date(value));
 const localDateTime = (value: Date) => {
@@ -32,6 +33,10 @@ export default function AutomationCenter({ chats, timeFormat }: Props) {
   const [matchType, setMatchType] = useState<"CONTAINS" | "EXACT" | "STARTS_WITH">("CONTAINS");
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [senderContains, setSenderContains] = useState("");
+  const [priority, setPriority] = useState("100");
+  const [cooldownSeconds, setCooldownSeconds] = useState("0");
+  const [previewMessage, setPreviewMessage] = useState("");
+  const [previewResult, setPreviewResult] = useState<{ matchedRule: { id: number; name: string; priority: number } | null; coolingDownRuleIds: number[]; action: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -76,12 +81,25 @@ export default function AutomationCenter({ chats, timeFormat }: Props) {
     try {
       await api("/api/automation-rules", {
         method: "POST",
-        body: JSON.stringify({ chatJid: ruleChatJid, name: ruleName.trim(), triggerKeyword: keyword.trim(), responseText: responseText.trim(), matchType, caseSensitive, senderContains: senderContains.trim() || undefined })
+        body: JSON.stringify({ chatJid: ruleChatJid, name: ruleName.trim(), triggerKeyword: keyword.trim(), responseText: responseText.trim(), matchType, caseSensitive, senderContains: senderContains.trim() || undefined, priority: Number(priority), cooldownSeconds: Number(cooldownSeconds) })
       });
-      setRuleName(""); setKeyword(""); setResponseText(""); setSenderContains("");
+      setRuleName(""); setKeyword(""); setResponseText(""); setSenderContains(""); setPreviewResult(null);
       setNotice("Keyword rule created. Matching messages will create a draft for approval.");
       await refresh();
     } catch (e) { setError(e instanceof Error ? e.message : "Could not create rule"); }
+    finally { setBusy(false); }
+  };
+
+  const previewRule = async () => {
+    if (!ruleChatJid || !previewMessage.trim()) return;
+    setBusy(true); setError(""); setPreviewResult(null);
+    try {
+      const result = await api<{ matchedRule: { id: number; name: string; priority: number } | null; coolingDownRuleIds: number[]; action: string }>("/api/automation-rules/preview", {
+        method: "POST",
+        body: JSON.stringify({ chatJid: ruleChatJid, content: previewMessage.trim(), senderName: senderContains.trim() || "Preview sender" })
+      });
+      setPreviewResult(result);
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not preview this rule."); }
     finally { setBusy(false); }
   };
 
@@ -144,9 +162,14 @@ export default function AutomationCenter({ chats, timeFormat }: Props) {
           <input required minLength={2} maxLength={100} value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="e.g. price"/>
           <label>Only when sender name contains (optional)</label><input maxLength={120} value={senderContains} onChange={(event) => setSenderContains(event.target.value)} placeholder="e.g. Esther"/>
           <label className="automation-check"><input type="checkbox" checked={caseSensitive} onChange={(event) => setCaseSensitive(event.target.checked)}/> Match uppercase/lowercase exactly</label>
+          <label>Priority (0–1000; higher wins)</label><input type="number" min="0" max="1000" value={priority} onChange={(event) => setPriority(event.target.value)} />
+          <label>Cooldown (seconds; 0 means no cooldown)</label><input type="number" min="0" max="86400" value={cooldownSeconds} onChange={(event) => setCooldownSeconds(event.target.value)} />
           <label>Create this draft reply</label>
           <textarea required rows={3} maxLength={2000} value={responseText} onChange={(event) => setResponseText(event.target.value)} placeholder="The reply to prepare for your approval..."/>
-          <button className="primary full" type="submit" disabled={busy || !ruleChatJid || !ruleName.trim() || !keyword.trim() || !responseText.trim()}><Plus size={15}/> Create rule</button>
+          <label>Try a sample incoming message</label><textarea rows={2} maxLength={4000} value={previewMessage} onChange={(event) => setPreviewMessage(event.target.value)} placeholder="Paste a message to see which rule would win..."/>
+          <button className="secondary full" type="button" disabled={busy || !ruleChatJid || !previewMessage.trim()} onClick={() => void previewRule()}>Preview rule match</button>
+          {previewResult && <div className="automation-notice">{previewResult.matchedRule ? `Would create a draft using “${previewResult.matchedRule.name}” (priority ${previewResult.matchedRule.priority}).` : previewResult.coolingDownRuleIds.length ? "Matching rules are currently cooling down." : "No enabled rule would match this message."} No message will be sent.</div>}
+          <button className="primary full" type="submit" disabled={busy || !ruleChatJid || !ruleName.trim() || !keyword.trim() || !responseText.trim() || !Number.isInteger(Number(priority)) || Number(priority) < 0 || Number(priority) > 1000 || !Number.isInteger(Number(cooldownSeconds)) || Number(cooldownSeconds) < 0 || Number(cooldownSeconds) > 86400}><Plus size={15}/> Create rule</button>
         </form>
       </section>
     </div>
@@ -160,7 +183,7 @@ export default function AutomationCenter({ chats, timeFormat }: Props) {
     <section className="automation-panel automation-list-panel">
       <div className="automation-heading"><ShieldCheck size={18}/><div><h3>Keyword rules</h3><p>Rules only run for individual chats. Group replies remain disabled.</p></div></div>
       {rules.length ? <div className="automation-rows">{rules.map((rule) => <article className="automation-row" key={rule.id}>
-        <div className="automation-row-main"><strong>{rule.name} · {rule.chatName}</strong><p>{rule.matchType.toLowerCase().replace("_", " ")} <b>{rule.triggerKeyword}</b>{rule.senderContains ? ` · sender contains ${rule.senderContains}` : ""}</p><small>{rule.caseSensitive ? "Case-sensitive" : "Case-insensitive"} · Draft: {rule.responseText}</small></div>
+        <div className="automation-row-main"><strong>{rule.name} · {rule.chatName}</strong><p>{rule.matchType.toLowerCase().replace("_", " ")} <b>{rule.triggerKeyword}</b>{rule.senderContains ? ` · sender contains ${rule.senderContains}` : ""}</p><small>{rule.caseSensitive ? "Case-sensitive" : "Case-insensitive"} · Priority {rule.priority} · Cooldown {rule.cooldownSeconds ? rule.cooldownSeconds + "s" : "off"} · Draft: {rule.responseText}</small></div>
         <button className="quiet-btn small-btn" disabled={busy} onClick={() => void toggleRule(rule)}>{rule.enabled ? <><ToggleRight size={15}/> Enabled</> : <><ToggleLeft size={15}/> Paused</>}</button>
       </article>)}</div> : <p className="automation-empty">No keyword rules yet.</p>}
     </section>

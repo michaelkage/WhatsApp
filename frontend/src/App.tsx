@@ -14,6 +14,8 @@ import AutomationCenter from "./components/AutomationCenter";
 type Tab = "drafts" | "summaries" | "digests" | "automations" | "chats" | "history" | "activity";
 type ChatMessage = { id: string; senderName: string; content: string; fromMe: boolean; timestamp: string; mediaType?: string | null; mediaMimeType?: string | null; mediaThumbnail?: string | null; mediaDuration?: number | null; mediaFileName?: string | null };
 type ChatRule = { id: number; name: string; triggerKeyword: string; responseText: string; enabled: boolean };
+type MediaPage = { items: ChatMessage[]; hasMore: boolean; nextCursor: { before: string; beforeId: string } | null };
+type GroupInsights = { days: number; totalMessages: number; unsummarizedMessages: number; participants: Array<{ name: string; messageCount: number; lastSeen: string }>; dailyActivity: Array<{ day: string; message_count: number }> };
 type QueueDiagnostics = { jobs: Array<{ status: string; count: number }>; outbound?: Array<{ status: string; count: number }>; uptimeSeconds: number; memoryMb: { rss: number; heapUsed: number; heapTotal: number }; whatsapp: string };
 type FailedMessageJob = { id: string; attempts: number; lastError: string | null; createdAt: string };
 type UncertainDelivery = { id: string; chatJid: string; chatName: string; source: string; sourceId: string | null; content: string; lastError: string | null; updatedAt: string };
@@ -71,6 +73,10 @@ export default function App() {
   const [mobileConversationOpen, setMobileConversationOpen] = useState(false);
   const [selectedChatTab, setSelectedChatTab] = useState<"messages" | "media" | "replies" | "summaries" | "activity" | "rules" | "settings">("messages");
   const [selectedMessages, setSelectedMessages] = useState<ChatMessage[]>([]);
+  const [mediaGallery, setMediaGallery] = useState<ChatMessage[]>([]);
+  const [mediaGalleryHasMore, setMediaGalleryHasMore] = useState(false);
+  const [mediaGalleryCursor, setMediaGalleryCursor] = useState<{ before: string; beforeId: string } | null>(null);
+  const [groupInsights, setGroupInsights] = useState<GroupInsights | null>(null);
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
   const [mediaLoading, setMediaLoading] = useState<Record<string, boolean>>({});
   const conversationContentRef = useRef<HTMLDivElement | null>(null);
@@ -138,6 +144,29 @@ export default function App() {
     }, messageSearch.trim() ? 220 : 0);
     return () => window.clearTimeout(timer);
   }, [connected, selectedChatJid, messageSearch]);
+  useEffect(() => {
+    if (!connected || !selectedChatJid || selectedChatTab !== "media") return;
+    let active = true;
+    const jid = encodeURIComponent(selectedChatJid);
+    setMediaGallery([]);
+    setMediaGalleryCursor(null);
+    setMediaGalleryHasMore(false);
+    void api<MediaPage>(`/api/chats/${jid}/media?limit=60`).then((page) => {
+      if (!active) return;
+      setMediaGallery(page.items); setMediaGalleryHasMore(page.hasMore); setMediaGalleryCursor(page.nextCursor);
+    }).catch((e) => { if (active) setError(e instanceof Error ? e.message : "Could not load chat media."); });
+    return () => { active = false; };
+  }, [connected, selectedChatJid, selectedChatTab, activeAccountId]);
+
+  useEffect(() => {
+    if (!connected || !selectedChatJid || selectedChatTab !== "summaries") return;
+    let active = true;
+    void api<GroupInsights>(`/api/chats/${encodeURIComponent(selectedChatJid)}/insights?days=7`)
+      .then((result) => { if (active) setGroupInsights(result); })
+      .catch(() => { if (active) setGroupInsights(null); });
+    return () => { active = false; };
+  }, [connected, selectedChatJid, selectedChatTab, activeAccountId]);
+
   useEffect(() => {
     if (!connected || !selectedChatJid || !mobileConversationOpen) return;
     const markVisibleMessagesRead = () => {
@@ -363,6 +392,17 @@ export default function App() {
       setSavedOlderLoading(false);
     }
   };
+  const loadOlderMedia = async () => {
+    if (!selectedChatJid || !mediaGalleryCursor || !mediaGalleryHasMore) return;
+    setSavedOlderLoading(true);
+    try {
+      const query = new URLSearchParams({ limit: "60", before: mediaGalleryCursor.before, beforeId: mediaGalleryCursor.beforeId });
+      const page = await api<MediaPage>(`/api/chats/${encodeURIComponent(selectedChatJid)}/media?${query.toString()}`);
+      setMediaGallery((current) => [...current, ...page.items]);
+      setMediaGalleryHasMore(page.hasMore); setMediaGalleryCursor(page.nextCursor);
+    } catch (e) { notify(e instanceof Error ? e.message : "Could not load older media."); }
+    finally { setSavedOlderLoading(false); }
+  };
   const loadMessageMedia = async (message: ChatMessage) => {
     if (mediaUrls[message.id] || mediaLoading[message.id]) return;
     setMediaLoading((current) => ({ ...current, [message.id]: true }));
@@ -544,7 +584,7 @@ export default function App() {
                   <button type="button" onClick={() => setSelectedChatTab("settings")}><Wrench size={14}/> Tools</button>
                 </div>
               </div>}
-              {selectedChatTab === "media" && <div className="conversation-results media-gallery">{selectedMessages.filter((message) => message.mediaType).length ? selectedMessages.filter((message) => message.mediaType).map((message) => <article className="media-gallery-item" key={message.id}><small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small><MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)}/>{message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}</article>) : <Empty icon={<Images/>} title="No media in this chat" body="Photos, stickers, videos, voice notes and documents will appear here when available."/>}</div>}
+              {selectedChatTab === "media" && <div className="conversation-results media-gallery">{mediaGallery.length ? <>{mediaGallery.map((message) => <article className="media-gallery-item" key={message.id}><small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small><MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)}/>{message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}</article>)}{mediaGalleryHasMore && <button className="secondary full" disabled={savedOlderLoading} onClick={() => void loadOlderMedia()}>{savedOlderLoading ? "Loading older media…" : "Load older media"}</button>}</> : <Empty icon={<Images/>} title="No media in this chat" body="Photos, stickers, videos, voice notes and documents will appear here when available."/>}</div>}
               {selectedChatTab === "replies" && !selectedChat.isGroup && (selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").length ?
                 <div className="conversation-results">{selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").map((item) =>
                   <DraftCard key={item.id} item={item} busy={busy === `draft-${item.id}`}
@@ -555,6 +595,7 @@ export default function App() {
                 )}</div> : <Empty icon={<MessageSquareText/>} title="No reply suggestions" body="Suggestions are created only for messages sent to you, never for messages you sent." />)}
               {selectedChatTab === "summaries" && selectedChat.isGroup && <div className="conversation-results">
                 <div className="conversation-action-row"><div><strong>Group summaries</strong><small>Only this group's messages are included.</small></div><button className="primary" disabled={!!busy || selectedChat.isMuted} onClick={() => void run(`sum-${selectedChat.jid}`, async () => { await api(`/api/chats/${encodeURIComponent(selectedChat.jid)}/summarize`, {method:"POST"}); const outputs = await api<Output[]>(`/api/outputs?chatJid=${encodeURIComponent(selectedChat.jid)}&limit=100`); setSelectedOutputs(outputs); notify("Summary created."); })}><FileText size={14}/> Summarize now</button></div>
+                {groupInsights && <section className="group-insights"><div className="group-insights-head"><strong>Last 7 days</strong><span>{groupInsights.totalMessages} messages · {groupInsights.unsummarizedMessages} not yet summarized</span></div><div className="group-insights-people">{groupInsights.participants.map((person) => <div key={person.name}><span>{person.name}</span><b>{person.messageCount}</b></div>)}</div><div className="group-insights-days">{groupInsights.dailyActivity.map((day) => <span key={day.day}><b>{day.message_count}</b><small>{day.day.slice(5)}</small></span>)}</div></section>}
                 {selectedOutputs.filter((item) => item.type === "SUMMARY").length ? selectedOutputs.filter((item) => item.type === "SUMMARY").map((item) =>
                   <article className="summary-card" key={item.id}><div className="summary-top"><span className="tag">SUMMARY</span><time>{fmt(item.createdAt)}</time></div><SummaryContent content={item.content} chatJid={item.chatJid} onPersonClick={(name) => { setSelectedChatTab("messages"); setMessageSearch(name); }}/></article>
                 ) : <Empty icon={<FileText/>} title="No summaries yet" body="Summaries for this group will appear here. Use Summarize now when you want a recap."/>}
@@ -597,6 +638,7 @@ function MediaPreview({ message, url, loading, onLoad }: { message: ChatMessage;
     {url && (type === "AUDIO" || type === "VOICE_NOTE") && <audio src={url} controls preload="none"/>}
     {url && type === "DOCUMENT" && <a className="document-media-link" href={url} target="_blank" rel="noreferrer">{message.mediaFileName || "Open shared document"}</a>}
     {!url && message.mediaThumbnail && (type === "IMAGE" || type === "VIDEO") && <img className="image-media media-thumb-preview" src={"data:image/jpeg;base64," + message.mediaThumbnail} alt="Small media preview" loading="lazy"/>}\n    {!url && <button type="button" className="media-load-button" onClick={onLoad} disabled={loading}>{loading ? "Loading media…" : label}</button>}
+    {url && <a className="media-download-link" href={url} download={message.mediaFileName || (type === "STICKER" ? "whatsapp-sticker.webp" : "whatsapp-media")}>Save file</a>}
     <span className="media-caption">{mediaTitle(message)}</span>
   </div>;
 }
