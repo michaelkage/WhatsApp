@@ -56,10 +56,11 @@ export async function requestOlderHistory(jid: string, count = 50): Promise<stri
 }
 export function getWhatsAppStatus() {
   const user = socket?.user;
-  const account = user?.id ? {
-    id: user.id,
-    phoneNumber: user.id.split("@")[0].split(":")[0],
-    name: user.name ?? null
+  const userId = user?.id;
+  const account = userId ? {
+    id: userId,
+    phoneNumber: userId.split("@")[0].split(":")[0],
+    name: user?.name ?? null
   } : null;
   return {
     state, qr: state === "qr_ready" ? qr : null, account,
