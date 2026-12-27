@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
-  Activity as ActivityIcon, Check, CircleHelp, FileText, History as HistoryIcon,
+  Activity as ActivityIcon, ArrowLeft, Check, CircleHelp, FileText, History as HistoryIcon,
   LogOut, MessageCircle, MessageSquareText, RefreshCw, Search, Send, Images, ArrowDown, Wrench,
   Settings2, ShieldCheck, Smartphone, Sparkles, Wifi, X, LoaderCircle, Download, Reply, Trash2, Eye
 } from "lucide-react";
@@ -381,8 +381,9 @@ export default function App() {
             )}
           </div>
           {selectedChat ? <section className="chat-conversation-pane">
-            <div className="conversation-head">
-              <button className="mobile-back" onClick={() => setMobileConversationOpen(false)}>‹ Chats</button>
+            <div className="conversation-toolbar">
+              <div className="conversation-head">
+              <button className="conversation-exit" onClick={() => { setSelectedChatJid(null); setMobileConversationOpen(false); setSelectedChatTab("messages"); setReplyTarget(null); setMessageMenuId(null); }} aria-label="Close conversation"><ArrowLeft size={16}/><span>Chats</span></button>
               <div className={selectedChat.isGroup ? "chat-avatar group" : "chat-avatar"}>
                 {avatarUrls[selectedChat.jid] ? <img src={avatarUrls[selectedChat.jid]} alt="" /> : selectedChat.isGroup ? <MessageCircle size={19}/> : <Smartphone size={18}/>}
               </div>
@@ -394,6 +395,7 @@ export default function App() {
               {(selectedChat.isGroup ? ["messages", "media", "summaries", "activity", "settings"] as const : ["messages", "media", "replies", "activity", "rules", "settings"] as const).map((panel) =>
                 <button key={panel} className={selectedChatTab === panel ? "active" : ""} onClick={() => setSelectedChatTab(panel)}>{panel}</button>
               )}
+              </div>
             </div>
             <div className="conversation-content" ref={conversationContentRef}>{conversationLoading && <div className="conversation-loading" role="status"><div className="request-progress-track"><span/></div><span>Loading this conversation…</span></div>}
               {selectedChatTab === "messages" && <div className="chat-message-panel">
