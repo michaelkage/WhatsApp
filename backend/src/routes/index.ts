@@ -825,6 +825,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         .returning();
       if (!claimed) continue;
       let submissionStarted = false;
+      let deliveryConfirmed = false;
       try {
         const isGroup = claimed.chatJid.endsWith("@g.us");
         const canSend = isGroup ? await getGroupSendPermission(claimed.chatJid) : true;
@@ -839,6 +840,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
           sourceId: String(claimed.id)
         });
         if (delivery.status === "SENT") {
+          deliveryConfirmed = true;
           if (claimed.recurrence) {
             const next = nextScheduledOccurrence(claimed.sendAt, claimed.recurrence);
             await db.update(scheduledMessages).set({
@@ -874,15 +876,17 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       } catch (error) {
         const message = error instanceof Error ? error.message.slice(0, 500) : "Unknown send failure";
         await db.update(scheduledMessages).set({
-          status: submissionStarted ? "UNCERTAIN" : "FAILED",
-          lastError: submissionStarted ? "Delivery may have occurred. Check WhatsApp before retrying. " + message : message
+          status: deliveryConfirmed ? "SENDING" : submissionStarted ? "UNCERTAIN" : "FAILED",
+          lastError: deliveryConfirmed
+            ? "WhatsApp confirmed delivery; the schedule record will be reconciled automatically. " + message
+            : submissionStarted ? "Delivery may have occurred. Check WhatsApp before retrying. " + message : message
         }).where(eq(scheduledMessages.id, claimed.id));
         await db.insert(aiActivity).values({
           chatJid: claimed.chatJid,
-          action: submissionStarted ? "SCHEDULED_MESSAGE_UNCERTAIN" : "SCHEDULED_MESSAGE_FAILED",
+          action: deliveryConfirmed ? "SCHEDULED_MESSAGE_RECONCILIATION_PENDING" : submissionStarted ? "SCHEDULED_MESSAGE_UNCERTAIN" : "SCHEDULED_MESSAGE_FAILED",
           detail: "Scheduled message #" + claimed.id + ": " + message
         }).catch((activityError) => request.log.warn({ err: activityError }, "Could not write scheduled-send activity"));
-        if (submissionStarted) uncertain++; else failed++;
+        if (deliveryConfirmed || submissionStarted) uncertain++; else failed++;
       }
     }
     return { success: true, checked: due.length, sent, failed, uncertain };
