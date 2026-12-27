@@ -263,7 +263,7 @@ export default function App() {
     if (mediaUrls[message.id] || mediaLoading[message.id]) return;
     setMediaLoading((current) => ({ ...current, [message.id]: true }));
     try {
-      const response = await fetch(`${backend.replace(/\\/$/, "")}/api/chats/${encodeURIComponent(selectedChatJid ?? "")}/messages/${encodeURIComponent(message.id)}/media`, {
+      const response = await fetch(`${backend.replace(/\/+$/, "")}/api/chats/${encodeURIComponent(selectedChatJid ?? "")}/messages/${encodeURIComponent(message.id)}/media`, {
         headers: { Authorization: `Bearer ${key}` }
       });
       if (!response.ok) {
