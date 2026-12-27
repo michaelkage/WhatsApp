@@ -9,8 +9,9 @@ import { QRCodeSVG } from "qrcode.react";
 import { api, clearConfig, savedConfig, saveConfig, type Activity, type Chat, type DailyDigest, type MessageRecord, type Output, type ReplyMode, type WhatsAppStatus } from "./lib/api";
 import SetupGuide from "./components/SetupGuide";
 import SummaryContent from "./components/SummaryContent";
+import AutomationCenter from "./components/AutomationCenter";
 
-type Tab = "drafts" | "summaries" | "digests" | "chats" | "history" | "activity";
+type Tab = "drafts" | "summaries" | "digests" | "automations" | "chats" | "history" | "activity";
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
@@ -140,6 +141,7 @@ export default function App() {
         <button className={tab === "drafts" ? "nav-item active" : "nav-item"} onClick={() => setTab("drafts")}><MessageSquareText size={17} /> Draft queue <b>{drafts.length}</b></button>
         <button className={tab === "summaries" ? "nav-item active" : "nav-item"} onClick={() => setTab("summaries")}><FileText size={17} /> Group summaries</button>
         <button className={tab === "digests" ? "nav-item active" : "nav-item"} onClick={() => setTab("digests")}><FileText size={17} /> Daily digests <b>{dailyDigests.length}</b></button>
+        <button className={tab === "automations" ? "nav-item active" : "nav-item"} onClick={() => setTab("automations")}><Settings2 size={17} /> Automations</button>
         <button className={tab === "chats" ? "nav-item active" : "nav-item"} onClick={() => setTab("chats")}><Smartphone size={17} /> Chats & rules <b>{chats.length}</b></button>
         <button className={tab === "history" ? "nav-item active" : "nav-item"} onClick={() => setTab("history")}><HistoryIcon size={17} /> Message history</button>
         <button className={tab === "activity" ? "nav-item active" : "nav-item"} onClick={() => setTab("activity")}><ActivityIcon size={17} /> Activity</button>
@@ -147,7 +149,7 @@ export default function App() {
       <div className="sidebar-bottom"><div className="privacy-note"><ShieldCheck size={17} /><span>Replies stay drafts until you approve them. Auto-reply is per chat.</span></div><button className="nav-item" onClick={() => { clearConfig(); setConnected(false); }}><LogOut size={16} /> Disconnect dashboard</button></div>
     </aside>
     <main className="main">
-      <header className="topbar"><div><div className="eyebrow">WHATSAPP / CONTROL ROOM</div><h1>{({ drafts: "Draft queue", summaries: "Group summaries", digests: "Daily digests", chats: "Chats & rules", history: "Message history", activity: "Activity" } as const)[tab]}</h1></div><div className="top-actions"><button className="secondary ai-test-btn" disabled={!!busy} onClick={() => void run("ai-test", async () => { const result = await api<{ success: boolean; provider: string; model: string; latencyMs: number; response: string }>("/api/ai/test", { method: "POST" }); notify(`AI ready · ${result.provider} · ${result.latencyMs} ms`); })}><Sparkles size={14} /> Test AI</button>{installPrompt && <button className="secondary install-btn" onClick={() => void installApp()}><Download size={14} /> Install</button>}<span className={status?.state === "connected" ? "connection good" : "connection"}><span className="status-dot" /> {status?.state ?? "loading"}</span><button className="icon-btn" title="Refresh" onClick={() => void refresh()}><RefreshCw size={17} /></button></div></header>
+      <header className="topbar"><div><div className="eyebrow">WHATSAPP / CONTROL ROOM</div><h1>{({ drafts: "Draft queue", summaries: "Group summaries", digests: "Daily digests", automations: "Automations", chats: "Chats & rules", history: "Message history", activity: "Activity" } as const)[tab]}</h1></div><div className="top-actions"><button className="secondary ai-test-btn" disabled={!!busy} onClick={() => void run("ai-test", async () => { const result = await api<{ success: boolean; provider: string; model: string; latencyMs: number; response: string }>("/api/ai/test", { method: "POST" }); notify(`AI ready · ${result.provider} · ${result.latencyMs} ms`); })}><Sparkles size={14} /> Test AI</button>{installPrompt && <button className="secondary install-btn" onClick={() => void installApp()}><Download size={14} /> Install</button>}<span className={status?.state === "connected" ? "connection good" : "connection"}><span className="status-dot" /> {status?.state ?? "loading"}</span><button className="icon-btn" title="Refresh" onClick={() => void refresh()}><RefreshCw size={17} /></button></div></header>
       <section className="connection-panel">
         <div className="connection-copy"><div className="connection-icon"><Wifi size={19} /></div><div><strong>WhatsApp connection</strong><p>{status?.state === "connected" ? "Your account is online and listening for new messages." : status?.reconnectInSeconds ? `Connection interrupted. Automatic retry in ${status.reconnectInSeconds}s.` : "Link your personal WhatsApp account to start."}</p></div></div>
         <span className={status?.state === "connected" ? "state-pill online" : "state-pill"}>{status?.state ?? "checking"}</span>
@@ -181,6 +183,7 @@ export default function App() {
       {tab === "digests" && <section className="content"><div className="section-head"><div><div className="eyebrow">ONE REPORT · SELECTED GROUPS</div><h2>Daily digests</h2><p>One consolidated report across the groups marked Digest on in Chats & rules. The scheduled report uses the last 24 hours.</p></div></div>
         {dailyDigests.length === 0 ? <Empty icon={<FileText />} title="No daily digests yet" body="Enable Digest on for the groups you want included. The next scheduled daily run will create one combined report." /> : <div className="digest-list">{dailyDigests.map((digest) => <article className="digest-card" key={digest.id}><div className="summary-top"><div><span className="tag">CONSOLIDATED DAILY REPORT</span><h3>{digest.reportDate}</h3></div><time>{fmt(digest.createdAt)}</time></div><div className="digest-groups">{digest.groupNames.map((name) => <span key={name}>{name}</span>)}</div><div className="summary-body">{digest.content}</div><div className="summary-foot"><span>{digest.groupNames.length} groups · Africa/Lagos</span><button className="text-btn" onClick={() => void navigator.clipboard.writeText(digest.content)}><FileText size={14}/> Copy report</button></div></article>)}</div>}
       </section>}
+      {tab === "automations" && <AutomationCenter chats={chats} />}
       {tab === "chats" && <section className="content"><div className="section-head"><div><div className="eyebrow">BEHAVIOUR PER CONVERSATION</div><h2>Your chats</h2><p>Every new chat starts in Draft mode. Auto is always an explicit choice.</p></div></div>
         <div className="search-box"><Search size={16} /><input placeholder="Search names or numbers..." value={search} onChange={(e) => setSearch(e.target.value)} /></div>
         <div className="chat-filters" role="tablist" aria-label="Chat visibility">
