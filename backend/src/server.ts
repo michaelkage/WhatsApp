@@ -22,16 +22,19 @@ await registerRoutes(app);
 app.setErrorHandler((error, request, reply) => {
   request.log.error({ err: error }, "Request failed");
   if (reply.sent) return;
-  const status = error instanceof ZodError ? 400 : (error.statusCode && error.statusCode >= 400 ? error.statusCode : 500);
-  void reply.code(status).send({ error: status >= 500 ? "Internal server error" : error.message });
+  const statusCode = error instanceof ZodError ? 400
+    : error instanceof Error && "statusCode" in error && typeof error.statusCode === "number" && error.statusCode >= 400
+      ? error.statusCode : 500;
+  const message = error instanceof Error ? error.message : "Invalid request";
+  void reply.code(statusCode).send({ error: statusCode >= 500 ? "Internal server error" : message });
 });
 let shuttingDown = false;
 const shutdown = async (signal: string) => {
   if (shuttingDown) return;
   shuttingDown = true;
   app.log.info(`Received ${signal}; shutting down`);
-  try { await app.close(); } catch (error) { app.log.error(error); }
-  try { await stopWhatsApp(); } catch (error) { app.log.error(error); }
+  try { await app.close(); } catch (error) { app.log.error({ err: error }); }
+  try { await stopWhatsApp(); } catch (error) { app.log.error({ err: error }); }
   await closeDatabase();
   process.exit(0);
 };
@@ -39,4 +42,4 @@ process.once("SIGTERM", () => void shutdown("SIGTERM"));
 process.once("SIGINT", () => void shutdown("SIGINT"));
 await app.listen({ port: env.PORT, host: env.HOST });
 app.log.info(`API listening on ${env.HOST}:${env.PORT}`);
-void startWhatsApp().catch((error) => app.log.error(error));
+void startWhatsApp().catch((error) => app.log.error({ err: error }));

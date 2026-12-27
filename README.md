@@ -4,7 +4,7 @@ A private WhatsApp assistant built with Baileys, Fastify, Neon PostgreSQL and a 
 
 ## Architecture
 
-- `backend/`: Node.js 20+, TypeScript, Fastify, Baileys, Drizzle and Neon.
+- `backend/`: Node.js 20+, TypeScript, Fastify, Baileys 7.3.1, Drizzle and Neon.
 - `frontend/`: independent React/Vite static app. It does not run inside the API process.
 - WhatsApp credentials and Signal keys are stored in `baileys_auth` in Neon. No Baileys auth files are written to disk.
 - Messages are deduplicated by WhatsApp message ID and retained for seven days.
@@ -32,7 +32,7 @@ A private WhatsApp assistant built with Baileys, Fastify, Neon PostgreSQL and a 
    npm run dev
    ```
 
-5. Open the Vite URL, enter the backend URL and `APP_API_KEY`, then link WhatsApp by scanning the QR code or requesting a pairing code.
+5. Open the Vite URL, enter the backend URL and `APP_API_KEY`, then link WhatsApp by scanning the QR code or requesting a pairing code once the QR state appears.
 
 ## Render deployment
 
@@ -41,9 +41,9 @@ Deploy two independent services from this repository:
 ### Backend Web Service
 
 - Root directory: `backend`
-- Runtime: Node
+- Runtime: Node 22
 - Build command: `npm install && npm run build`
-- Start command: `npm start`
+- Start command: `npm start` (V8 heap capped at 160 MB)
 - Health check path: `/health`
 - Plan: Free (subject to Render free-service limits)
 
@@ -75,7 +75,7 @@ The frontend stores the backend URL and API key in browser localStorage. Treat t
 - Add request header `x-cron-secret: YOUR_CRON_SECRET`.
 - The daily endpoint summarizes groups with at least five unsummarized messages from the last 24 hours, then removes messages older than seven days.
 
-**Hosting note:** periodic health checks can reduce idle spin-down, but free hosting does not guarantee an always-on WhatsApp WebSocket. Reconnect is automatic after ordinary disconnects; a Render restart still interrupts the session briefly.
+**Hosting note:** periodic health checks can reduce idle spin-down, but free hosting does not guarantee an always-on WhatsApp WebSocket. Reconnect is automatic after ordinary disconnects; a Render restart still interrupts the session briefly. The V8 heap cap is not a guarantee of total process RSS.
 
 ## AI providers
 
@@ -108,4 +108,4 @@ All endpoints except `GET /health` and the cron endpoint require `Authorization:
 - `IGNORE` stores eligible text messages for context/summary but never generates a reply.
 - Automatic replies send only after an explicit per-chat `AUTO_REPLY` setting.
 - Baileys is an unofficial WhatsApp Web client. Use it in accordance with WhatsApp's terms and understand that unofficial clients can be restricted. This project is intended for a personal account.
-- Keep AI prompts and message content private. Do not put API keys in frontend build-time variables other than the user's own dashboard key entered at runtime.
+- Keep AI prompts and message content private. Never put Neon or AI provider keys in the frontend.

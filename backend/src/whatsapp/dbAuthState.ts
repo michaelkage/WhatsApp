@@ -1,5 +1,5 @@
 import {
-  BufferJSON, initAuthCreds, type AuthenticationState, type SignalDataTypeMap, type SignalDataSet
+  BufferJSON, initAuthCreds, proto, type AuthenticationState, type SignalDataTypeMap, type SignalDataSet
 } from "@whiskeysockets/baileys";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "../db/index.js";
@@ -17,7 +17,13 @@ export async function useNeonAuthState(): Promise<{ state: AuthenticationState; 
       const prefix = `key:${type}:`;
       const rows = await db.select().from(baileysAuth).where(inArray(baileysAuth.id, ids.map((id) => prefix + id)));
       const result: Record<string, SignalDataTypeMap[T]> = {};
-      for (const row of rows) result[row.id.slice(prefix.length)] = deserialize<SignalDataTypeMap[T]>(row.data);
+      for (const row of rows) {
+        const raw = deserialize<unknown>(row.data);
+        const value = type === "app-state-sync-key"
+          ? proto.Message.AppStateSyncKeyData.fromObject(raw as object)
+          : raw;
+        result[row.id.slice(prefix.length)] = value as SignalDataTypeMap[T];
+      }
       return result;
     },
     async set(data: SignalDataSet) {

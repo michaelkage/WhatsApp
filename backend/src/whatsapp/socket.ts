@@ -23,7 +23,7 @@ export async function startWhatsApp(): Promise<void> {
     const { state: auth, saveCreds } = await useNeonAuthState();
     await saveCreds();
     const sock = makeWASocket({
-      auth, logger, browser: Browsers.ubuntu("Chrome"), printQRInTerminal: false,
+      auth, logger, browser: Browsers.ubuntu("Chrome"),
       syncFullHistory: false, markOnlineOnConnect: false, emitOwnEvents: false,
       connectTimeoutMs: 20_000, defaultQueryTimeoutMs: 20_000
     });
@@ -57,7 +57,7 @@ function scheduleReconnect(): void {
   reconnectTimer.unref();
 }
 export async function requestPairingCode(phoneNumber: string): Promise<string> {
-  if (!socket || state === "connected") throw new Error("WhatsApp is not ready for pairing");
+  if (!socket || state !== "qr_ready") throw new Error("WhatsApp is still starting. Wait for the QR code to appear, then request a pairing code.");
   const digits = phoneNumber.replace(/\D/g, "");
   if (digits.length < 8 || digits.length > 15) throw new Error("Enter a valid international phone number");
   return socket.requestPairingCode(digits);

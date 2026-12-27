@@ -9,10 +9,6 @@ export const pool = new Pool({
   idleTimeoutMillis: 10_000,
   connectionTimeoutMillis: 10_000
 });
-pool.on("error", (error) => console.error("Neon pool error:", error.message));
-
+pool.on("error", (error: Error) => console.error("Neon pool error:", error.message));
 export const db = drizzle(pool, { schema });
-
-export async function closeDatabase(): Promise<void> {
-  await pool.end();
-}
+export async function closeDatabase(): Promise<void> { await pool.end(); }
