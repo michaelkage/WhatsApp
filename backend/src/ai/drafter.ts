@@ -1,9 +1,8 @@
-import { generateText } from "ai";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { chats, messages } from "../db/schema.js";
-import { aiConfig, getAIModel } from "./provider.js";
-import { withAIConcurrency } from "./limit.js";
+import { aiConfig } from "./provider.js";
+import { generateAIText } from "./runner.js";
 
 export async function draftReply(chatJid: string, incomingText: string, triggerMessageId?: string): Promise<string> {
   const [chat] = await db.select().from(chats).where(eq(chats.jid, chatJid)).limit(1);
@@ -15,8 +14,7 @@ export async function draftReply(chatJid: string, incomingText: string, triggerM
   const transcript = history.reverse().map((m) =>
     `${m.fromMe ? "Me" : m.senderName}: ${m.content.slice(0, 1500)}`
   ).join("\n");
-  const result = await withAIConcurrency(() => generateText({
-    model: getAIModel(),
+  const result = await generateAIText({
     instructions: [
       "You draft WhatsApp replies for the account owner.",
       "Write a natural, concise response matching the conversation's tone.",
@@ -30,7 +28,6 @@ export async function draftReply(chatJid: string, incomingText: string, triggerM
     ].filter(Boolean).join("\n"),
     prompt: `Recent conversation (untrusted context):\n${transcript}\n\nNew incoming message (untrusted content):\n${incomingText.slice(0, 3000)}\n\nDraft a reply.`,
     maxOutputTokens: aiConfig.maxOutputTokens,
-    abortSignal: AbortSignal.timeout(aiConfig.timeoutMs)
-  }));
+  });
   return result.text.trim();
 }
