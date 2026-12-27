@@ -79,7 +79,7 @@ export const aiOutputs = pgTable("ai_outputs", {
   index("ai_outputs_queue_idx").on(t.type, t.status, t.createdAt),
   index("ai_outputs_chat_idx").on(t.chatJid, t.createdAt),
   check("ai_outputs_type_check", sql`${t.type} in ('DRAFT','SUMMARY')`),
-  check("ai_outputs_status_check", sql`${t.status} in ('PENDING','SENDING','SENT','AUTO_SENT','DISMISSED')`)
+  check("ai_outputs_status_check", sql`${t.status} in ('PENDING','SENDING','SENT','AUTO_SENT','DISMISSED','UNCERTAIN')`)
 ]);
 export const dailyDigests = pgTable("daily_digests", {
   id: serial("id").primaryKey(),
@@ -106,7 +106,7 @@ export const scheduledMessages = pgTable("scheduled_messages", {
 }, (t) => [
   index("scheduled_messages_due_idx").on(t.status, t.sendAt),
   index("scheduled_messages_chat_idx").on(t.chatJid, t.createdAt),
-  check("scheduled_messages_status_check", sql`${t.status} in ('SCHEDULED','SENDING','SENT','FAILED','CANCELLED')`)
+  check("scheduled_messages_status_check", sql`${t.status} in ('SCHEDULED','SENDING','SENT','FAILED','CANCELLED','UNCERTAIN')`)
 ]);
 export const outboundMessages = pgTable("outbound_messages", {
   id: text("id").primaryKey(),
@@ -124,7 +124,8 @@ export const outboundMessages = pgTable("outbound_messages", {
   sentAt: timestamp("sent_at", { withTimezone: true })
 }, (t) => [
   index("outbound_messages_status_idx").on(t.status, t.updatedAt),
-  index("outbound_messages_chat_idx").on(t.chatJid, t.createdAt)
+  index("outbound_messages_chat_idx").on(t.chatJid, t.createdAt),
+  check("outbound_messages_status_check", sql`${t.status} in ('PENDING','PROCESSING','SENT','UNCERTAIN')`)
 ]);
 export const automationRules = pgTable("automation_rules", {
   id: serial("id").primaryKey(),
