@@ -14,6 +14,9 @@ let reconnectAttempts = 0;
 let starting = false;
 let stopping = false;
 let manualLogout = false;
+let pairingRequestedAt = 0;
+let pairingRequest: Promise<string> | null = null;
+const PAIRING_CODE_TTL_MS = 60_000;
 const logger = pino({ level: env.LOG_LEVEL === "debug" ? "warn" : "silent" });
 export function getSocket(): WASocket | null { return socket; }
 export function getWhatsAppStatus() { return { state, qr: state === "qr_ready" ? qr : null }; }
@@ -38,11 +41,11 @@ export async function startWhatsApp(): Promise<void> {
       for (const message of messages) enqueueIncomingMessage(message);
     });
     sock.ev.on("connection.update", (update) => {
-      if (update.qr) { qr = update.qr; state = "qr_ready"; }
-      if (update.connection === "open") { state = "connected"; qr = null; reconnectAttempts = 0; }
+      if (update.qr && !pairingRequestedAt) { qr = update.qr; state = "qr_ready"; }
+      if (update.connection === "open") { state = "connected"; qr = null; pairingRequestedAt = 0; pairingRequest = null; reconnectAttempts = 0; }
       if (update.connection === "close") {
         const code = (update.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
-        socket = null; qr = null; state = "disconnected";
+        socket = null; qr = null; state = "disconnected"; pairingRequestedAt = 0; pairingRequest = null;
         if (code === DisconnectReason.loggedOut) {
           void db.delete(baileysAuth).then(() => {
             if (!manualLogout && !stopping) scheduleReconnect();
@@ -63,16 +66,45 @@ function scheduleReconnect(): void {
   reconnectTimer.unref();
 }
 export async function requestPairingCode(phoneNumber: string): Promise<string> {
-  if (!socket || state !== "qr_ready") throw new Error("WhatsApp is still starting. Wait for the QR code to appear, then request a pairing code.");
   const digits = phoneNumber.replace(/\D/g, "");
-  if (digits.length < 8 || digits.length > 15) throw new Error("Enter a valid international phone number");
-  return socket.requestPairingCode(digits);
+  if (digits.length < 8 || digits.length > 15) throw new Error("Enter a valid international phone number, including country code.");
+  if (state === "connected") throw new Error("WhatsApp is already linked.");
+  if (pairingRequest) return pairingRequest;
+  if (pairingRequestedAt && Date.now() - pairingRequestedAt < PAIRING_CODE_TTL_MS) {
+    throw new Error("A pairing code was already requested. Use that code or wait 60 seconds before requesting another.");
+  }
+
+  pairingRequest = (async () => {
+    await startWhatsApp();
+    const deadline = Date.now() + 15_000;
+    while (!socket && Date.now() < deadline) {
+      if (state === "connected") throw new Error("WhatsApp is already linked.");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    const current = socket;
+    if (!current) throw new Error("WhatsApp is still starting. Wait a few seconds and try again.");
+    if (state === "connected") throw new Error("WhatsApp is already linked.");
+
+    // Phone-number pairing does not require a second screen or QR scan.
+    // Baileys can issue the code as soon as its socket is initialized.
+    const code = await current.requestPairingCode(digits);
+    pairingRequestedAt = Date.now();
+    qr = null;
+    state = "connecting";
+    return code;
+  })();
+
+  try {
+    return await pairingRequest;
+  } finally {
+    pairingRequest = null;
+  }
 }
 export async function stopWhatsApp(): Promise<void> {
   stopping = true;
   if (reconnectTimer) clearTimeout(reconnectTimer);
   reconnectTimer = null;
-  const current = socket; socket = null; qr = null; state = "disconnected";
+  const current = socket; socket = null; qr = null; state = "disconnected"; pairingRequestedAt = 0; pairingRequest = null;
   try { current?.end(new Error("Service shutting down")); } catch { /* already closed */ }
 }
 export async function logoutWhatsApp(): Promise<void> {
@@ -80,7 +112,7 @@ export async function logoutWhatsApp(): Promise<void> {
   stopping = true;
   if (reconnectTimer) clearTimeout(reconnectTimer);
   reconnectTimer = null;
-  const current = socket; socket = null; qr = null; state = "disconnected";
+  const current = socket; socket = null; qr = null; state = "disconnected"; pairingRequestedAt = 0; pairingRequest = null;
   try { if (current) await current.logout(); }
   finally {
     try { await db.delete(baileysAuth); }
