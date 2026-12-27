@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { and, asc, desc, eq, gt, ilike, lte, lt, ne, or, sql } from "drizzle-orm";
 import { BufferJSON, downloadContentFromMessage } from "@whiskeysockets/baileys";
 import { z } from "zod";
-import { db } from "../db/index.js";
+import { db, pool } from "../db/index.js";
 import { aiActivity, aiOutputs, automationRules, chats, dailyDigests, messageJobs, messages, outboundMessages, scheduledMessages, statusWatchers } from "../db/schema.js";
 import { draftReply, draftReplyDetailed } from "../ai/drafter.js";
 import { generateAIText } from "../ai/runner.js";
@@ -40,7 +40,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   });
   await registerAuthRoutes(app);
   app.get("/api/data/export", async (_request, reply) => {
-    const [chatRows, messageRows, outputRows, digestRows, scheduledRows, ruleRows, activityRows, watcherRows] = await Promise.all([
+    const [chatRows, messageRows, outputRows, digestRows, scheduledRows, ruleRows, activityRows, watcherRows, outboundRows] = await Promise.all([
       db.select().from(chats),
       db.select({
         id: messages.id, chatJid: messages.chatJid, senderJid: messages.senderJid,
@@ -54,7 +54,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       db.select().from(scheduledMessages),
       db.select().from(automationRules),
       db.select().from(aiActivity),
-      db.select().from(statusWatchers)
+      db.select().from(statusWatchers),
+      db.select().from(outboundMessages)
     ]);
     reply.header("Cache-Control", "private, no-store");
     reply.header("Content-Disposition", 'attachment; filename="whatsapp-workspace-export.json"');
@@ -65,7 +66,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       data: {
         chats: chatRows, messages: messageRows, aiOutputs: outputRows,
         dailyDigests: digestRows, scheduledMessages: scheduledRows,
-        automationRules: ruleRows, aiActivity: activityRows, statusWatchers: watcherRows
+        automationRules: ruleRows, aiActivity: activityRows, statusWatchers: watcherRows, outboundMessages: outboundRows
       }
     };
   });
@@ -764,6 +765,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
 
     const now = new Date();
     const staleAttempt = new Date(Date.now() - 5 * 60_000);
+    await pool.query("DELETE FROM outbound_messages WHERE status = 'SENT' AND sent_at < now() - interval '30 days'");
     await db.update(outboundMessages).set({
       status: "UNCERTAIN",
       lastError: "The delivery worker stopped after submission began. Check WhatsApp before retrying.",
