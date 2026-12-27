@@ -25,7 +25,7 @@ export const messages = pgTable("messages", {
   chatJid: text("chat_jid").notNull().references(() => chats.jid, { onDelete: "cascade" }),
   senderJid: text("sender_jid").notNull(), senderName: text("sender_name").notNull(),
   content: text("content").notNull(), fromMe: boolean("from_me").notNull().default(false),
-  mediaType: text("media_type"), mediaMimeType: text("media_mime_type"), mediaThumbnail: text("media_thumbnail"),
+  mediaType: text("media_type"), mediaMimeType: text("media_mime_type"), mediaThumbnail: text("media_thumbnail"), mediaDuration: integer("media_duration"), mediaFileName: text("media_file_name"),
   isSummarized: boolean("is_summarized").notNull().default(false),
   timestamp: timestamp("timestamp", { withTimezone: true }).notNull()
 }, (t) => [
