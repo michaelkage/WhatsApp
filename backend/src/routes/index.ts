@@ -10,7 +10,21 @@ import { aiConfig, getAIModel } from "../ai/provider.js";
 import { summarizeEligibleGroups, summarizeGroup } from "../ai/summarizer.js";
 import { getSocket, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
-function safeEqual(a: string, b: string): boolean {
+
+function nextScheduledOccurrence(previous: Date, recurrence: string): Date {
+  const next = new Date(previous);
+  if (recurrence === "DAILY") next.setUTCDate(next.getUTCDate() + 1);
+  else if (recurrence === "WEEKLY") next.setUTCDate(next.getUTCDate() + 7);
+  else if (recurrence === "MONTHLY") {
+    const day = next.getUTCDate();
+    next.setUTCDate(1);
+    next.setUTCMonth(next.getUTCMonth() + 1);
+    const lastDay = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
+    next.setUTCDate(Math.min(day, lastDay));
+  }
+  return next;
+}
+\nfunction safeEqual(a: string, b: string): boolean {
   const left = Buffer.from(a); const right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
 }
@@ -110,6 +124,28 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     return db.select().from(messages).where(and(...filters))
       .orderBy(desc(messages.timestamp)).limit(query.data.limit);
   });
+  app.post("/api/chats/:jid/messages/:messageId/reaction", async (request, reply) => {
+    const params = z.object({ jid: z.string().min(3).max(180), messageId: z.string().min(1).max(200) }).safeParse(request.params);
+    const body = z.object({ emoji: z.string().min(1).max(16) }).safeParse(request.body);
+    if (!params.success || !body.success) return reply.code(400).send({ error: "Invalid reaction." });
+    const [message] = await db.select().from(messages)
+      .where(and(eq(messages.chatJid, params.data.jid), eq(messages.id, params.data.messageId))).limit(1);
+    if (!message) return reply.code(404).send({ error: "Message not found in this conversation." });
+    const socket = getSocket();
+    if (!socket) return reply.code(503).send({ error: "WhatsApp is not connected." });
+    try {
+      await socket.sendMessage(params.data.jid, { react: {
+        text: body.data.emoji,
+        key: { remoteJid: params.data.jid, id: message.id, fromMe: message.fromMe,
+          ...(params.data.jid.endsWith("@g.us") && !message.fromMe ? { participant: message.senderJid } : {}) }
+      } });
+      await db.insert(aiActivity).values({ chatJid: params.data.jid, action: "MESSAGE_REACTION_SENT", detail: body.data.emoji });
+      return { success: true };
+    } catch (error) {
+      request.log.error({ err: error }, "WhatsApp reaction failed");
+      return reply.code(502).send({ error: "WhatsApp could not send this reaction." });
+    }
+  });
   app.get("/api/chats/:jid/avatar", async (request, reply) => {
     const params = jidParams.safeParse(request.params);
     if (!params.success) return reply.code(400).send({ error: "Invalid chat" });
@@ -197,7 +233,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     }).parse(request.query);
     return db.select({
       id: scheduledMessages.id, chatJid: scheduledMessages.chatJid, chatName: chats.name,
-      content: scheduledMessages.content, sendAt: scheduledMessages.sendAt, status: scheduledMessages.status,
+      content: scheduledMessages.content, sendAt: scheduledMessages.sendAt, recurrence: scheduledMessages.recurrence, status: scheduledMessages.status,
       sentAt: scheduledMessages.sentAt, lastError: scheduledMessages.lastError, createdAt: scheduledMessages.createdAt
     }).from(scheduledMessages).innerJoin(chats, eq(scheduledMessages.chatJid, chats.jid))
       .where(query.chatJid ? eq(scheduledMessages.chatJid, query.chatJid) : undefined)
@@ -207,7 +243,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const body = z.object({
       chatJid: z.string().min(3).max(180),
       content: z.string().trim().min(1).max(4000),
-      sendAt: z.string().datetime({ offset: true })
+      sendAt: z.string().datetime({ offset: true }),
+      recurrence: z.enum(["NONE", "DAILY", "WEEKLY", "MONTHLY"]).default("NONE")
     }).safeParse(request.body);
     if (!body.success) return reply.code(400).send({ error: "Choose a chat, message and valid send time." });
     const sendAt = new Date(body.data.sendAt);
@@ -217,7 +254,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const [chat] = await db.select({ jid: chats.jid }).from(chats).where(eq(chats.jid, body.data.chatJid)).limit(1);
     if (!chat) return reply.code(404).send({ error: "Chat not found." });
     const [created] = await db.insert(scheduledMessages).values({
-      chatJid: chat.jid, content: body.data.content, sendAt
+      chatJid: chat.jid, content: body.data.content, sendAt,
+      recurrence: body.data.recurrence === "NONE" ? null : body.data.recurrence
     }).returning({ id: scheduledMessages.id });
     return { success: true, id: created?.id };
   });
@@ -235,7 +273,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     return db.select({
       id: automationRules.id, chatJid: automationRules.chatJid, chatName: chats.name,
       name: automationRules.name, triggerKeyword: automationRules.triggerKeyword,
-      responseText: automationRules.responseText, enabled: automationRules.enabled,
+      responseText: automationRules.responseText, matchType: automationRules.matchType,
+      caseSensitive: automationRules.caseSensitive, senderContains: automationRules.senderContains, enabled: automationRules.enabled,
       createdAt: automationRules.createdAt
     }).from(automationRules).innerJoin(chats, eq(automationRules.chatJid, chats.jid))
       .where(query.chatJid ? eq(automationRules.chatJid, query.chatJid) : undefined)
@@ -246,7 +285,10 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       chatJid: z.string().min(3).max(180),
       name: z.string().trim().min(1).max(80),
       triggerKeyword: z.string().trim().min(2).max(100),
-      responseText: z.string().trim().min(1).max(2000)
+      responseText: z.string().trim().min(1).max(2000),
+      matchType: z.enum(["CONTAINS", "EXACT", "STARTS_WITH"]).default("CONTAINS"),
+      caseSensitive: z.boolean().default(false),
+      senderContains: z.string().trim().max(120).optional()
     }).safeParse(request.body);
     if (!body.success) return reply.code(400).send({ error: "A chat, rule name, keyword and reply text are required." });
     const [chat] = await db.select({ isGroup: chats.isGroup }).from(chats).where(eq(chats.jid, body.data.chatJid)).limit(1);
@@ -261,6 +303,9 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       name: z.string().trim().min(1).max(80).optional(),
       triggerKeyword: z.string().trim().min(2).max(100).optional(),
       responseText: z.string().trim().min(1).max(2000).optional(),
+      matchType: z.enum(["CONTAINS", "EXACT", "STARTS_WITH"]).optional(),
+      caseSensitive: z.boolean().optional(),
+      senderContains: z.string().trim().max(120).nullable().optional(),
       enabled: z.boolean().optional()
     }).strict().safeParse(request.body);
     if (!params.success || !body.success || !Object.keys(body.data).length) return reply.code(400).send({ error: "Invalid rule update." });
@@ -423,8 +468,15 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       if (!claimed) continue;
       try {
         await socket.sendMessage(claimed.chatJid, { text: claimed.content });
-        await db.update(scheduledMessages).set({ status: "SENT", sentAt: new Date(), lastError: null })
-          .where(eq(scheduledMessages.id, claimed.id));
+        if (claimed.recurrence) {
+          const next = nextScheduledOccurrence(claimed.sendAt, claimed.recurrence);
+          await db.update(scheduledMessages).set({
+            status: "SCHEDULED", sendAt: next, sentAt: new Date(), lastError: null
+          }).where(eq(scheduledMessages.id, claimed.id));
+        } else {
+          await db.update(scheduledMessages).set({ status: "SENT", sentAt: new Date(), lastError: null })
+            .where(eq(scheduledMessages.id, claimed.id));
+        }
         await db.insert(aiActivity).values({ chatJid: claimed.chatJid, action: "SCHEDULED_MESSAGE_SENT", detail: "Scheduled message #" + claimed.id });
         sent++;
       } catch (error) {
