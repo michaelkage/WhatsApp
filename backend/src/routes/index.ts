@@ -311,7 +311,9 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       provider: aiActivity.provider, model: aiActivity.model, createdAt: aiActivity.createdAt,
       chatName: chats.name, chatJid: aiActivity.chatJid
     }).from(aiActivity).leftJoin(chats, eq(aiActivity.chatJid, chats.jid))
-      .where(query.chatJid ? eq(aiActivity.chatJid, query.chatJid) : undefined)
+      .where(query.chatJid
+        ? eq(aiActivity.chatJid, query.chatJid)
+        : or(eq(chats.isMuted, false), sql`${aiActivity.chatJid} is null`))
       .orderBy(desc(aiActivity.createdAt)).limit(query.limit);
   });
   app.post("/api/cron/dispatch", async (request, reply) => {
