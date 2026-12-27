@@ -3,12 +3,16 @@ import type { ReactNode } from "react";
 import {
   Activity as ActivityIcon, Check, ChevronRight, CircleHelp, FileText, KeyRound,
   LogOut, MessageCircle, MessageSquareText, RefreshCw, Search, Send,
-  Settings2, ShieldCheck, Smartphone, Sparkles, Wifi, X, LoaderCircle
+  Settings2, ShieldCheck, Smartphone, Sparkles, Wifi, X, LoaderCircle, Download
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { api, clearConfig, savedConfig, saveConfig, type Activity, type Chat, type Output, type ReplyMode, type WhatsAppStatus } from "./lib/api";
 
 type Tab = "drafts" | "summaries" | "chats" | "activity";
+interface InstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+}
 const fmt = (value: string) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 const modeLabel: Record<ReplyMode, string> = { DRAFT_ONLY: "Draft", AUTO_REPLY: "Auto", IGNORE: "Ignore" };
 export default function App() {
@@ -31,6 +35,7 @@ export default function App() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [promptDraft, setPromptDraft] = useState("");
   const [thresholdDraft, setThresholdDraft] = useState("30");
+  const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
   const refresh = useCallback(async () => {
     if (!connected) return;
     try {
@@ -42,6 +47,20 @@ export default function App() {
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load dashboard"); }
   }, [connected]);
   useEffect(() => { void refresh(); if (!connected) return; const timer = window.setInterval(() => void refresh(), 12_000); return () => window.clearInterval(timer); }, [refresh, connected]);
+  useEffect(() => {
+    const handleInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event as InstallPromptEvent);
+    };
+    window.addEventListener("beforeinstallprompt", handleInstallPrompt);
+    return () => window.removeEventListener("beforeinstallprompt", handleInstallPrompt);
+  }, []);
+  const installApp = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    await installPrompt.userChoice;
+    setInstallPrompt(null);
+  };
   const filteredChats = useMemo(() => chats.filter((c) => `${c.name} ${c.jid}`.toLowerCase().includes(search.toLowerCase())), [chats, search]);
   const summaryGroups = useMemo(() => {
     const grouped = new Map<string, Output[]>();
@@ -88,7 +107,7 @@ export default function App() {
       <div className="sidebar-bottom"><div className="privacy-note"><ShieldCheck size={17} /><span>Replies stay drafts until you approve them. Auto-reply is per chat.</span></div><button className="nav-item" onClick={() => { clearConfig(); setConnected(false); }}><LogOut size={16} /> Disconnect dashboard</button></div>
     </aside>
     <main className="main">
-      <header className="topbar"><div><div className="eyebrow">WHATSAPP / CONTROL ROOM</div><h1>{({ drafts: "Draft queue", summaries: "Group summaries", chats: "Chats & rules", activity: "AI activity" } as const)[tab]}</h1></div><div className="top-actions"><span className={status?.state === "connected" ? "connection good" : "connection"}><span className="status-dot" /> {status?.state ?? "loading"}</span><button className="icon-btn" title="Refresh" onClick={() => void refresh()}><RefreshCw size={17} /></button></div></header>
+      <header className="topbar"><div><div className="eyebrow">WHATSAPP / CONTROL ROOM</div><h1>{({ drafts: "Draft queue", summaries: "Group summaries", chats: "Chats & rules", activity: "AI activity" } as const)[tab]}</h1></div><div className="top-actions">{installPrompt && <button className="secondary install-btn" onClick={() => void installApp()}><Download size={14} /> Install app</button>}<span className={status?.state === "connected" ? "connection good" : "connection"}><span className="status-dot" /> {status?.state ?? "loading"}</span><button className="icon-btn" title="Refresh" onClick={() => void refresh()}><RefreshCw size={17} /></button></div></header>
       <section className="connection-panel">
         <div className="connection-copy"><div className="connection-icon"><Wifi size={19} /></div><div><strong>WhatsApp connection</strong><p>{status?.state === "connected" ? "Your account is online and listening for new messages." : "Link your personal WhatsApp account to start."}</p></div></div>
         <span className={status?.state === "connected" ? "state-pill online" : "state-pill"}>{status?.state ?? "checking"}</span>
