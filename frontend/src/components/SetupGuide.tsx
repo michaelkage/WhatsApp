@@ -57,7 +57,7 @@ export default function SetupGuide({ backend, apiKey, onBackendChange, onApiKeyC
           <label>Application API key</label><input required type="password" minLength={24} placeholder="APP_API_KEY from Render" value={apiKey} onChange={(event) => onApiKeyChange(event.target.value)}/>
           <button className="primary full" type="submit"><KeyRound size={16}/> Open workspace <ArrowUpRight size={15}/></button>
         </form>
-        <div className="setup-footer"><span><ShieldCheck size={14}/> Your API key is exchanged for a revocable device session; the session token stays in this browser tab.</span><button type="button" className="text-btn" onClick={() => void copyEnv()}><Copy size={13}/>{copied ? "Copied setup template" : "Copy environment template"}</button></div>
+        <div className="setup-footer"><span><ShieldCheck size={14}/> Your API key is exchanged for a revocable device session; the revocable session token is stored in this browser until it expires or is revoked.</span><button type="button" className="text-btn" onClick={() => void copyEnv()}><Copy size={13}/>{copied ? "Copied setup template" : "Copy environment template"}</button></div>
       </section>
       <div className="setup-disclaimer">The setup guide prepares the services and configuration; it cannot create resources inside your Neon, Supabase or Render accounts without you signing in and approving them. Never paste database or AI secrets into public files.</div>
     </div>
