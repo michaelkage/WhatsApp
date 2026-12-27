@@ -107,6 +107,10 @@ export default function App() {
     return () => { active = false; };
   }, [connected, activeAccountId]);
   useEffect(() => {
+    setMediaUrls((current) => { Object.values(current).forEach((url) => URL.revokeObjectURL(url)); return {}; });
+    setMediaLoading({});
+  }, [selectedChatJid, activeAccountId]);
+  useEffect(() => {
     if (!connected || !selectedChatJid) return;
     const jid = encodeURIComponent(selectedChatJid);
     const query = messageSearch.trim() ? "&q=" + encodeURIComponent(messageSearch.trim()) : "";
@@ -436,6 +440,7 @@ export default function App() {
                 <div className="conversation-quickbar" aria-label="Conversation quick actions">
                   <button type="button" onClick={() => conversationContentRef.current?.scrollTo({ top: conversationContentRef.current.scrollHeight, behavior: "smooth" })}><ArrowDown size={14}/> Latest</button>
                   <button type="button" onClick={() => setSelectedChatTab("media")}><Images size={14}/> Media</button>
+                  <button type="button" disabled={!!busy} onClick={() => void run(`history-${selectedChat.jid}`, async () => { const result = await api<{requested:number}>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/history`, {method:"POST",body:JSON.stringify({count:50})}); notify(`Asked WhatsApp for up to ${result.requested} older messages.`); window.setTimeout(() => { if (selectedChatJid === selectedChat.jid) void api<ChatMessage[]>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/messages?limit=200`).then(setSelectedMessages); }, 4500); })}><HistoryIcon size={14}/> Older</button>
                   <button type="button" onClick={() => messageSearchRef.current?.focus()}><Search size={14}/> Search</button>
                   <button type="button" onClick={() => setSelectedChatTab("settings")}><Wrench size={14}/> Tools</button>
                 </div>
