@@ -36,7 +36,7 @@ export default function AutomationCenter({ chats, timeFormat }: Props) {
   const [priority, setPriority] = useState("100");
   const [cooldownSeconds, setCooldownSeconds] = useState("0");
   const [previewMessage, setPreviewMessage] = useState("");
-  const [previewResult, setPreviewResult] = useState<{ matchedRule: { id: number; name: string; priority: number } | null; coolingDownRuleIds: number[]; action: string } | null>(null);
+  const [previewResult, setPreviewResult] = useState<{ matchedRule: { id: number; name: string; priority: number; isPreviewCandidate: boolean } | null; coolingDownRuleIds: number[]; action: string; muted: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -94,9 +94,18 @@ export default function AutomationCenter({ chats, timeFormat }: Props) {
     if (!ruleChatJid || !previewMessage.trim()) return;
     setBusy(true); setError(""); setPreviewResult(null);
     try {
-      const result = await api<{ matchedRule: { id: number; name: string; priority: number } | null; coolingDownRuleIds: number[]; action: string }>("/api/automation-rules/preview", {
+      const result = await api<{ matchedRule: { id: number; name: string; priority: number; isPreviewCandidate: boolean } | null; coolingDownRuleIds: number[]; action: string; muted: boolean }>("/api/automation-rules/preview", {
         method: "POST",
-        body: JSON.stringify({ chatJid: ruleChatJid, content: previewMessage.trim(), senderName: senderContains.trim() || "Preview sender" })
+        body: JSON.stringify({
+          chatJid: ruleChatJid, content: previewMessage.trim(),
+          senderName: senderContains.trim() || "Preview sender",
+          candidate: {
+            name: ruleName.trim() || "New rule", triggerKeyword: keyword.trim(),
+            responseText: responseText.trim(), matchType, caseSensitive,
+            senderContains: senderContains.trim() || null,
+            priority: Number(priority), cooldownSeconds: Number(cooldownSeconds)
+          }
+        })
       });
       setPreviewResult(result);
     } catch (e) { setError(e instanceof Error ? e.message : "Could not preview this rule."); }
@@ -168,7 +177,7 @@ export default function AutomationCenter({ chats, timeFormat }: Props) {
           <textarea required rows={3} maxLength={2000} value={responseText} onChange={(event) => setResponseText(event.target.value)} placeholder="The reply to prepare for your approval..."/>
           <label>Try a sample incoming message</label><textarea rows={2} maxLength={4000} value={previewMessage} onChange={(event) => setPreviewMessage(event.target.value)} placeholder="Paste a message to see which rule would win..."/>
           <button className="secondary full" type="button" disabled={busy || !ruleChatJid || !previewMessage.trim()} onClick={() => void previewRule()}>Preview rule match</button>
-          {previewResult && <div className="automation-notice">{previewResult.matchedRule ? `Would create a draft using “${previewResult.matchedRule.name}” (priority ${previewResult.matchedRule.priority}).` : previewResult.coolingDownRuleIds.length ? "Matching rules are currently cooling down." : "No enabled rule would match this message."} No message will be sent.</div>}
+          {previewResult && <div className="automation-notice">{previewResult.muted ? "This chat is muted, so automations are paused." : previewResult.matchedRule ? previewResult.matchedRule.isPreviewCandidate ? "Your new rule would win and create a draft for approval." : `An existing rule (“${previewResult.matchedRule.name}”, priority ${previewResult.matchedRule.priority}) would win first.` : previewResult.coolingDownRuleIds.length ? "Matching rules are currently cooling down." : "No enabled rule would match this message."} No message will be sent.</div>}
           <button className="primary full" type="submit" disabled={busy || !ruleChatJid || !ruleName.trim() || !keyword.trim() || !responseText.trim() || !Number.isInteger(Number(priority)) || Number(priority) < 0 || Number(priority) > 1000 || !Number.isInteger(Number(cooldownSeconds)) || Number(cooldownSeconds) < 0 || Number(cooldownSeconds) > 86400}><Plus size={15}/> Create rule</button>
         </form>
       </section>

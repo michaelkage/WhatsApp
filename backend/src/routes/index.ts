@@ -638,7 +638,17 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const body = z.object({
       chatJid: z.string().min(3).max(180),
       content: z.string().trim().min(1).max(4000),
-      senderName: z.string().trim().min(1).max(120).default("Preview sender")
+      senderName: z.string().trim().min(1).max(120).default("Preview sender"),
+      candidate: z.object({
+        name: z.string().trim().min(1).max(80),
+        triggerKeyword: z.string().trim().min(2).max(100),
+        responseText: z.string().trim().min(1).max(2000),
+        matchType: z.enum(["CONTAINS", "EXACT", "STARTS_WITH"]),
+        caseSensitive: z.boolean(),
+        senderContains: z.string().trim().max(120).nullable(),
+        priority: z.number().int().min(0).max(1000),
+        cooldownSeconds: z.number().int().min(0).max(86400)
+      }).strict()
     }).strict().safeParse(request.body);
     if (!body.success) return reply.code(400).send({ error: "Choose a chat and enter a sample incoming message." });
     const [chat] = await db.select({ isGroup: chats.isGroup, isMuted: chats.isMuted }).from(chats)
@@ -648,11 +658,19 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const rules = await db.select().from(automationRules)
       .where(and(eq(automationRules.chatJid, body.data.chatJid), eq(automationRules.enabled, true)))
       .orderBy(desc(automationRules.priority), asc(automationRules.createdAt), asc(automationRules.id)).limit(50);
-    const evaluation = evaluateAutomationRules(rules, body.data.content, body.data.senderName);
+    const candidate = {
+      ...body.data.candidate, id: -1, enabled: true, lastMatchedAt: null,
+      createdAt: new Date(Date.now() + 1)
+    };
+    const evaluation = evaluateAutomationRules([...rules, candidate], body.data.content, body.data.senderName);
+    const winner = chat.isMuted ? null : evaluation.winner;
     return {
-      matchedRule: evaluation.winner ? { id: evaluation.winner.id, name: evaluation.winner.name, priority: evaluation.winner.priority } : null,
+      matchedRule: winner ? {
+        id: winner.id, name: winner.name, priority: winner.priority, isPreviewCandidate: winner.id === -1
+      } : null,
       matchingRuleIds: evaluation.matchingRuleIds, coolingDownRuleIds: evaluation.coolingDownRuleIds,
-      muted: chat.isMuted, action: evaluation.winner ? "CREATE_DRAFT_FOR_APPROVAL" : "NO_RULE_MATCH"
+      muted: chat.isMuted,
+      action: chat.isMuted ? "SUPPRESSED_MUTED" : winner ? "CREATE_DRAFT_FOR_APPROVAL" : "NO_RULE_MATCH"
     };
   });
   app.get("/api/automation-rules", async (request) => {
