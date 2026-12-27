@@ -4,9 +4,10 @@ describe("WhatsApp text extraction", () => {
   it("extracts a plain conversation", () => { expect(extractMessageText({ conversation: "hello" } as never)).toBe("hello"); });
   it("extracts extended text", () => { expect(extractMessageText({ extendedTextMessage: { text: "reply context" } } as never)).toBe("reply context"); });
   it("unwraps ephemeral messages", () => { expect(extractMessageText({ ephemeralMessage: { message: { conversation: "temporary" } } } as never)).toBe("temporary"); });
-  it("ignores media, stickers and empty messages", () => {
+  it("preserves media captions while ignoring non-text media and empty messages", () => {
     expect(extractMessageText({ stickerMessage: {} } as never)).toBeNull();
-    expect(extractMessageText({ imageMessage: { caption: "caption is not plain text" } } as never)).toBeNull();
+    expect(extractMessageText({ imageMessage: { caption: "photo caption" } } as never)).toBe("photo caption");
+    expect(extractMessageText({ videoMessage: { caption: "video caption" } } as never)).toBe("video caption");
     expect(extractMessageText(null)).toBeNull();
   });
   it("reads numeric message timestamps", () => { expect(messageTimestampSeconds({ messageTimestamp: 123, key: {} } as never)).toBe(123); });
