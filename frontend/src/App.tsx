@@ -29,6 +29,7 @@ export default function App() {
   const [search, setSearch] = useState("");
   const [phone, setPhone] = useState("");
   const [pairCode, setPairCode] = useState("");
+  const [pairingMethod, setPairingMethod] = useState<"phone" | "qr">("phone");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -112,8 +113,22 @@ export default function App() {
         <div className="connection-copy"><div className="connection-icon"><Wifi size={19} /></div><div><strong>WhatsApp connection</strong><p>{status?.state === "connected" ? "Your account is online and listening for new messages." : "Link your personal WhatsApp account to start."}</p></div></div>
         <span className={status?.state === "connected" ? "state-pill online" : "state-pill"}>{status?.state ?? "checking"}</span>
         {status?.state === "connected" && <button className="quiet-btn" onClick={() => { if (confirm("Log out this WhatsApp session? You will need to link it again.")) void run("logout", async () => { await api("/api/whatsapp/logout", { method: "POST" }); notify("WhatsApp logged out."); }); }}>Log out WhatsApp</button>}
-        {status?.state !== "connected" && <div className="pair-area">{status?.qr && <div className="qr"><QRCodeSVG value={status.qr} size={132} bgColor="#ffffff" fgColor="#111815" /></div>}
-          <div className="pair-controls"><small>{status?.qr ? "SCAN WITH WHATSAPP" : "PAIR WITH PHONE NUMBER"}</small><div className="pair-row"><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="2348012345678" /><button className="secondary" disabled={!!busy || status?.state !== "qr_ready"} onClick={() => void run("pair", async () => { const result = await api<{ code: string }>("/api/whatsapp/pair-code", { method: "POST", body: JSON.stringify({ phoneNumber: phone }) }); setPairCode(result.code); })}>Get code</button></div>{pairCode && <div className="pair-code">{pairCode}</div>}<p>Use your full international number, without the + sign. Wait until the QR state appears before requesting a code.</p></div>
+        {status?.state !== "connected" && <div className="pair-area">
+          <div className="pair-methods" role="tablist" aria-label="WhatsApp linking method">
+            <button type="button" className={pairingMethod === "phone" ? "active" : ""} onClick={() => { setPairingMethod("phone"); setPairCode(""); }}>Phone number <span>Recommended</span></button>
+            <button type="button" className={pairingMethod === "qr" ? "active" : ""} onClick={() => { setPairingMethod("qr"); setPairCode(""); }}>QR code</button>
+          </div>
+          {pairingMethod === "phone" ? <div className="phone-pair-card">
+            <div className="pair-step"><span>01</span><div><strong>Enter the number on your WhatsApp account</strong><p>Include your country code. For Nigeria, start with 234 — leave out the leading zero and the + sign.</p></div></div>
+            <div className="pair-row"><input inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="2348012345678" aria-label="WhatsApp phone number" /><button className="primary" disabled={!!busy || phone.replace(/\\D/g, "").length < 8} onClick={() => void run("pair", async () => { const result = await api<{ code: string; expiresInSeconds?: number }>("/api/whatsapp/pair-code", { method: "POST", body: JSON.stringify({ phoneNumber: phone }) }); setPairCode(result.code); notify("Pairing code generated."); })}>{busy === "pair" ? <LoaderCircle className="spin" size={15} /> : <Smartphone size={15} />} Get pairing code</button></div>
+            {pairCode && <div className="pair-code-wrap"><small>ENTER THIS CODE IN WHATSAPP</small><div className="pair-code">{pairCode}</div><p>Keep this screen open. The code expires after about 60 seconds.</p></div>}
+            <div className="pair-step instructions"><span>02</span><div><strong>Open WhatsApp on this same phone</strong><p>Settings → Linked Devices → Link a Device → <b>Link with phone number instead</b>.</p></div></div>
+            <div className="pair-step instructions"><span>03</span><div><strong>Enter the code shown above</strong><p>Switch back here to read it, then return to WhatsApp and enter it. No camera or second device needed.</p></div></div>
+          </div> : <div className="qr-pair-card">
+            {status?.qr ? <div className="qr"><QRCodeSVG value={status.qr} size={160} bgColor="#ffffff" fgColor="#111815" /></div> : <div className="qr-wait"><LoaderCircle className="spin" size={22} /><span>{status?.state === "disconnected" ? "Waiting for the connection to start…" : "Preparing QR code…"}</span></div>}
+            <p>Use another device to scan this code with WhatsApp → Linked Devices.</p>
+            {status?.state === "disconnected" && <button className="secondary" disabled={!!busy} onClick={() => void run("connect", async () => { await api("/api/whatsapp/connect", { method: "POST" }); })}>Start connection</button>}
+          </div>}
         </div>}
       </section>
       {error && <div className="error-banner"><CircleHelp size={16} /> {error}<button onClick={() => setError("")}><X size={15} /></button></div>}
