@@ -133,8 +133,10 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
     const [chat] = await db.select().from(chats).where(eq(chats.jid, jid)).limit(1);
     if (!chat || chat.isMuted) return;
     if (isGroup) {
-      void summarizeThresholdGroup(jid, chat.autoSummaryThreshold)
-        .catch((error) => console.error("Threshold summary failed:", error));
+      if (chat.digestEnabled) {
+        void summarizeThresholdGroup(jid, chat.autoSummaryThreshold)
+          .catch((error) => console.error("Threshold summary failed:", error));
+      }
       // Group conversations are context for summaries only. Never draft or send group replies.
       return;
     }
