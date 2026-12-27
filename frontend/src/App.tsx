@@ -6,7 +6,7 @@ import {
   Settings2, ShieldCheck, Smartphone, Sparkles, Wifi, X, LoaderCircle, Download, Reply, Trash2, Eye
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { api, clearConfig, savedConfig, saveConfig, getAccountProfiles, getActiveAccountId, addAccountProfile, switchAccountProfile, removeAccountProfile, type AccountProfile, type Activity, type Chat, type DailyDigest, type MessageRecord, type Output, type ReplyMode, type WhatsAppStatus } from "./lib/api";
+import { api, clearConfig, savedConfig, saveConfig, getAccountProfiles, getActiveAccountId, addAccountProfile, switchAccountProfile, removeAccountProfile, renameAccountProfile, type AccountProfile, type Activity, type Chat, type DailyDigest, type MessageRecord, type Output, type ReplyMode, type WhatsAppStatus } from "./lib/api";
 import SetupGuide from "./components/SetupGuide";
 import SummaryContent from "./components/SummaryContent";
 import AutomationCenter from "./components/AutomationCenter";
@@ -90,7 +90,12 @@ export default function App() {
         api<Chat[]>("/api/chats"),
         api<DailyDigest[]>("/api/digests?limit=30")
       ]);
-      setStatus(s); setChats(c); setDailyDigests(dg); setError(""); setDashboardLoaded(true);
+      setStatus(s);
+      if (s.account?.phoneNumber.replace(/\\D/g, "") === "2348086661313") {
+        const currentId = getActiveAccountId();
+        if (currentId) setAccounts(renameAccountProfile(currentId, "Molicious"));
+      }
+      setChats(c); setDailyDigests(dg); setError(""); setDashboardLoaded(true);
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load dashboard"); setDashboardLoaded(true); }
   }, [connected]);
   useEffect(() => { void refresh(); if (!connected) return; const timer = window.setInterval(() => void refresh(), 12_000); return () => window.clearInterval(timer); }, [refresh, connected]);
