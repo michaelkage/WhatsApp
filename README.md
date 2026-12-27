@@ -169,7 +169,7 @@ Scheduled messages use a durable PostgreSQL queue and an external cron dispatche
 - Individual-chat keyword rules support contains, exact-message and starts-with matching, optional case sensitivity, and an optional sender-name condition. Matches create drafts for approval; group reply automation remains disabled.
 - Hold a message on touch devices or right-click on desktop to open its actions: direct reply, contextual AI reply for incoming one-to-one messages, quick reactions, Delete for me, and Delete for everyone on your own messages. Reactions are sent directly without an AI call or the global progress overlay.
 - The conversation composer supports real quoted replies; the outgoing WhatsApp message references the selected original message.
-- Image messages retain a small WhatsApp JPEG thumbnail when supplied by message history; video, audio, document and sticker messages show their media type. Original media files are not copied into the database.
+- Media messages retain only a small WhatsApp media envelope (download key/path) and optional compact thumbnail; original binary files are fetched from WhatsApp on demand and streamed to the browser, never copied into the database or filesystem. Media links are private to the authenticated dashboard and short-cache only.
 - The connection panel shows the linked WhatsApp account number while connected. The service currently maintains one WhatsApp session per backend instance; it is not a multi-account session manager.
 
 ### Live testing boundaries
@@ -183,7 +183,7 @@ Scheduled messages use a durable PostgreSQL queue and an external cron dispatche
 - Long-running actions show a visible, indeterminate progress bar and a plain-language status. The app does not invent percentages for operations (such as AI summarization) whose backend progress is not measurable.
 - Group chat previews include the last speaker. Messages in a group conversation show each sender's WhatsApp profile name; opening a group refreshes participant names for its saved history.
 - The account switcher selects which WhatsApp backend is active. The **Status watcher** toggle applies to that selected account only; when enabled, incoming status updates are automatically marked as viewed through WhatsApp. Switching accounts loads that account's independent watcher setting.
-- Media messages remain visible in the timeline: pictures, voice notes (with duration when WhatsApp provides it), stickers, videos, audio and documents get clear placeholders. Small image thumbnails and media metadata are stored in PostgreSQL; full-size video/document binary storage is not enabled in this build.
+- Media messages can be opened from the conversation timeline or the Media tab. Images and stickers render inline, videos and audio use native browser controls, and documents open in a separate viewer. Media is fetched only after a user taps to view it; original binaries are not retained in PostgreSQL, Render storage or the browser cache.
 
 ## Multiple WhatsApp accounts
 
