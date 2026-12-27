@@ -33,10 +33,13 @@ export default function AutomationCenter({ chats, timeFormat }: Props) {
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [senderContains, setSenderContains] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
     const [messages, automations] = await Promise.all([
       api<ScheduledMessage[]>("/api/scheduled-messages?limit=60"),
       api<AutomationRule[]>("/api/automation-rules")
@@ -46,6 +49,7 @@ export default function AutomationCenter({ chats, timeFormat }: Props) {
     if (!chatJid && chats.length) setChatJid(chats[0].jid);
     const direct = chats.find((chat) => !chat.isGroup);
     if (!ruleChatJid && direct) setRuleChatJid(direct.jid);
+    } finally { setLoading(false); }
   }, [chats, chatJid, ruleChatJid]);
 
   useEffect(() => { void refresh().catch((e) => setError(e instanceof Error ? e.message : "Could not load automations")); }, [refresh]);
@@ -107,7 +111,7 @@ export default function AutomationCenter({ chats, timeFormat }: Props) {
     <div className="section-head"><div><div className="eyebrow">AUTOMATION WORKSHOP</div><h2>Scheduled messages & rules</h2><p>Scheduled messages are sent by the backend. Keyword rules create drafts; they never send on their own.</p></div><button className="icon-btn" title="Refresh automations" onClick={() => void refresh()}><RefreshCw size={16}/></button></div>
     {error && <div className="error-banner">{error}</div>}
     {notice && <div className="automation-notice"><Check size={15}/>{notice}</div>}
-    {busy && <div className="request-progress automation-progress" role="status" aria-live="polite"><div className="request-progress-track"><span/></div><span>Saving automation changes…</span></div>}\n    <div className="automation-grid">
+    {(busy || loading) && <div className="request-progress automation-progress" role="status" aria-live="polite"><div className="request-progress-track"><span/></div><span>{busy ? "Saving automation changes…" : "Loading your automations…"}</span></div>}\n    <div className="automation-grid">
       <section className="automation-panel">
         <div className="automation-heading"><CalendarClock size={18}/><div><h3>Schedule a message</h3><p>Choose a chat and a future send time.</p></div></div>
         <form onSubmit={scheduleMessage}>
