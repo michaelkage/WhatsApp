@@ -27,12 +27,12 @@ export async function summarizeGroup(chatJid: string, reason: SummaryReason, min
     const content = generated.text.trim();
     const [output] = await tx.insert(aiOutputs).values({
       chatJid, type: "SUMMARY", status: "PENDING", content,
-      provider: aiConfig.provider, model: aiConfig.model
+      provider: generated.provider, model: generated.model
     }).returning({ id: aiOutputs.id });
     await tx.update(messages).set({ isSummarized: true }).where(inArray(messages.id, pending.map((m) => m.id)));
     await tx.insert(aiActivity).values({
       chatJid, outputId: output?.id ?? null, action: `SUMMARY_${reason.toUpperCase()}`,
-      provider: aiConfig.provider, model: aiConfig.model, detail: `${pending.length} messages summarized`
+      provider: generated.provider, model: generated.model, detail: `${pending.length} messages summarized`
     });
     return output?.id ?? null;
   });
@@ -99,8 +99,8 @@ export async function summarizeEligibleGroups(): Promise<number> {
     await tx.update(messages).set({ isSummarized: true }).where(inArray(messages.id, ids));
     await tx.insert(aiActivity).values({
       action: "DAILY_DIGEST_GENERATED",
-      provider: aiConfig.provider,
-      model: aiConfig.model,
+      provider: generated.provider,
+      model: generated.model,
       detail: included.length + " selected groups · " + ids.length + " messages"
     });
   });
