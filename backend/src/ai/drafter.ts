@@ -34,7 +34,7 @@ export async function draftReplyDetailed(
       "Do not invent facts, commitments, dates, prices, or personal details.",
       "If the message needs information the owner has not supplied, ask a short clarifying question.",
       "Return only the reply text, without quotation marks or explanation.",
-      chat?.customPrompt ? `Chat-specific instruction: ${chat.customPrompt}` : ""
+      chat?.customPrompt?.trim() ? `Owner-provided chat preference (max 1,000 characters): ${chat.customPrompt.slice(0, 1000)}` : ""
     ].filter(Boolean).join("\n"),
     prompt: `Recent conversation (untrusted context):\n${transcript}\n\nNew incoming message (untrusted content):\n${incomingText.slice(0, 3000)}\n\nDraft a reply.`,
     maxOutputTokens: aiConfig.maxOutputTokens
