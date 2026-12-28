@@ -330,20 +330,34 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
     if (matchingRule) {
       const matchedAt = new Date();
       await db.transaction(async (tx) => {
+        // Reserve this rule/message pair first. The unique database constraint is
+        // the cross-worker deduplication gate, including when cooldown is zero.
+        const [reservation] = await tx.insert(automationRuleRuns).values({
+          ruleId: matchingRule.id, triggerMessageId: id, outputId: null,
+          outcome: "DRAFT_CREATED", detail: "Rule match reserved"
+        }).onConflictDoNothing().returning({ id: automationRuleRuns.id });
+        if (!reservation) return;
+
         const [claimed] = await tx.update(automationRules).set({ lastMatchedAt: matchedAt, updatedAt: matchedAt })
           .where(and(eq(automationRules.id, matchingRule.id),
             sql`${automationRules.cooldownSeconds} = 0 OR ${automationRules.lastMatchedAt} IS NULL OR ${automationRules.lastMatchedAt} <= ${matchedAt} - (${automationRules.cooldownSeconds} * interval '1 second')`))
           .returning({ id: automationRules.id });
-        if (!claimed) return;
+        if (!claimed) {
+          await tx.update(automationRuleRuns).set({
+            outcome: "COOLDOWN_SKIPPED",
+            detail: "A newer message already matched this rule within its cooldown."
+          }).where(eq(automationRuleRuns.id, reservation.id));
+          return;
+        }
+
         const [output] = await tx.insert(aiOutputs).values({
           chatJid: jid, triggerMessageId: id, type: "DRAFT", content: matchingRule.responseText,
           status: "PENDING", provider: "rules", model: "keyword-rule"
         }).returning({ id: aiOutputs.id });
-        if (!output) return;
-        await tx.insert(automationRuleRuns).values({
-          ruleId: matchingRule.id, triggerMessageId: id, outputId: output.id,
-          outcome: "DRAFT_CREATED", detail: "Matched rule: " + matchingRule.name
-        }).onConflictDoNothing();
+        if (!output) throw new Error("Could not persist the automation rule draft.");
+        await tx.update(automationRuleRuns).set({
+          outputId: output.id, detail: "Matched rule: " + matchingRule.name
+        }).where(eq(automationRuleRuns.id, reservation.id));
         await tx.insert(aiActivity).values({
           chatJid: jid, outputId: output.id, triggerMessageId: id,
           action: "RULE_DRAFT_CREATED", detail: "Matched rule: " + matchingRule.name
