@@ -122,6 +122,7 @@ export const scheduledMessages = pgTable("scheduled_messages", {
   sentAt: timestamp("sent_at", { withTimezone: true }),
   lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
   recurrence: text("recurrence"),
+  recurrenceDay: integer("recurrence_day"),
   lastError: text("last_error"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
 }, (t) => [
