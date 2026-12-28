@@ -307,12 +307,18 @@ export default function App() {
   }, [connected, selectedChatJid, chats, requestGroupAvatar]);
   useEffect(() => {
     if (!connected || tab !== "history" || historyScope) return;
-    setHistoryLoading(true);
-    void api<MessageRecord[]>("/api/messages?limit=120")
-      .then(setMessageHistory)
-      .catch((e) => setError(e instanceof Error ? e.message : "Could not load message history"))
-      .finally(() => setHistoryLoading(false));
-  }, [connected, tab, historyScope]);
+    let active = true;
+    const query = historySearch.trim();
+    const timer = window.setTimeout(() => {
+      setHistoryLoading(true);
+      const url = "/api/messages?limit=120" + (query ? "&q=" + encodeURIComponent(query) : "");
+      void api<MessageRecord[]>(url)
+        .then((rows) => { if (active) setMessageHistory(rows); })
+        .catch((e) => { if (active) setError(e instanceof Error ? e.message : "Could not load message history"); })
+        .finally(() => { if (active) setHistoryLoading(false); });
+    }, query ? 250 : 0);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [connected, tab, historyScope, historySearch]);
 
   useEffect(() => {
     if (!connected || tab !== "activity") return;
