@@ -337,11 +337,11 @@ export default function App() {
     return bTime - aTime;
   }), [chats, search, chatFilter]);
   useEffect(() => {
-    if (selectedChatJid && !filteredChats.some((chat) => chat.jid === selectedChatJid)) {
+    if (selectedChatJid && !chats.some((chat) => chat.jid === selectedChatJid)) {
       setSelectedChatJid(null);
       setMobileConversationOpen(false);
     }
-  }, [filteredChats, selectedChatJid]);
+  }, [chats, selectedChatJid]);
   const selectedChat = chats.find((chat) => chat.jid === selectedChatJid) ?? null;
   useEffect(() => {
     if (!connected || !selectedChatJid) { setPermissionLoading(false); return; }
