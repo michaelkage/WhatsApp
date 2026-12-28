@@ -450,11 +450,23 @@ type HistoryContactRecord = { id?: string | null; name?: string | null; notify?:
  * Persist history-sync chunks as context only. Historical messages must never
  * trigger draft generation or automatic replies.
  */
+export type HistoryBatchResult = {
+  received: number;
+  eligible: number;
+  skipped: number;
+  skipReasons: {
+    missingIdentity: number;
+    unsupportedChat: number;
+    emptyContent: number;
+    invalidTimestamp: number;
+  };
+};
+
 export async function persistHistoryBatch(
   historyChats: HistoryChatRecord[],
   historyMessages: WAMessage[],
   historyContacts: HistoryContactRecord[]
-): Promise<number> {
+): Promise<HistoryBatchResult> {
   const contactNames = new Map<string, string>();
   for (const contact of historyContacts) {
     if (!contact.id) continue;
@@ -485,17 +497,35 @@ export async function persistHistoryBatch(
 
   const rows: Array<typeof messages.$inferInsert> = [];
   const latestByChat = new Map<string, Date>();
+  const skipReasons = {
+    missingIdentity: 0,
+    unsupportedChat: 0,
+    emptyContent: 0,
+    invalidTimestamp: 0
+  };
   for (const message of historyMessages) {
     const jid = message.key.remoteJid;
     const id = message.key.id;
-    if (!jid || !id || jid === "status@broadcast") continue;
+    if (!jid || !id || jid === "status@broadcast") {
+      skipReasons.missingIdentity++;
+      continue;
+    }
     const isGroup = jid.endsWith("@g.us");
-    if (!isGroup && !jid.endsWith("@s.whatsapp.net") && !jid.endsWith("@lid")) continue;
+    if (!isGroup && !jid.endsWith("@s.whatsapp.net") && !jid.endsWith("@lid")) {
+      skipReasons.unsupportedChat++;
+      continue;
+    }
     const media = extractMediaDetails(message.message);
     const content = extractMessageText(message.message) || (media.type ? `[${media.type}]` : "");
-    if (!content) continue;
+    if (!content) {
+      skipReasons.emptyContent++;
+      continue;
+    }
     const seconds = messageTimestampSeconds(message);
-    if (!Number.isFinite(seconds) || seconds <= 0) continue;
+    if (!Number.isFinite(seconds) || seconds <= 0) {
+      skipReasons.invalidTimestamp++;
+      continue;
+    }
     const timestamp = new Date(seconds * 1000);
     const senderJid = message.key.participant ?? jid;
     const fromMe = message.key.fromMe === true;
@@ -536,6 +566,11 @@ export async function persistHistoryBatch(
       lastMessageAt: sql`greatest(coalesce(${chats.lastMessageAt}, ${timestamp}), ${timestamp})`
     }).where(eq(chats.jid, jid));
   }
-  if (rows.length > 0) console.info("WhatsApp history messages saved", { chats: historyChats.length, messages: rows.length });
-  return rows.length;
+  const skipped = Object.values(skipReasons).reduce((total, count) => total + count, 0);
+  return {
+    received: historyMessages.length,
+    eligible: rows.length,
+    skipped,
+    skipReasons
+  };
 }

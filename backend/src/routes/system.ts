@@ -100,7 +100,9 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
         lastDisconnectedAt: accountSettings.lastDisconnectedAt,
         lastMessageReceivedAt: accountSettings.lastMessageReceivedAt,
         lastHistorySyncAt: accountSettings.lastHistorySyncAt,
-        lastHistorySyncCount: accountSettings.lastHistorySyncCount
+        lastHistorySyncCount: accountSettings.lastHistorySyncCount,
+        lastHistorySyncReceivedCount: accountSettings.lastHistorySyncReceivedCount,
+        lastHistorySyncSkippedCount: accountSettings.lastHistorySyncSkippedCount
       }).from(accountSettings).where(eq(accountSettings.id, "default")).limit(1)
     ]);
     const memory = process.memoryUsage();
@@ -126,7 +128,9 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
         lastDisconnectedAt: null,
         lastMessageReceivedAt: null,
         lastHistorySyncAt: null,
-        lastHistorySyncCount: null
+        lastHistorySyncCount: null,
+        lastHistorySyncReceivedCount: null,
+        lastHistorySyncSkippedCount: null
       }
     };
   });

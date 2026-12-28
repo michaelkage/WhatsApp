@@ -60,6 +60,8 @@ async function persistConnectionTelemetry(values: {
   lastDisconnectedAt?: Date;
   lastHistorySyncAt?: Date;
   lastHistorySyncCount?: number;
+  lastHistorySyncReceivedCount?: number;
+  lastHistorySyncSkippedCount?: number;
 }): Promise<void> {
   const updatedAt = new Date();
   await db.insert(accountSettings).values({
@@ -195,16 +197,21 @@ async function startWhatsAppInternal(): Promise<void> {
       );
     });
     sock.ev.on("messaging-history.set", ({ chats, contacts, messages, syncType }) => {
-      void persistHistoryBatch(chats, messages, contacts).then(async (savedCount) => {
+      void persistHistoryBatch(chats, messages, contacts).then(async (result) => {
         await persistConnectionTelemetry({
           lastHistorySyncAt: new Date(),
-          lastHistorySyncCount: savedCount
+          lastHistorySyncCount: result.eligible,
+          lastHistorySyncReceivedCount: result.received,
+          lastHistorySyncSkippedCount: result.skipped
         });
         if (messages.length > 0) {
-          console.info("WhatsApp history sync batch saved", {
+          console.info("WhatsApp history sync batch processed", {
             syncType: syncType ?? "unknown",
             chats: chats.length,
-            messages: messages.length
+            received: result.received,
+            eligible: result.eligible,
+            skipped: result.skipped,
+            skipReasons: result.skipReasons
           });
         }
       }).catch((error) =>
@@ -256,12 +263,19 @@ async function startWhatsAppInternal(): Promise<void> {
       // Baileys sends offline/previously handled messages as "append". Store
       // them as conversation context only: never enqueue them for AI or rules.
       if (persistable.length > 0) {
-        void persistHistoryBatch([], persistable, []).then(async (savedCount) => {
+        void persistHistoryBatch([], persistable, []).then(async (result) => {
           await persistConnectionTelemetry({
             lastHistorySyncAt: new Date(),
-            lastHistorySyncCount: savedCount
+            lastHistorySyncCount: result.eligible,
+            lastHistorySyncReceivedCount: result.received,
+            lastHistorySyncSkippedCount: result.skipped
           });
-          console.info("WhatsApp offline message catch-up saved", { received: persistable.length, saved: savedCount });
+          console.info("WhatsApp offline message catch-up processed", {
+            received: result.received,
+            eligible: result.eligible,
+            skipped: result.skipped,
+            skipReasons: result.skipReasons
+          });
         }).catch((error) => console.error("WhatsApp offline message catch-up failed:", error));
       }
     });

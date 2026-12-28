@@ -55,6 +55,8 @@ export const accountSettings = pgTable("account_settings", {
   lastMessageReceivedAt: timestamp("last_message_received_at", { withTimezone: true }),
   lastHistorySyncAt: timestamp("last_history_sync_at", { withTimezone: true }),
   lastHistorySyncCount: integer("last_history_sync_count"),
+  lastHistorySyncReceivedCount: integer("last_history_sync_received_count"),
+  lastHistorySyncSkippedCount: integer("last_history_sync_skipped_count"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
 });
 export const statusWatchers = pgTable("status_watchers", {
