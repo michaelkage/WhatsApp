@@ -6,8 +6,8 @@ import {
   Settings2, ShieldCheck, Smartphone, Sparkles, Wifi, X, LoaderCircle, Download, Reply, Trash2, Copy, Play, Pause, Volume2, Maximize2
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { ChatsCircle, UsersThree, Tray, GearSix, Sparkle } from "@phosphor-icons/react";
-import { api, clearConfig, savedConfig, saveConfig, getAccountProfiles, getActiveAccountId, addAccountProfile, switchAccountProfile, removeAccountProfile, renameAccountProfile, getCurrentSessionId, getSendRequestKey, clearSendRequestKey, type AccountProfile, type Activity, type Chat, type DailyDigest, type DeviceSession, type MessageRecord, type Output, type ReplyMode, type StatusWatcherContact, type WhatsAppStatus } from "./lib/api";
+import { ChatsCircle, UsersThree, Sparkle } from "@phosphor-icons/react";
+import { api, clearConfig, savedConfig, saveConfig, getAccountProfiles, getActiveAccountId, addAccountProfile, removeAccountProfile, renameAccountProfile, getCurrentSessionId, getSendRequestKey, clearSendRequestKey, type AccountProfile, type Activity, type Chat, type DailyDigest, type DeviceSession, type MessageRecord, type Output, type ReplyMode, type StatusWatcherContact, type WhatsAppStatus } from "./lib/api";
 import SetupGuide from "./components/SetupGuide";
 import SummaryContent from "./components/SummaryContent";
 import AutomationCenter from "./components/AutomationCenter";
