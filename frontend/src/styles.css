@@ -996,3 +996,20 @@ button:active:not(:disabled) { transform:scale(.97); }
 @media(hover:hover){.conversation-bubble:hover{border-color:#405c48}.message-reaction-chip{transition:transform .14s ease,border-color .14s ease}.message-reaction-chip:hover{transform:translateY(-1px);border-color:#659276}}
 @media(prefers-reduced-motion:reduce){.conversation-bubble,.message-timeline-entry,.message-hover-actions button,.message-reaction-picker,.reaction-picker-grid button,.quoted-message-preview,.reply-preview{animation:none!important;transition:none!important}.conversation-bubble.message-highlighted{animation:none!important}}
 @media(max-width:650px){.message-reaction-picker{top:31px;right:3px;width:min(250px,calc(100vw - 34px));padding:8px}.reaction-picker-grid{grid-template-columns:repeat(7,minmax(0,1fr))}.reaction-picker-grid button{font-size:19px;min-height:31px}}
+
+
+/* Media browsing: compact WhatsApp-like filters and media-specific surfaces. */
+.media-filter-row{display:flex;gap:7px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:thin;}
+.media-filter-row button{display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;border:1px solid var(--line,#29352f);border-radius:999px;background:var(--panel,#111a15);color:var(--muted,#9ba99f);padding:7px 11px;font:inherit;font-size:12px;cursor:pointer;transition:background .16s ease,border-color .16s ease,color .16s ease;}
+.media-filter-row button span{font-size:10px;opacity:.72;font-variant-numeric:tabular-nums;}
+.media-filter-row button.active{background:var(--accent-soft,#173c2c);border-color:var(--accent,#4bc58a);color:var(--text,#eff8f2);}
+.media-gallery-item{min-width:0;}
+.media-gallery-sticker .media-preview{display:flex;align-items:flex-start;}
+.sticker-load-trigger{display:flex;min-width:112px;min-height:112px;flex-direction:column;align-items:center;justify-content:center;gap:9px;border:1px dashed var(--line,#34433a);border-radius:14px;background:var(--panel,#111a15);color:var(--muted,#a9b8ad);padding:14px;cursor:pointer;}
+.sticker-load-trigger span{font-size:11px;}
+.sticker-media{width:auto;max-width:min(100%,220px);height:auto;max-height:240px;object-fit:contain;}
+.media-gallery-sticker .sticker-media{max-width:190px;max-height:210px;}
+.voice-note-player{min-width:0;}
+.voice-waveform{touch-action:pan-y;cursor:pointer;}
+.voice-waveform:focus-visible,.media-filter-row button:focus-visible,.sticker-load-trigger:focus-visible{outline:2px solid var(--accent,#4bc58a);outline-offset:3px;}
+@media(max-width:640px){.media-filter-row{margin-inline:-2px;padding-bottom:9px;}.media-filter-row button{padding:7px 10px;}.media-gallery-item{min-width:0;}}
