@@ -82,6 +82,8 @@ The Pages build does not need a backend URL baked into it. Enter the Render API 
 
 Dashboard status, chat-list and digest refreshes run every 20 seconds while the page is visible. Polling pauses in background tabs and resumes immediately when the tab becomes visible or the network returns. A single in-flight refresh guard prevents slow API responses from stacking duplicate refresh work. Each dashboard device keeps its own authenticated browser session, and the Devices panel can revoke other sessions without signing out the current one.
 
+- `GET /health/live` is a process-only liveness check. `/health` and `/health/ready` both verify a live PostgreSQL query and return HTTP 503 when the database is unavailable; Render's configured `/health` probe therefore detects database outages instead of reporting a false healthy state.
+
 ## Render backend deployment
 
 The root `render.yaml` defines one Free web service:
