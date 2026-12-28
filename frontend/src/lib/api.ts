@@ -212,6 +212,7 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   }
   const response = await fetch(`${config.backend}${path}`, {
     ...init,
+    cache: "no-store",
     headers: {
       ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
       ...init.headers,
