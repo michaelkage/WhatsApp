@@ -13,6 +13,12 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
     void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, {
       scope: import.meta.env.BASE_URL,
       updateViaCache: "none"
+    }).then((registration) => {
+      const checkForUpdate = () => {
+        if (document.visibilityState === "visible") void registration.update().catch(() => undefined);
+      };
+      document.addEventListener("visibilitychange", checkForUpdate);
+      checkForUpdate();
     }).catch(() => undefined);
   });
 }
