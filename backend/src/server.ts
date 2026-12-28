@@ -19,6 +19,13 @@ await app.register(cors, {
   allowedHeaders: ["Content-Type", "Authorization", "x-cron-secret", "Idempotency-Key"]
 });
 await app.register(rateLimit, { max: 90, timeWindow: "1 minute" });
+app.addHook("onSend", async (request, reply, payload) => {
+  if (request.url.startsWith("/api/") || request.url === "/health/ready") {
+    reply.header("Cache-Control", "private, no-store, max-age=0");
+    reply.header("Pragma", "no-cache");
+  }
+  return payload;
+});
 await registerRoutes(app);
 app.setErrorHandler((error, request, reply) => {
   request.log.error({ err: error }, "Request failed");
