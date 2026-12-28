@@ -885,3 +885,40 @@ button:active:not(:disabled) { transform:scale(.97); }
 @media(hover:none){.message-hover-actions{opacity:1;transform:none;pointer-events:auto}.image-view-hint{opacity:1;transform:none}}
 @media(max-width:600px){.media-lightbox{padding:64px 8px 42px}.media-lightbox-toolbar{padding:8px 10px}.media-lightbox-toolbar a{font-size:0;gap:0}.voice-note-player{min-width:min(260px,70vw);gap:7px}.media-preview .image-media{max-height:280px}}
 @media(prefers-reduced-motion:reduce){.media-lightbox,.media-lightbox>img{animation:none!important}.image-view-trigger .image-media,.image-view-hint,.message-hover-actions{transition:none!important}}
+
+/* Profile menu and inbox folders */
+.profile-menu-wrap{position:relative;display:flex;align-items:center}
+.profile-avatar-button{position:relative;display:grid;place-items:center;width:40px;height:40px;padding:0;overflow:visible;border:1px solid #46614e;border-radius:50%;background:#17251c;color:#dff5e5;cursor:pointer;box-shadow:0 0 0 3px #a9e8bb0b;transition:border-color .16s ease,transform .16s ease}
+.profile-avatar-button:hover{border-color:#a9e8bb;transform:translateY(-1px)}
+.profile-avatar-button>img{width:100%;height:100%;border-radius:50%;object-fit:cover}
+.profile-avatar-button>span{font-size:13px;font-weight:750;letter-spacing:.04em}
+.profile-online-dot,.profile-offline-dot{position:absolute;right:-1px;bottom:0;width:10px;height:10px;border:2px solid #0b100d;border-radius:50%;background:#7e8c82}
+.profile-online-dot{background:#8be6a7}
+.profile-menu{position:absolute;z-index:120;top:calc(100% + 10px);right:0;width:230px;padding:7px;border:1px solid #304237;border-radius:12px;background:#101913;box-shadow:0 18px 50px #000b;animation:profile-menu-in .15s ease-out}
+.profile-menu-identity{display:grid;gap:3px;padding:10px 10px 12px}
+.profile-menu-identity strong{color:#e9f5ec;font-size:12px}
+.profile-menu-identity small{color:#91a497;font-size:10px}
+.profile-menu-divider{height:1px;margin:5px 3px;background:#2a3a30}
+.profile-menu>button{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;border-radius:7px;background:transparent;color:#c4d5c9;text-align:left;font-size:11px;cursor:pointer}
+.profile-menu>button:hover{background:#1c2b21;color:#f0fff3}
+.profile-menu>button svg{color:#9ebda6}
+.profile-menu>button.profile-menu-danger{color:#e8a8a1}
+.chat-filters{display:flex;gap:5px;max-width:100%;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none}
+.chat-filters::-webkit-scrollbar{display:none}
+.chat-filters button{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;padding:8px 11px;border:1px solid #29392e;border-radius:8px;background:#101712;color:#9eafa3;font-size:10px;white-space:nowrap;cursor:pointer;transition:background .16s ease,border-color .16s ease,color .16s ease}
+.chat-filters button.selected{border-color:#6d9e7b;background:#1b3022;color:#e0f5e5}
+.chat-filters button span{min-width:17px;padding:2px 5px;border-radius:9px;background:#24342a;color:#a9cbb2;font:9px "DM Mono",monospace;text-align:center}
+.chat-summary-overlay{position:fixed;z-index:180;inset:0;display:grid;place-items:center;padding:18px;background:#020805d9;backdrop-filter:blur(9px);animation:profile-menu-in .16s ease-out}
+.chat-summary-dialog{display:flex;flex-direction:column;width:min(680px,100%);max-height:min(88vh,820px);overflow:hidden;border:1px solid #365342;border-radius:14px;background:#0e1711;box-shadow:0 24px 90px #000b}
+.chat-summary-dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:19px 20px;border-bottom:1px solid #293b2f}
+.chat-summary-dialog-head h2{margin:5px 0 3px;color:#eff8f0;font-size:19px}
+.chat-summary-dialog-head p{margin:0;color:#a1b6a6;font-size:10px}
+.chat-summary-dialog-content{min-height:0;overflow-y:auto;padding:16px 20px}
+.chat-summary-decision{display:grid;gap:10px;padding:14px 20px;border-top:1px solid #293b2f;background:#111d15}
+.chat-summary-decision p{margin:0;color:#b5c9ba;font-size:11px}
+.chat-summary-decision>div{display:flex;justify-content:flex-end;gap:8px}
+.conversation-summary-actions{display:flex;justify-content:flex-end;padding:12px 16px 0}
+.chat-summary-dialog .summary-content{font-size:12px;line-height:1.65}
+@keyframes profile-menu-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:650px){.profile-avatar-button{width:36px;height:36px}.profile-menu{right:-3px}.chat-summary-overlay{padding:8px}.chat-summary-dialog{max-height:94vh}.chat-summary-dialog-head,.chat-summary-dialog-content{padding-left:14px;padding-right:14px}.chat-summary-decision{padding:12px}.chat-summary-decision>div{flex-direction:column-reverse}.chat-summary-decision button{width:100%;justify-content:center}}
+@media(prefers-reduced-motion:reduce){.profile-menu,.chat-summary-overlay{animation:none!important}.profile-avatar-button,.chat-filters button{transition:none!important}}
