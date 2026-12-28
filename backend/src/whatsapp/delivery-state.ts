@@ -12,3 +12,8 @@ export function getOutboundDisposition(
   if (status === "PENDING") return "CLAIM";
   return now.getTime() - updatedAt.getTime() >= staleAfterMs ? "NEEDS_REVIEW" : "IN_PROGRESS";
 }
+
+/** A WhatsApp acknowledgement is only confirmed when Baileys returns its message key. */
+export function hasConfirmedWhatsAppMessageId(value: string | null | undefined): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
