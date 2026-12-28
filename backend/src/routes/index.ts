@@ -393,6 +393,35 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     }
     return rows.map((row) => ({ ...row, reactions: reactionsByMessage.get(row.id) ?? [] }));
   });
+  app.get("/api/chats/:jid/messages/:messageId", async (request, reply) => {
+    const params = z.object({
+      jid: z.string().min(3).max(180),
+      messageId: z.string().min(1).max(200)
+    }).safeParse(request.params);
+    if (!params.success) return reply.code(400).send({ error: "Invalid message lookup." });
+    const [message] = await db.select({
+      id: messages.id, chatJid: messages.chatJid, senderJid: messages.senderJid,
+      senderName: messages.senderName, content: messages.content, fromMe: messages.fromMe,
+      quotedMessageId: messages.quotedMessageId, quotedSenderName: messages.quotedSenderName,
+      quotedContent: messages.quotedContent, quotedFromMe: messages.quotedFromMe,
+      readAt: messages.readAt, receiptStatus: messages.receiptStatus,
+      timestamp: messages.timestamp, mediaType: messages.mediaType, mediaMimeType: messages.mediaMimeType,
+      mediaThumbnail: messages.mediaThumbnail, mediaDuration: messages.mediaDuration,
+      mediaFileName: messages.mediaFileName
+    }).from(messages).where(and(
+      eq(messages.chatJid, params.data.jid), eq(messages.id, params.data.messageId)
+    )).limit(1);
+    if (!message) return reply.code(404).send({ error: "The original message is no longer available in this chat." });
+    const reactions = await db.select({
+      messageId: messageReactions.messageId, reactorJid: messageReactions.reactorJid,
+      reactorName: messageReactions.reactorName, emoji: messageReactions.emoji,
+      timestamp: messageReactions.timestamp
+    }).from(messageReactions).where(and(
+      eq(messageReactions.chatJid, params.data.jid),
+      eq(messageReactions.messageId, params.data.messageId)
+    )).orderBy(asc(messageReactions.timestamp));
+    return { ...message, reactions };
+  });
   app.get("/api/chats/:jid/media", async (request, reply) => {
     const params = jidParams.safeParse(request.params);
     const query = z.object({
