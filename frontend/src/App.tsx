@@ -52,6 +52,7 @@ const sameMessageGroup = (a: ChatMessage | undefined, b: ChatMessage | undefined
   localDayKey(a.timestamp) === localDayKey(b.timestamp) &&
   Math.abs(new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()) <= 5 * 60_000
 );
+const reactionChoices = ["❤️", "😂", "👍", "🙏", "🔥", "🥰", "😍", "👏", "😭", "😮", "😢", "🤣", "💯", "🎉", "🤔", "🙌", "💀", "😎", "😘", "🤝", "❤️‍🔥", "🥳", "😅", "🫡", "👀", "🤦", "💔", "✨"];
 const groupedReactions = (reactions: MessageReaction[]) => {
   const grouped = new Map<string, { count: number; names: string[]; own: boolean }>();
   for (const reaction of reactions) {
@@ -131,6 +132,8 @@ export default function App() {
   const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
   const [quoteReplyEnabled, setQuoteReplyEnabled] = useState(true);
   const [messageMenuId, setMessageMenuId] = useState<string | null>(null);
+  const [reactionPickerId, setReactionPickerId] = useState<string | null>(null);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const messageMenuTimer = useRef<number | null>(null);
   const [permissionLoading, setPermissionLoading] = useState(false);
   const [selectedOutputs, setSelectedOutputs] = useState<Output[]>([]);
@@ -599,6 +602,7 @@ export default function App() {
   };
   const reactToMessage = async (message: ChatMessage, emoji: string) => {
     setMessageMenuId(null);
+    setReactionPickerId(null);
     try {
       const result = await api<{ reaction: MessageReaction | null }>("/api/chats/" + encodeURIComponent(selectedChatJid ?? "") + "/messages/" + encodeURIComponent(message.id) + "/reaction", { method: "POST", body: JSON.stringify({ emoji }) });
       setSelectedMessages((current) => current.map((item) => {
@@ -609,6 +613,46 @@ export default function App() {
       notify(emoji ? "Reaction sent." : "Reaction removed.");
     } catch (e) { setError(e instanceof Error ? e.message : "Could not send reaction"); }
   };
+  const openQuotedMessage = async (message: ChatMessage) => {
+    if (!message.quotedMessageId || !selectedChatJid) return;
+    const targetId = message.quotedMessageId;
+    const scrollToTarget = () => {
+      window.setTimeout(() => {
+        const target = document.getElementById("message-" + targetId);
+        if (!target) return;
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        setHighlightedMessageId(targetId);
+        window.setTimeout(() => setHighlightedMessageId((current) => current === targetId ? null : current), 1900);
+      }, 90);
+    };
+    if (selectedMessages.some((item) => item.id === targetId)) {
+      scrollToTarget();
+      return;
+    }
+    try {
+      const original = await api<ChatMessage>("/api/chats/" + encodeURIComponent(selectedChatJid) + "/messages/" + encodeURIComponent(targetId));
+      setSelectedMessages((current) => [...current.filter((item) => item.id !== original.id), original]
+        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime() || b.id.localeCompare(a.id)));
+      scrollToTarget();
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "The original message could not be opened.");
+    }
+  };
+  useEffect(() => {
+    setReactionPickerId(null);
+    setMessageMenuId(null);
+    setHighlightedMessageId(null);
+  }, [selectedChatJid]);
+
+  useEffect(() => {
+    if (!reactionPickerId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setReactionPickerId(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [reactionPickerId]);
+
   const generateMessageReply = (message: ChatMessage) => {
     setMessageMenuId(null);
     setQuoteReplyEnabled(true);
@@ -789,19 +833,27 @@ export default function App() {
                   const reactions = groupedReactions(message.reactions ?? []);
                   return <div className="message-timeline-entry" key={message.id}>
                   {showDate && <div className="conversation-date-separator"><span>{dateDividerLabel(message.timestamp)}</span></div>}
-                  <article className={["conversation-bubble", message.fromMe ? "mine" : "", startsGroup ? "group-start" : "group-middle", endsGroup ? "group-end" : ""].filter(Boolean).join(" ")}
+                  <article id={"message-" + message.id} className={["conversation-bubble", message.fromMe ? "mine" : "", startsGroup ? "group-start" : "group-middle", endsGroup ? "group-end" : "", highlightedMessageId === message.id ? "message-highlighted" : ""].filter(Boolean).join(" ")}
                   onContextMenu={(event) => { event.preventDefault(); setMessageMenuId(message.id); }}
                   onTouchStart={(event) => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); const touch = event.touches[0]; messageSwipeStart.current = { id: message.id, x: touch.clientX, y: touch.clientY }; messageMenuTimer.current = window.setTimeout(() => setMessageMenuId(message.id), 520); }}
                   onTouchEnd={(event) => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); const start = messageSwipeStart.current; const touch = event.changedTouches[0]; messageSwipeStart.current = null; if (start?.id === message.id && touch.clientX - start.x > 58 && Math.abs(touch.clientY - start.y) < 42 && selectedChat.canSend) { setReplyTarget(message); setQuoteReplyEnabled(true); setMessageMenuId(null); } }}
                   onTouchMove={(event) => { const start = messageSwipeStart.current; const touch = event.touches[0]; if (start && (Math.abs(touch.clientX - start.x) > 12 || Math.abs(touch.clientY - start.y) > 12) && messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); }}
                   onTouchCancel={() => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); messageSwipeStart.current = null; }}>
                   <div className="message-hover-actions" onClick={(event) => event.stopPropagation()}>
-                    <button type="button" title="React with a heart" aria-label="React with a heart" onClick={() => void reactToMessage(message, "❤️")}>❤️</button>
+                    <button type="button" className="message-react-trigger" title="Choose a reaction" aria-label="Choose a reaction" aria-expanded={reactionPickerId === message.id} onClick={() => setReactionPickerId((current) => current === message.id ? null : message.id)}>😊</button>
                     {selectedChat.canSend && <button type="button" title="Reply" aria-label="Reply to message" onClick={() => { setReplyTarget(message); setQuoteReplyEnabled(true); setMessageMenuId(null); }}><Reply size={14}/></button>}
                     <button type="button" title="More message actions" aria-label="More message actions" onClick={() => setMessageMenuId((current) => current === message.id ? null : message.id)}><MoreHorizontalIcon/></button>
                   </div>
+                  {reactionPickerId === message.id && <div className="message-reaction-picker" role="group" aria-label="Choose a message reaction" onClick={(event) => event.stopPropagation()}>
+                    <div className="reaction-picker-heading"><span>React to message</span><button type="button" aria-label="Close reaction picker" onClick={() => setReactionPickerId(null)}>×</button></div>
+                    <div className="reaction-picker-grid">{reactionChoices.map((emoji) => {
+                      const ownReaction = (message.reactions ?? []).find((reaction) => reaction.reactorName === "You");
+                      return <button type="button" key={emoji} aria-label={"React with " + emoji} aria-pressed={ownReaction?.emoji === emoji} title={emoji} onClick={() => void reactToMessage(message, ownReaction?.emoji === emoji ? "" : emoji)}>{emoji}</button>;
+                    })}</div>
+                    {(message.reactions ?? []).some((reaction) => reaction.reactorName === "You") && <button type="button" className="reaction-remove-button" onClick={() => void reactToMessage(message, "")}>Remove my reaction</button>}
+                  </div>}
                   {selectedChat.isGroup && startsGroup && !message.fromMe && <div className="message-sender">{message.senderName}</div>}
-                  {message.quotedMessageId && <div className={"quoted-message-preview " + (message.quotedFromMe ? "quoted-mine" : "")}><strong>{message.quotedSenderName || "Original message"}</strong><span>{message.quotedContent || "Message"}</span></div>}
+                  {message.quotedMessageId && <button type="button" className={"quoted-message-preview " + (message.quotedFromMe ? "quoted-mine" : "")} onClick={() => void openQuotedMessage(message)} aria-label={"Open quoted message from " + (message.quotedSenderName || "original sender")}><strong>{message.quotedSenderName || "Original message"}</strong><span>{message.quotedContent || "Message"}</span><small>Tap to view original <span aria-hidden="true">↗</span></small></button>}
                   {!message.fromMe && message.readAt && <span className="message-viewed">Viewed</span>}
                   {message.mediaType && <MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)}/>}
                   {message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}
@@ -813,7 +865,7 @@ export default function App() {
                       {message.content && <button onClick={() => { void navigator.clipboard.writeText(message.content).then(() => notify("Message copied."), () => notify("Clipboard access is unavailable.")); setMessageMenuId(null); }}><Copy size={13}/> Copy text</button>}
                       {!selectedChat.isGroup && !message.fromMe && <button onClick={() => generateMessageReply(message)}><Sparkles size={13}/> Generate reply</button>}
                     </div>
-                    <div className="message-reaction-options">{["❤️", "😂", "👍", "😮", "😢", "🙏"].map((emoji) => <button key={emoji} title={"React " + emoji} onClick={() => void reactToMessage(message, emoji)}>{emoji}</button>)}</div>
+                    <button className="message-open-reactions" type="button" onClick={() => { setReactionPickerId(message.id); setMessageMenuId(null); }}>Choose reaction <span>😊</span></button>
                     <div className="message-action-buttons">
                       <button onClick={() => deleteChatMessage(message, "me")}><Trash2 size={13}/> Delete for me</button>
                       {message.fromMe && <button className="danger-action" onClick={() => deleteChatMessage(message, "everyone")}><Trash2 size={13}/> Delete for everyone</button>}
