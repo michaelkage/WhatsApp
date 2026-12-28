@@ -277,6 +277,8 @@ After saving the secret, allow the next scheduled run to execute. The dispatcher
 
 Concurrent WhatsApp start requests share one in-flight startup operation, so pairing and reconnect requests cannot create competing sockets. Events from a socket that has already been replaced are ignored. Outgoing receipt updates are monotonic: a delayed lower-level acknowledgement cannot overwrite a newer delivered, read or played state.
 
+When WhatsApp reconnects, Baileys `messages.upsert` events of type `append` are imported into the local conversation archive as history-only context. They are deliberately not sent through the live message queue, so old messages cannot create AI drafts, run keyword rules or trigger automatic replies. Live `notify` events continue through the durable queue. History-sync batches are also persisted idempotently. The System status panel records the last live inbound event, last connect/disconnect times and most recent catch-up batch so connection gaps are visible. Full-history download remains disabled to avoid pulling a large account archive into the 512 MB service; recovery is limited to history WhatsApp actually sends to the linked device.
+
 The inbound message worker claims jobs with PostgreSQL row locks and renews each processing lease every 30 seconds. Startup only reclaims processing jobs whose lease is older than five minutes. Shutdown waits for outstanding queue inserts and the active worker drain, reducing the chance of losing an event during a normal service restart. Failed jobs remain visible for deliberate operator retry; ambiguous outbound sends are not automatically repeated.
 
 ## Database migration safety

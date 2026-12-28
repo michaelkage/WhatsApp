@@ -74,7 +74,7 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
     return { success: true, whatsappSessionPreserved: true };
   });
   app.get("/api/operations/queue", async () => {
-    const [jobs, outbound, scheduled, queueState] = await Promise.all([
+    const [jobs, outbound, scheduled, queueState, settings] = await Promise.all([
       db.select({
         status: messageJobs.status,
         count: sql<number>`count(*)::int`
@@ -94,7 +94,14 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
           EXTRACT(EPOCH FROM (now() - min(locked_at) FILTER (WHERE status = 'PROCESSING')))::int AS oldest_processing_seconds,
           count(*) FILTER (WHERE status = 'PROCESSING' AND locked_at < now() - interval '5 minutes')::int AS stale_processing_count
         FROM message_jobs
-      `)
+      `),
+      db.select({
+        lastConnectedAt: accountSettings.lastConnectedAt,
+        lastDisconnectedAt: accountSettings.lastDisconnectedAt,
+        lastMessageReceivedAt: accountSettings.lastMessageReceivedAt,
+        lastHistorySyncAt: accountSettings.lastHistorySyncAt,
+        lastHistorySyncCount: accountSettings.lastHistorySyncCount
+      }).from(accountSettings).where(eq(accountSettings.id, "default")).limit(1)
     ]);
     const memory = process.memoryUsage();
     return {
@@ -113,7 +120,14 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
         heapUsed: Math.round(memory.heapUsed / 1024 / 1024),
         heapTotal: Math.round(memory.heapTotal / 1024 / 1024)
       },
-      whatsapp: getWhatsAppStatus().state
+      whatsapp: getWhatsAppStatus().state,
+      connection: settings[0] ?? {
+        lastConnectedAt: null,
+        lastDisconnectedAt: null,
+        lastMessageReceivedAt: null,
+        lastHistorySyncAt: null,
+        lastHistorySyncCount: null
+      }
     };
   });
   app.get("/api/operations/outbound/uncertain", async () => db.select({

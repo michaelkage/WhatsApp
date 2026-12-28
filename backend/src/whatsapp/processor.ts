@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, or, sql } from "drizzle-orm";
 import { BufferJSON, type WAMessage } from "@whiskeysockets/baileys";
 import { db, pool } from "../db/index.js";
-import { aiActivity, aiOutputs, automationRuleRuns, automationRules, chats, messageJobs, messages, messageReactions, outboundMessages } from "../db/schema.js";
+import { accountSettings, aiActivity, aiOutputs, automationRuleRuns, automationRules, chats, messageJobs, messages, messageReactions, outboundMessages } from "../db/schema.js";
 import { draftReplyDetailed } from "../ai/drafter.js";
 import { summarizeThresholdGroup } from "../ai/summarizer.js";
 import { extractMessageText, messageTimestampSeconds } from "./text.js";
@@ -44,10 +44,25 @@ const pendingEnqueueWrites = new Set<Promise<void>>();
 const WORKER_CONCURRENCY = 3;
 const MAX_JOB_PAYLOAD_BYTES = 512 * 1024;
 const MAX_JOB_ATTEMPTS = 5;
+let lastInboundTelemetryWriteAt = 0;
+
+function recordLiveInboundMessage(): void {
+  const now = Date.now();
+  if (now - lastInboundTelemetryWriteAt < 15_000) return;
+  lastInboundTelemetryWriteAt = now;
+  const receivedAt = new Date(now);
+  void db.insert(accountSettings).values({
+    id: "default", lastMessageReceivedAt: receivedAt, updatedAt: receivedAt
+  }).onConflictDoUpdate({
+    target: accountSettings.id,
+    set: { lastMessageReceivedAt: receivedAt, updatedAt: receivedAt }
+  }).catch((error) => console.error("Could not update last inbound message time", error));
+}
 
 export function enqueueIncomingMessage(message: WAMessage): void {
   const id = message.key.id;
   if (!id || !message.key.remoteJid || message.key.remoteJid === "status@broadcast") return;
+  if (message.key.fromMe !== true) recordLiveInboundMessage();
   const payload = JSON.stringify(message, BufferJSON.replacer);
   if (Buffer.byteLength(payload, "utf8") > MAX_JOB_PAYLOAD_BYTES) {
     console.error("Incoming WhatsApp event exceeded the durable queue payload limit", { messageId: id });

@@ -50,6 +50,11 @@ export const accountSettings = pgTable("account_settings", {
   statusWatcherEnabled: boolean("status_watcher_enabled").notNull().default(false),
   readReceiptsEnabled: boolean("read_receipts_enabled").notNull().default(true),
   messageRetentionDays: integer("message_retention_days").notNull().default(7),
+  lastConnectedAt: timestamp("last_connected_at", { withTimezone: true }),
+  lastDisconnectedAt: timestamp("last_disconnected_at", { withTimezone: true }),
+  lastMessageReceivedAt: timestamp("last_message_received_at", { withTimezone: true }),
+  lastHistorySyncAt: timestamp("last_history_sync_at", { withTimezone: true }),
+  lastHistorySyncCount: integer("last_history_sync_count"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
 });
 export const statusWatchers = pgTable("status_watchers", {

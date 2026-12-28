@@ -55,6 +55,21 @@ const logger = pino({ level: env.LOG_LEVEL === "debug" ? "warn" : "silent" });
 export function getSocket(): WASocket | null { return socket; }
 type ReceiptStatus = "SENT" | "SERVER_ACK" | "DELIVERED" | "READ" | "PLAYED";
 const receiptRanks: Record<ReceiptStatus, number> = { SENT: 1, SERVER_ACK: 2, DELIVERED: 3, READ: 4, PLAYED: 5 };
+async function persistConnectionTelemetry(values: {
+  lastConnectedAt?: Date;
+  lastDisconnectedAt?: Date;
+  lastHistorySyncAt?: Date;
+  lastHistorySyncCount?: number;
+}): Promise<void> {
+  const updatedAt = new Date();
+  await db.insert(accountSettings).values({
+    id: "default", ...values, updatedAt
+  }).onConflictDoUpdate({
+    target: accountSettings.id,
+    set: { ...values, updatedAt }
+  });
+}
+
 async function persistReceiptStatus(messageId: string, next: ReceiptStatus): Promise<void> {
   const rank = sql<number>`CASE ${messages.receiptStatus}
     WHEN 'SENT' THEN 1 WHEN 'SERVER_ACK' THEN 2 WHEN 'DELIVERED' THEN 3
@@ -180,7 +195,11 @@ async function startWhatsAppInternal(): Promise<void> {
       );
     });
     sock.ev.on("messaging-history.set", ({ chats, contacts, messages, syncType }) => {
-      void persistHistoryBatch(chats, messages, contacts).then(() => {
+      void persistHistoryBatch(chats, messages, contacts).then(async () => {
+        await persistConnectionTelemetry({
+          lastHistorySyncAt: new Date(),
+          lastHistorySyncCount: messages.length
+        });
         if (messages.length > 0) {
           console.info("WhatsApp history sync batch saved", {
             syncType: syncType ?? "unknown",
@@ -218,6 +237,7 @@ async function startWhatsAppInternal(): Promise<void> {
       }
     });
     sock.ev.on("messages.upsert", ({ messages, type }) => {
+      const persistable: WAMessage[] = [];
       for (const message of messages) {
         if (message.key.remoteJid === "status@broadcast") {
           const statusKey = message.key as WAMessageKey & { participantAlt?: string };
@@ -230,6 +250,19 @@ async function startWhatsAppInternal(): Promise<void> {
           continue;
         }
         if (type === "notify") enqueueIncomingMessage(message);
+        else if (type === "append") persistable.push(message);
+      }
+
+      // Baileys sends offline/previously handled messages as "append". Store
+      // them as conversation context only: never enqueue them for AI or rules.
+      if (persistable.length > 0) {
+        void persistHistoryBatch([], persistable, []).then(async () => {
+          await persistConnectionTelemetry({
+            lastHistorySyncAt: new Date(),
+            lastHistorySyncCount: persistable.length
+          });
+          console.info("WhatsApp offline message catch-up saved", { messages: persistable.length });
+        }).catch((error) => console.error("WhatsApp offline message catch-up failed:", error));
       }
     });
     sock.ev.on("connection.update", (update) => {
@@ -237,6 +270,9 @@ async function startWhatsAppInternal(): Promise<void> {
       if (update.qr && !pairingRequestedAt) { qr = update.qr; state = "qr_ready"; }
       if (update.connection === "open") {
         state = "connected"; qr = null; pairingRequestedAt = 0; pairingRequest = null; reconnectAttempts = 0; lastDisconnectCode = null;
+        void persistConnectionTelemetry({ lastConnectedAt: new Date() }).catch((error) =>
+          console.error("Could not record WhatsApp connection time:", error)
+        );
         // Refresh chat-state patches for sessions that were linked before history
         // persistence existed. This avoids forcing an unlink/re-pair to sync metadata.
         if (Date.now() - lastChatResyncAt > 6 * 60 * 60 * 1000) {
@@ -253,6 +289,9 @@ async function startWhatsAppInternal(): Promise<void> {
       if (update.connection === "close") {
         const code = (update.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
         socket = null; qr = null; state = "disconnected"; pairingRequestedAt = 0; pairingRequest = null; lastDisconnectCode = code ?? null;
+        void persistConnectionTelemetry({ lastDisconnectedAt: new Date() }).catch((error) =>
+          console.error("Could not record WhatsApp disconnection time:", error)
+        );
         if (code === DisconnectReason.loggedOut) {
           void db.delete(baileysAuth).then(() => {
             if (!manualLogout && !stopping) scheduleReconnect();
