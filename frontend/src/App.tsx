@@ -14,7 +14,7 @@ import AutomationCenter from "./components/AutomationCenter";
 
 type Tab = "drafts" | "summaries" | "digests" | "automations" | "chats" | "history" | "activity";
 type MessageReaction = { messageId: string; reactorJid: string; reactorName: string; emoji: string; timestamp: string };
-type ChatMessage = { id: string; senderJid: string; senderName: string; content: string; fromMe: boolean; quotedMessageId?: string | null; quotedSenderName?: string | null; quotedContent?: string | null; quotedFromMe?: boolean | null; reactions?: MessageReaction[]; readAt?: string | null; receiptStatus?: "RECEIVED" | "SENT" | "SERVER_ACK" | "DELIVERED" | "READ" | "PLAYED"; timestamp: string; mediaType?: string | null; mediaMimeType?: string | null; mediaThumbnail?: string | null; mediaDuration?: number | null; mediaFileName?: string | null };
+type ChatMessage = { id: string; senderJid?: string; senderName: string; content: string; fromMe: boolean; quotedMessageId?: string | null; quotedSenderName?: string | null; quotedContent?: string | null; quotedFromMe?: boolean | null; reactions?: MessageReaction[]; readAt?: string | null; receiptStatus?: "RECEIVED" | "SENT" | "SERVER_ACK" | "DELIVERED" | "READ" | "PLAYED"; timestamp: string; mediaType?: string | null; mediaMimeType?: string | null; mediaThumbnail?: string | null; mediaDuration?: number | null; mediaFileName?: string | null };
 type ChatRule = { id: number; name: string; triggerKeyword: string; responseText: string; enabled: boolean };
 type MediaPage = { items: ChatMessage[]; hasMore: boolean; nextCursor: { before: string; beforeId: string } | null };
 type GroupInsights = { days: number; totalMessages: number; unsummarizedMessages: number; participants: Array<{ name: string; messageCount: number; lastSeen: string }>; dailyActivity: Array<{ day: string; message_count: number }> };
@@ -47,8 +47,8 @@ const dateDividerLabel = (value: string) => {
     year: date.getFullYear() === today.getFullYear() ? undefined : "numeric"
   }).format(date);
 };
-const sameMessageGroup = (a: ChatMessage | undefined, b: ChatMessage) => Boolean(
-  a && a.fromMe === b.fromMe && (b.fromMe || a.senderJid === b.senderJid) &&
+const sameMessageGroup = (a: ChatMessage | undefined, b: ChatMessage | undefined) => Boolean(
+  a && b && a.fromMe === b.fromMe && (b.fromMe || a.senderJid === b.senderJid) &&
   localDayKey(a.timestamp) === localDayKey(b.timestamp) &&
   Math.abs(new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()) <= 5 * 60_000
 );
