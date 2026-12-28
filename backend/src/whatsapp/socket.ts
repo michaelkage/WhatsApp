@@ -1,4 +1,4 @@
-import makeWASocket, { Browsers, DisconnectReason, type WASocket, type WAMessageKey } from "@whiskeysockets/baileys";
+import makeWASocket, { Browsers, DisconnectReason, type WASocket, type WAMessage, type WAMessageKey } from "@whiskeysockets/baileys";
 import pino from "pino";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
