@@ -9,15 +9,18 @@ import { registerAutomationRoutes } from "./automation.js";
 import { registerIntelligenceRoutes } from "./intelligence.js";
 
 export async function registerRoutes(app: FastifyInstance): Promise<void> {
-  app.get("/health", async (_request, reply) => reply.code(200).send({ status: "ok", whatsapp: getWhatsAppStatus().state }));
-  app.get("/health/ready", async (_request, reply) => {
+  app.get("/health/live", async () => ({ status: "alive" }));
+  const readiness = async (_request: unknown, reply: import("fastify").FastifyReply) => {
     try {
       await pool.query("SELECT 1");
       return { status: "ready", database: "connected", whatsapp: getWhatsAppStatus().state };
     } catch {
       return reply.code(503).send({ status: "not_ready", database: "unavailable", whatsapp: getWhatsAppStatus().state });
     }
-  });
+  };
+  // Render's configured /health probe must verify the database as well as the process.
+  app.get("/health", readiness);
+  app.get("/health/ready", readiness);
   app.addHook("preHandler", async (request, reply) => {
     if (request.url === "/health" || request.url === "/health/ready" || request.url === "/api/auth/session" || request.url === "/api/cron/daily-digest" || request.url === "/api/cron/dispatch") return;
     await authenticateApiRequest(request, reply);
