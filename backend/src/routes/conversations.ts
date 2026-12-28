@@ -57,6 +57,9 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
     const score = search && search.length >= 3
       ? sql<number>`greatest(similarity(${messages.content}, ${search}), similarity(${messages.senderName}, ${search}), similarity(${chats.name}, ${search}))::float`
       : sql<number>`0::float`;
+    const ordering = search && search.length >= 3
+      ? [desc(score), desc(messages.timestamp), desc(messages.id)]
+      : [desc(messages.timestamp), desc(messages.id)];
     return db.select({
       id: messages.id, chatJid: messages.chatJid, chatName: chats.name,
       senderName: messages.senderName, content: messages.content,
@@ -66,7 +69,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
       mediaDuration: messages.mediaDuration, mediaFileName: messages.mediaFileName, matchScore: score
     }).from(messages).innerJoin(chats, eq(messages.chatJid, chats.jid))
       .where(where ? and(where, eq(chats.isMuted, false)) : eq(chats.isMuted, false))
-      .orderBy(desc(messages.timestamp), desc(messages.id)).limit(query.limit);
+      .orderBy(...ordering).limit(query.limit);
   });
   app.get("/api/chats", async () => db.select({
     jid: chats.jid, name: chats.name, isGroup: chats.isGroup, canSend: chats.canSend, replyMode: chats.replyMode,
