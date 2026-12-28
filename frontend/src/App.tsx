@@ -162,8 +162,11 @@ export default function App() {
   const [promptDraft, setPromptDraft] = useState("");
   const [thresholdDraft, setThresholdDraft] = useState("30");
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
+  const [appUpdateReady, setAppUpdateReady] = useState(false);
+  const refreshInFlight = useRef(false);
   const refresh = useCallback(async () => {
-    if (!connected) return;
+    if (!connected || !navigator.onLine || document.visibilityState === "hidden" || refreshInFlight.current) return;
+    refreshInFlight.current = true;
     try {
       const [s, c, dg] = await Promise.all([
         api<WhatsAppStatus>("/api/whatsapp/status"),
@@ -176,10 +179,34 @@ export default function App() {
       if (!workspaceHasLoaded.current) { setWorkspaceLoadError(message); setWorkspaceLoadFailed(true); }
       else setError(message);
       setDashboardLoaded(true);
+    } finally {
+      refreshInFlight.current = false;
     }
   }, [connected]);
   useEffect(() => { const onAuthExpired = () => { setKey(""); setConnected(false); setError("Your device session expired or was revoked. Sign in again with this account’s backend API key."); }; const onAuthEstablished = () => { setKey("__SESSION__"); setConfig((current) => ({ ...current, key: "__SESSION__" })); }; window.addEventListener("wa-auth-expired", onAuthExpired); window.addEventListener("wa-auth-established", onAuthEstablished); return () => { window.removeEventListener("wa-auth-expired", onAuthExpired); window.removeEventListener("wa-auth-established", onAuthEstablished); }; }, []);
-  useEffect(() => { void refresh(); if (!connected) return; const timer = window.setInterval(() => void refresh(), 12_000); return () => window.clearInterval(timer); }, [refresh, connected]);
+  useEffect(() => {
+    void refresh();
+    if (!connected) return;
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === "visible" && navigator.onLine) void refresh();
+    }, 20_000);
+    const onVisible = () => { if (document.visibilityState === "visible" && navigator.onLine) void refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onVisible);
+    return () => {
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onVisible);
+    };
+  }, [refresh, connected]);
+  useEffect(() => {
+    const onUpdate = () => setAppUpdateReady(true);
+    window.addEventListener("wa-app-update-ready", onUpdate);
+    navigator.serviceWorker?.addEventListener("message", (event: MessageEvent) => {
+      if (event.data?.type === "APP_UPDATED") onUpdate();
+    });
+    return () => window.removeEventListener("wa-app-update-ready", onUpdate);
+  }, []);
   useEffect(() => {
     setMediaUrls((current) => { Object.values(current).forEach((url) => URL.revokeObjectURL(url)); return {}; });
     setMediaLoading({});
@@ -746,7 +773,7 @@ export default function App() {
           </div>
         </div>
       </header>
-      {!isOnline && <div className="offline-banner" role="status"><Wifi size={14}/> Offline — your WhatsApp data cannot refresh. Messages will not be queued or sent until you reconnect.</div>}
+      {appUpdateReady && <div className="app-update-banner" role="status"><span>A new version is ready.</span><button type="button" onClick={() => window.location.reload()}>Refresh app</button></div>}{!isOnline && <div className="offline-banner" role="status"><Wifi size={14}/> Offline — your WhatsApp data cannot refresh. Messages will not be queued or sent until you reconnect.</div>}
       {busy && <div className="request-progress" role="status" aria-live="polite"><div className="request-progress-track"><span/></div><span>{busyLabel || "Working…"}</span></div>}
       {!dashboardLoaded && <div className="request-progress" role="status"><div className="request-progress-track"><span/></div><span>Connecting to your WhatsApp workspace…</span></div>}
       <section className={status?.state === "connected" ? "connection-panel connection-panel-hidden" : "connection-panel"}>
