@@ -1,9 +1,9 @@
 import type { FastifyInstance } from "fastify";
-import { and, asc, desc, eq, gt, ilike, lte, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, inArray, lte, lt, ne, or, sql } from "drizzle-orm";
 import { BufferJSON, downloadContentFromMessage } from "@whiskeysockets/baileys";
 import { z } from "zod";
 import { db, pool } from "../db/index.js";
-import { accountSettings, aiActivity, aiOutputs, automationRuleRuns, automationRules, chats, dailyDigests, messageJobs, messages, outboundMessages, scheduledMessages, statusWatchers } from "../db/schema.js";
+import { accountSettings, aiActivity, aiOutputs, automationRuleRuns, automationRules, chats, dailyDigests, messageJobs, messages, messageReactions, outboundMessages, scheduledMessages, statusWatchers } from "../db/schema.js";
 import { draftReply, draftReplyDetailed } from "../ai/drafter.js";
 import { generateAIText } from "../ai/runner.js";
 import { summarizeEligibleGroups, summarizeChat } from "../ai/summarizer.js";
@@ -367,15 +367,31 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         and(eq(messages.timestamp, cursorTime), lt(messages.id, query.data.beforeId))
       )!);
     }
-    return db.select({
+    const rows = await db.select({
       id: messages.id, chatJid: messages.chatJid, senderJid: messages.senderJid,
       senderName: messages.senderName, content: messages.content, fromMe: messages.fromMe,
+      quotedMessageId: messages.quotedMessageId, quotedSenderName: messages.quotedSenderName,
+      quotedContent: messages.quotedContent, quotedFromMe: messages.quotedFromMe,
       readAt: messages.readAt, receiptStatus: messages.receiptStatus,
       timestamp: messages.timestamp, mediaType: messages.mediaType, mediaMimeType: messages.mediaMimeType,
       mediaThumbnail: messages.mediaThumbnail, mediaDuration: messages.mediaDuration,
       mediaFileName: messages.mediaFileName
     }).from(messages).where(and(...filters))
       .orderBy(desc(messages.timestamp), desc(messages.id)).limit(query.data.limit);
+    if (!rows.length) return [];
+    const reactionRows = await db.select({
+      messageId: messageReactions.messageId, reactorJid: messageReactions.reactorJid,
+      reactorName: messageReactions.reactorName, emoji: messageReactions.emoji,
+      timestamp: messageReactions.timestamp
+    }).from(messageReactions).where(inArray(messageReactions.messageId, rows.map((row) => row.id)))
+      .orderBy(asc(messageReactions.timestamp));
+    const reactionsByMessage = new Map<string, typeof reactionRows>();
+    for (const reaction of reactionRows) {
+      const current = reactionsByMessage.get(reaction.messageId) ?? [];
+      current.push(reaction);
+      reactionsByMessage.set(reaction.messageId, current);
+    }
+    return rows.map((row) => ({ ...row, reactions: reactionsByMessage.get(row.id) ?? [] }));
   });
   app.get("/api/chats/:jid/media", async (request, reply) => {
     const params = jidParams.safeParse(request.params);
@@ -470,7 +486,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   });
     app.post("/api/chats/:jid/messages/:messageId/reaction", async (request, reply) => {
     const params = z.object({ jid: z.string().min(3).max(180), messageId: z.string().min(1).max(200) }).safeParse(request.params);
-    const body = z.object({ emoji: z.string().min(1).max(16) }).safeParse(request.body);
+    const body = z.object({ emoji: z.string().max(16) }).safeParse(request.body);
     if (!params.success || !body.success) return reply.code(400).send({ error: "Invalid reaction." });
     const [message] = await db.select().from(messages)
       .where(and(eq(messages.chatJid, params.data.jid), eq(messages.id, params.data.messageId))).limit(1);
@@ -483,7 +499,23 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
         key: { remoteJid: params.data.jid, id: message.id, fromMe: message.fromMe,
           ...(params.data.jid.endsWith("@g.us") && !message.fromMe ? { participant: message.senderJid } : {}) }
       } });
-      return { success: true };
+      const reactorJid = socket.user?.id ?? "self";
+      const reactionAt = new Date();
+      if (!body.data.emoji) {
+        await db.delete(messageReactions).where(and(
+          eq(messageReactions.messageId, message.id), eq(messageReactions.reactorJid, reactorJid)
+        ));
+        return { success: true, reaction: null };
+      }
+      const savedReaction = {
+        chatJid: params.data.jid, messageId: message.id, reactorJid,
+        reactorName: "You", emoji: body.data.emoji, timestamp: reactionAt
+      };
+      await db.insert(messageReactions).values(savedReaction).onConflictDoUpdate({
+        target: [messageReactions.messageId, messageReactions.reactorJid],
+        set: { emoji: body.data.emoji, reactorName: "You", timestamp: reactionAt }
+      });
+      return { success: true, reaction: savedReaction };
     } catch (error) {
       request.log.error({ err: error }, "WhatsApp reaction failed");
       return reply.code(502).send({ error: "WhatsApp could not send this reaction." });
@@ -520,12 +552,14 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!decision.allowed) return reply.code(decision.status).send({ error: decision.reason });
     if (!socket) return reply.code(503).send({ error: "WhatsApp is not connected." });
     let quoted: { key: Record<string, unknown>; message: { conversation: string } } | undefined;
+    let quotedMessage: { id: string; senderName: string; content: string; fromMe: boolean } | undefined;
     if (body.data.quotedMessageId) {
       const [quotedMessage] = await db.select().from(messages).where(and(eq(messages.chatJid, params.data.jid), eq(messages.id, body.data.quotedMessageId))).limit(1);
       if (!quotedMessage) return reply.code(404).send({ error: "The message you are replying to could not be found." });
       quoted = { key: { remoteJid: params.data.jid, id: quotedMessage.id, fromMe: quotedMessage.fromMe,
         ...(chat.isGroup && !quotedMessage.fromMe ? { participant: quotedMessage.senderJid } : {}) },
         message: { conversation: quotedMessage.content } };
+      quotedMessage = { id: quotedMessage.id, senderName: quotedMessage.senderName, content: quotedMessage.content, fromMe: quotedMessage.fromMe };
     }
     const idempotencyKey = request.headers["idempotency-key"];
     if (typeof idempotencyKey !== "string") {
@@ -533,7 +567,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     }
     const delivery = await sendOutboundMessage(socket, {
       idempotencyKey, chatJid: params.data.jid, content: body.data.content,
-      source: "MANUAL", ...(quoted ? { quoted } : {})
+      source: "MANUAL", ...(quoted ? { quoted } : {}), ...(quotedMessage ? { quotedMessage } : {})
     });
     if (delivery.status === "SENT") {
       return { success: true, saved: delivery.saved !== false, id: delivery.messageId, duplicate: delivery.duplicate === true };
