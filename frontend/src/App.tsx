@@ -28,7 +28,7 @@ interface InstallPromptEvent extends Event {
 const TIME_FORMAT_KEY = "wa-assistant-time-format";
 type TimeFormat = "12h" | "24h";
 const fmt = (value: string) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: localStorage.getItem(TIME_FORMAT_KEY) !== "24h" }).format(new Date(value));
-const busyDescription = (id: string) => id.startsWith("sum-") ? "Summarising group messages…" : id === "send-message" ? "Sending your message…" : id.startsWith("generate-") ? "Writing a reply with conversation context…" : id.startsWith("history-") ? "Requesting older messages…" : id.startsWith("draft-") ? "Updating reply suggestion…" : id === "pair" ? "Preparing WhatsApp pairing code…" : id === "ai-test" ? "Checking AI connection…" : id === "logout" ? "Logging out of WhatsApp…" : id.startsWith("cleanup-") ? "Cleaning this chat from the local database…" : "Saving your changes…";
+const busyDescription = (id: string) => id.startsWith("sum-") ? "Summarising group messages…" : id === "send-message" ? "Sending your message…" : id.startsWith("generate-") ? "Writing a reply with conversation context…" : id.startsWith("history-") ? "Requesting older messages…" : id.startsWith("recent-") ? "Fetching the latest saved messages…" : id.startsWith("draft-") ? "Updating reply suggestion…" : id === "pair" ? "Preparing WhatsApp pairing code…" : id === "ai-test" ? "Checking AI connection…" : id === "logout" ? "Logging out of WhatsApp…" : id.startsWith("cleanup-") ? "Cleaning this chat from the local database…" : "Saving your changes…";
 const mediaTitle = (message: ChatMessage) => message.mediaType === "IMAGE" ? "Picture" : message.mediaType === "VOICE_NOTE" ? "Voice note" + (message.mediaDuration ? " · " + message.mediaDuration + " seconds" : "") : message.mediaType === "STICKER" ? "Sticker" : message.mediaType === "VIDEO" ? "Video" + (message.mediaDuration ? " · " + message.mediaDuration + " seconds" : "") : message.mediaType === "DOCUMENT" ? "Document" + (message.mediaFileName ? " · " + message.mediaFileName : "") : message.mediaType === "AUDIO" ? "Audio" : "";
 const modeLabel: Record<ReplyMode, string> = { DRAFT_ONLY: "Draft", AUTO_REPLY: "Auto", IGNORE: "Ignore" };
 export default function App() {
@@ -73,7 +73,15 @@ export default function App() {
   const [summarySearch, setSummarySearch] = useState("");
   const [historyScope, setHistoryScope] = useState<{ chatJid: string; senderName: string } | null>(null);
   const [search, setSearch] = useState("");
-  const [chatFilter, setChatFilter] = useState<"active" | "archived" | "muted">("active");
+  const [chatFilter, setChatFilter] = useState<"all" | "unread" | "groups" | "direct" | "muted" | "archived">("all");
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [profileAvatarUrl, setProfileAvatarUrl] = useState<string | null>(null);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
+  const chatLongPressTimer = useRef<number | null>(null);
+  const suppressChatClick = useRef(false);
+  const messageSwipeStart = useRef<{ id: string; x: number; y: number } | null>(null);
+  const [summaryChatLoading, setSummaryChatLoading] = useState<string | null>(null);
+  const [chatSummaryPreview, setChatSummaryPreview] = useState<{ chat: Chat; output: Output; processedChats: number; processedMessages: number } | null>(null);
   const [selectedChatJid, setSelectedChatJid] = useState<string | null>(null);
   const [mobileConversationOpen, setMobileConversationOpen] = useState(false);
   const [selectedChatTab, setSelectedChatTab] = useState<"messages" | "media" | "replies" | "summaries" | "activity" | "rules" | "settings">("messages");
@@ -205,6 +213,22 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!connected) { setProfileAvatarUrl(null); return; }
+    let active = true;
+    void api<{ url: string | null }>("/api/whatsapp/avatar")
+      .then(({ url }) => { if (active) setProfileAvatarUrl(url); })
+      .catch(() => { if (active) setProfileAvatarUrl(null); });
+    return () => { active = false; };
+  }, [connected, activeAccountId, status?.state]);
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const close = (event: PointerEvent) => {
+      if (event.target instanceof Node && !profileMenuRef.current?.contains(event.target)) setProfileMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [profileMenuOpen]);
+  useEffect(() => {
     if (!connected) return;
     let active = true;
     void api<PrivacySettings>("/api/privacy/settings")
@@ -295,16 +319,21 @@ export default function App() {
     await installPrompt.userChoice;
     setInstallPrompt(null);
   };
-  const filteredChats = useMemo(() => chats.filter((c) => {
-    const matchesSearch = `${c.name} ${c.jid}`.toLowerCase().includes(search.toLowerCase());
-    const matchesView = chatFilter === "active" ? !c.isArchived && !c.isMuted
-      : chatFilter === "archived" ? c.isArchived : c.isMuted;
+  const filteredChats = useMemo(() => chats.filter((chat) => {
+    const matchesSearch = `${chat.name} ${chat.jid}`.toLowerCase().includes(search.toLowerCase());
+    const active = !chat.isArchived && !chat.isMuted;
+    const matchesView = chatFilter === "all" ? active
+      : chatFilter === "unread" ? active && chat.unreadCount > 0
+      : chatFilter === "groups" ? active && chat.isGroup
+      : chatFilter === "direct" ? active && !chat.isGroup
+      : chatFilter === "archived" ? chat.isArchived
+      : chat.isMuted;
     return matchesSearch && matchesView;
   }).sort((a, b) => {
     const aTime = a.lastMessageAt ? Date.parse(a.lastMessageAt) || 0 : 0;
     const bTime = b.lastMessageAt ? Date.parse(b.lastMessageAt) || 0 : 0;
-    if (chatFilter === "active" && Boolean(a.unreadCount) !== Boolean(b.unreadCount)) return Number(Boolean(b.unreadCount)) - Number(Boolean(a.unreadCount));
-    if (chatFilter === "active" && a.unreadCount > 0 && b.unreadCount > 0 && aTime === bTime) return b.unreadCount - a.unreadCount;
+    if (chatFilter !== "archived" && chatFilter !== "muted" && Boolean(a.unreadCount) !== Boolean(b.unreadCount)) return Number(Boolean(b.unreadCount)) - Number(Boolean(a.unreadCount));
+    if (a.unreadCount > 0 && b.unreadCount > 0 && aTime === bTime) return b.unreadCount - a.unreadCount;
     return bTime - aTime;
   }), [chats, search, chatFilter]);
   useEffect(() => {
@@ -314,16 +343,6 @@ export default function App() {
     }
   }, [filteredChats, selectedChatJid]);
   const selectedChat = chats.find((chat) => chat.jid === selectedChatJid) ?? null;
-  const unreadChats = filteredChats.filter((chat) => chat.unreadCount > 0);
-  const readGroups = filteredChats.filter((chat) => chat.unreadCount === 0 && chat.isGroup);
-  const readDirectChats = filteredChats.filter((chat) => chat.unreadCount === 0 && !chat.isGroup);
-  const chatSections = (chatFilter === "active" ? [
-    { key: "unread", title: "Unread", icon: <Tray size={17} weight="duotone"/>, chats: unreadChats },
-    { key: "groups", title: "Groups", icon: <UsersThree size={17} weight="duotone"/>, chats: readGroups },
-    { key: "direct", title: "Chats", icon: <ChatsCircle size={17} weight="duotone"/>, chats: readDirectChats }
-  ] : [
-    { key: chatFilter, title: chatFilter === "archived" ? "Archived" : "Muted", icon: chatFilter === "archived" ? <Tray size={17} weight="duotone"/> : <ChatsCircle size={17} weight="duotone"/>, chats: filteredChats }
-  ]).filter((section) => section.chats.length > 0);
   useEffect(() => {
     if (!connected || !selectedChatJid) { setPermissionLoading(false); return; }
     const selected = chats.find((chat) => chat.jid === selectedChatJid);
@@ -342,6 +361,28 @@ export default function App() {
     return [...grouped.entries()];
   }, [summaries]);
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 2600); };
+  const summarizeFromInbox = async (chat: Chat) => {
+    if (summaryChatLoading) return;
+    setSummaryChatLoading(chat.jid);
+    try {
+      const result = await api<{ id: number; processedChats: number; processedMessages: number }>("/api/chats/" + encodeURIComponent(chat.jid) + "/summarize", { method: "POST" });
+      const outputs = await api<Output[]>("/api/outputs?chatJid=" + encodeURIComponent(chat.jid) + "&type=SUMMARY&limit=10");
+      const output = outputs.find((item) => item.id === result.id);
+      if (!output) throw new Error("The summary was created but could not be loaded.");
+      setChatSummaryPreview({ chat, output, processedChats: result.processedChats, processedMessages: result.processedMessages });
+      notify("Summary ready. Choose whether to clear this chat's unread state.");
+    } catch (e) { notify(e instanceof Error ? e.message : "Could not summarise this chat."); }
+    finally { setSummaryChatLoading(null); }
+  };
+  const fetchRecentMessages = async (jid: string) => {
+    const [latest] = await Promise.all([
+      api<ChatMessage[]>("/api/chats/" + encodeURIComponent(jid) + "/messages?limit=200"),
+      refresh()
+    ]);
+    if (selectedChatJid === jid) { conversationScrollPending.current = true; setSelectedMessages(latest); }
+    notify("Fetched " + latest.length + " latest saved messages.");
+  };
+
   const loadPrivacySettings = async () => {
     const settings = await api<PrivacySettings>("/api/privacy/settings");
     setPrivacySettings(settings);
@@ -565,7 +606,31 @@ export default function App() {
       <div className="sidebar-bottom"><div className="privacy-note"><ShieldCheck size={17} /><span>Replies stay drafts until you approve them. Auto-reply is per chat.</span></div><button className="nav-item" onClick={() => { clearConfig(); setKey(""); setConfig(savedConfig()); setConnected(false); }}><LogOut size={16} /> Disconnect dashboard</button></div>
     </aside>
     <main className="main">
-      <header className="topbar"><div><div className="eyebrow">WHATSAPP / CONTROL ROOM</div><h1>{({ drafts: "Draft queue", summaries: "Group summaries", digests: "Daily digests", automations: "Automations", chats: "WhatsApp", history: "Message history", activity: "Activity" } as const)[tab]}</h1></div><div className="top-actions">{accounts.length > 0 && <select className="account-switcher" aria-label="Active WhatsApp account" value={activeAccountId ?? ""} onChange={(event) => { const account = switchAccountProfile(event.target.value); if (!account) return; const next = savedConfig(); setActiveAccountId(account.id); setConfig(next); setBackend(next.backend); setKey(next.key); setStatus(null); setStatusPeople([]); setChats([]); setDailyDigests([]); setSelectedMessages([]); setReplyTarget(null); setSelectedOutputs([]); setSelectedActivity([]); setSelectedRules([]); setError(""); setSelectedChatJid(null); setMobileConversationOpen(false); workspaceHasLoaded.current = false; setWorkspaceLoadFailed(false); setDashboardLoaded(false); void refresh(); }}><option value="" disabled>Choose account</option>{accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select>}{installPrompt && <button className="secondary install-btn" onClick={() => void installApp()}><Download size={14} /> Install</button>}<span className={status?.state === "connected" ? "connection good" : "connection"}><span className="status-dot" /> {status?.state ?? "loading"}</span><button className="icon-btn header-settings-btn" title="Settings" aria-label="Settings" onClick={() => setSettingsOpen(true)}><GearSix size={18} weight="duotone"/></button><button className="icon-btn" title="Refresh" aria-label="Refresh workspace" onClick={() => { setBusy("refresh"); setBusyLabel("Refreshing your WhatsApp workspace…"); void refresh().finally(() => { setBusy(null); setBusyLabel(""); }); }}><RefreshCw size={16} /></button></div></header>
+      <header className="topbar">
+        <div><div className="eyebrow">WHATSAPP / CONTROL ROOM</div><h1>{({ drafts: "Draft queue", summaries: "Group summaries", digests: "Daily digests", automations: "Automations", chats: "WhatsApp", history: "Message history", activity: "Activity" } as const)[tab]}</h1></div>
+        <div className="top-actions">
+          {installPrompt && <button className="secondary install-btn" onClick={() => void installApp()}><Download size={14}/> Install</button>}
+          <span className={status?.state === "connected" ? "connection good" : "connection"}><span className="status-dot"/> {status?.state ?? "loading"}</span>
+          <div className="profile-menu-wrap" ref={profileMenuRef}>
+            <button type="button" className="profile-avatar-button" title="Open account menu" aria-label="Open account menu" aria-expanded={profileMenuOpen} onClick={() => setProfileMenuOpen((open) => !open)}>
+              {profileAvatarUrl ? <img src={profileAvatarUrl} alt="Your WhatsApp profile"/> : <span>{(status?.account?.name || accounts.find((account) => account.id === activeAccountId)?.name || "WA").split(/\s+/).slice(0,2).map((part) => part[0]?.toUpperCase()).join("")}</span>}
+              <i className={status?.state === "connected" ? "profile-online-dot" : "profile-offline-dot"}/>
+            </button>
+            {profileMenuOpen && <div className="profile-menu" role="menu">
+              <div className="profile-menu-identity"><strong>{status?.account?.name || accounts.find((account) => account.id === activeAccountId)?.name || "WhatsApp account"}</strong><small>{status?.account?.phoneNumber ? "+" + status.account.phoneNumber : status?.state ?? "Not connected"}</small></div>
+              <div className="profile-menu-divider"/>
+              <button role="menuitem" onClick={() => { setProfileMenuOpen(false); setAccountManagerOpen(true); }}><Smartphone size={16}/> Accounts & devices</button>
+              <button role="menuitem" onClick={() => { setProfileMenuOpen(false); setSettingsOpen(true); }}><Settings2 size={16}/> Settings</button>
+              <button role="menuitem" onClick={() => { setProfileMenuOpen(false); void openPrivacySettings(); }}><ShieldCheck size={16}/> Privacy</button>
+              <button role="menuitem" onClick={() => { setProfileMenuOpen(false); setDevicesOpen(true); }}><Smartphone size={16}/> Connected devices</button>
+              <button role="menuitem" onClick={() => { setProfileMenuOpen(false); setSystemOpen(true); }}><ActivityIcon size={16}/> System status</button>
+              <button role="menuitem" onClick={() => { setProfileMenuOpen(false); setBusy("refresh"); setBusyLabel("Refreshing your WhatsApp workspace…"); void refresh().finally(() => { setBusy(null); setBusyLabel(""); }); }}><RefreshCw size={16}/> Refresh workspace</button>
+              <div className="profile-menu-divider"/>
+              <button className="profile-menu-danger" role="menuitem" onClick={() => { setProfileMenuOpen(false); clearConfig(); setKey(""); setConfig(savedConfig()); setConnected(false); }}><LogOut size={16}/> Disconnect dashboard</button>
+            </div>}
+          </div>
+        </div>
+      </header>
       {!isOnline && <div className="offline-banner" role="status"><Wifi size={14}/> Offline — your WhatsApp data cannot refresh. Messages will not be queued or sent until you reconnect.</div>}
       {busy && <div className="request-progress" role="status" aria-live="polite"><div className="request-progress-track"><span/></div><span>{busyLabel || "Working…"}</span></div>}
       {!dashboardLoaded && <div className="request-progress" role="status"><div className="request-progress-track"><span/></div><span>Connecting to your WhatsApp workspace…</span></div>}
@@ -594,6 +659,14 @@ export default function App() {
         </div>}
       </section>
       {error && <div className="error-banner"><CircleHelp size={16} /> {error}<button onClick={() => setError("")}><X size={15} /></button></div>}
+      {chatSummaryPreview && <div className="chat-summary-overlay" role="presentation" onClick={() => setChatSummaryPreview(null)}>
+        <section className="chat-summary-dialog" role="dialog" aria-modal="true" aria-labelledby="chat-summary-title" onClick={(event) => event.stopPropagation()}>
+          <div className="chat-summary-dialog-head"><div><div className="eyebrow">CHAT RECAP</div><h2 id="chat-summary-title">{chatSummaryPreview.chat.name}</h2><p>{chatSummaryPreview.processedChats} chat processed · {chatSummaryPreview.processedMessages} messages included</p></div><button className="icon-btn" aria-label="Close summary" onClick={() => setChatSummaryPreview(null)}><X size={18}/></button></div>
+          <div className="chat-summary-dialog-content"><SummaryContent content={chatSummaryPreview.output.content} chatJid={chatSummaryPreview.chat.jid} onPersonClick={(name) => { setHistoryScope({ chatJid: chatSummaryPreview.chat.jid, senderName: name }); setHistorySearch(""); setTab("history"); setChatSummaryPreview(null); void api<MessageRecord[]>("/api/messages?chatJid=" + encodeURIComponent(chatSummaryPreview.chat.jid) + "&sender=" + encodeURIComponent(name) + "&limit=200").then(setMessageHistory).catch((e) => setError(e instanceof Error ? e.message : "Could not load participant messages")); }}/></div>
+          <div className="chat-summary-decision"><p>Was this recap enough to catch you up?</p><div><button className="secondary" onClick={() => setChatSummaryPreview(null)}>Leave chat unread</button><button className="primary" onClick={() => { const jid = chatSummaryPreview.chat.jid; void api("/api/chats/" + encodeURIComponent(jid) + "/read", { method: "POST" }).then(() => { setChats((current) => current.map((item) => item.jid === jid ? { ...item, unreadCount: 0 } : item)); setChatSummaryPreview(null); notify("Chat marked as viewed."); }).catch((e) => notify(e instanceof Error ? e.message : "Could not mark chat as viewed.")); }}><Check size={15}/> Mark as viewed</button></div></div>
+        </section>
+      </div>}
+
       {tab === "drafts" && <section className="content"><div className="section-head"><div><div className="eyebrow">NEEDS YOUR APPROVAL</div><h2>Suggested replies <span className="count">{drafts.length}</span></h2><p>AI suggestions are never sent from this queue without your approval.</p></div></div>
         {drafts.length === 0 ? <Empty icon={<Sparkles />} title="Nothing waiting" body="New incoming messages will appear here as editable reply drafts." /> : <div className="draft-list">{drafts.map((item) => <DraftCard key={item.id} item={item} busy={busy === `draft-${item.id}`} onSend={(content) => run(`draft-${item.id}`, async () => { await api(`/api/outputs/${item.id}/send`, { method: "POST", body: JSON.stringify({ editedContent: content }) }); notify("Reply sent."); })} onRegenerate={() => run(`draft-${item.id}`, async () => { await api(`/api/outputs/${item.id}/regenerate`, { method: "POST" }); notify("Draft regenerated."); })} onDismiss={() => run(`draft-${item.id}`, async () => { await api(`/api/outputs/${item.id}/dismiss`, { method: "POST" }); notify("Draft dismissed."); })} />)}</div>}
       </section>}
@@ -601,27 +674,32 @@ export default function App() {
         {summaries.length === 0 ? <Empty icon={<FileText />} title="No summaries yet" body="Group summaries appear when a group reaches its threshold or you request one." /> : <div className="summary-list">{summaryGroups.map(([name, items]) => <section className="summary-group" key={name}><div className="summary-group-title">{name}<span>{items.length} {items.length === 1 ? "summary" : "summaries"}</span></div>{items.map((item) => <article className="summary-card" key={item.id}><div className="summary-top"><div><span className="tag">GROUP SUMMARY</span><h3>{item.chatName}</h3></div><time>{fmt(item.createdAt)}</time></div><SummaryContent content={item.content} chatJid={item.chatJid} onPersonClick={(name) => { setHistoryScope({ chatJid: item.chatJid, senderName: name }); setHistorySearch(""); setTab("history"); void api<MessageRecord[]>("/api/messages?chatJid=" + encodeURIComponent(item.chatJid) + "&sender=" + encodeURIComponent(name) + "&limit=200").then(setMessageHistory).catch((e) => setError(e instanceof Error ? e.message : "Could not load participant messages")); }} /><div className="summary-foot"><span>{item.model ?? "AI summary"}</span><button className="text-btn" onClick={() => void navigator.clipboard.writeText(item.content)}><FileText size={14} /> Copy summary</button></div></article>)}</section>)}</div>}
       </section>}
       {tab === "digests" && <section className="content"><div className="section-head"><div><div className="eyebrow">ONE REPORT · SELECTED GROUPS</div><h2>Daily digests</h2><p>One consolidated report across the groups marked Digest on in Chats & rules. The scheduled report uses the last 24 hours.</p></div></div>
-        {dailyDigests.length === 0 ? <Empty icon={<FileText />} title="No daily digests yet" body="Enable Digest on for the groups you want included. The next scheduled daily run will create one combined report." /> : <div className="digest-list">{dailyDigests.map((digest) => <article className="digest-card" key={digest.id}><div className="summary-top"><div><span className="tag">CONSOLIDATED DAILY REPORT</span><h3>{digest.reportDate}</h3></div><time>{fmt(digest.createdAt)}</time></div><div className="digest-groups">{digest.groupNames.map((name) => <span key={name}>{name}</span>)}</div><div className="summary-body">{digest.content}</div><div className="summary-foot"><span>{digest.groupNames.length} groups · Africa/Lagos</span><button className="text-btn" onClick={() => void navigator.clipboard.writeText(digest.content)}><FileText size={14}/> Copy report</button></div></article>)}</div>}
+        {dailyDigests.length === 0 ? <Empty icon={<FileText />} title="No daily digests yet" body="Enable Digest on for the groups you want included. The next scheduled daily run will create one combined report." /> : <div className="digest-list">{dailyDigests.map((digest) => <article className="digest-card" key={digest.id}><div className="summary-top"><div><span className="tag">CONSOLIDATED DAILY REPORT</span><h3>{digest.reportDate}</h3></div><time>{fmt(digest.createdAt)}</time></div><div className="digest-groups">{digest.groupNames.map((name) => <span key={name}>{name}</span>)}</div><div className="summary-body">{digest.content}</div><div className="summary-foot"><span>{digest.groupNames.length} chats processed · Africa/Lagos</span><button className="text-btn" onClick={() => void navigator.clipboard.writeText(digest.content)}><FileText size={14}/> Copy report</button></div></article>)}</div>}
       </section>}
       {tab === "automations" && <AutomationCenter chats={chats} timeFormat={timeFormat} />}
       {tab === "chats" && <section className="content chat-content"><div className="section-head"><div><div className="eyebrow">YOUR WHATSAPP</div><h2>Chats</h2><p>Pick a person or group to open its messages and tools. Nothing from different conversations is mixed together.</p></div></div>
         <div className="search-box"><Search size={16} /><input placeholder="Search names or numbers..." value={search} onChange={(e) => setSearch(e.target.value)} /></div>
-        <div className="chat-filters" role="tablist" aria-label="Chat visibility">
-          <button className={chatFilter === "active" ? "selected" : ""} onClick={() => setChatFilter("active")}>Chats <span>{chats.filter((c) => !c.isArchived && !c.isMuted).length}</span></button>
-          <button className={chatFilter === "archived" ? "selected" : ""} onClick={() => setChatFilter("archived")}>Archived <span>{chats.filter((c) => c.isArchived).length}</span></button>
+        <div className="chat-filters" role="tablist" aria-label="Chat folders">
+          <button className={chatFilter === "all" ? "selected" : ""} onClick={() => setChatFilter("all")}>All <span>{chats.filter((c) => !c.isArchived && !c.isMuted).length}</span></button>
+          <button className={chatFilter === "unread" ? "selected" : ""} onClick={() => setChatFilter("unread")}>Unread <span>{chats.filter((c) => !c.isArchived && !c.isMuted && c.unreadCount > 0).length}</span></button>
+          <button className={chatFilter === "groups" ? "selected" : ""} onClick={() => setChatFilter("groups")}>Groups <span>{chats.filter((c) => !c.isArchived && !c.isMuted && c.isGroup).length}</span></button>
+          <button className={chatFilter === "direct" ? "selected" : ""} onClick={() => setChatFilter("direct")}>Chats <span>{chats.filter((c) => !c.isArchived && !c.isMuted && !c.isGroup).length}</span></button>
           <button className={chatFilter === "muted" ? "selected" : ""} onClick={() => setChatFilter("muted")}>Muted <span>{chats.filter((c) => c.isMuted).length}</span></button>
+          <button className={chatFilter === "archived" ? "selected" : ""} onClick={() => setChatFilter("archived")}>Archived <span>{chats.filter((c) => c.isArchived).length}</span></button>
         </div>
         <div className={mobileConversationOpen ? "chat-workspace conversation-open" : "chat-workspace"}>
           <div className="chat-list chat-list-pane">
-            {!filteredChats.length ? <Empty icon={<MessageCircle/>} title="No chats here" body="Try another filter or search."/> : chatSections.map((section) => <section className="chat-list-section" key={section.key}>
-              <h3 className={section.key === "unread" ? "chat-list-section-title unread-section-title" : "chat-list-section-title"}>{section.icon}<span>{section.title}</span><b>{section.chats.length}</b></h3>
-              {section.chats.map((chat) => <button type="button" className={["chat-list-item", selectedChatJid === chat.jid ? "selected-chat" : "", chat.unreadCount > 0 ? "unread-chat" : ""].filter(Boolean).join(" ")} key={chat.jid}
-                onClick={() => { setSelectedChatJid(chat.jid); setSelectedChatTab("messages"); setMessageSearch(""); setComposer(""); conversationScrollPending.current = true; setSelectedMessages([]); setSelectedOutputs([]); setSelectedActivity([]); setSelectedRules([]); setConversationLoading(true); setReplyTarget(null); setQuoteReplyEnabled(true); setMessageMenuId(null); setPromptDraft(chat.customPrompt ?? ""); setThresholdDraft(String(chat.autoSummaryThreshold)); setMobileConversationOpen(true); }}>
-                <span className={chat.isGroup ? "chat-avatar group" : "chat-avatar"}>{avatarUrls[chat.jid] ? <img src={avatarUrls[chat.jid]} alt="" /> : chat.isGroup ? <UsersThree size={19} weight="duotone"/> : <ChatsCircle size={19} weight="duotone"/>}</span>
-                <span className="chat-list-copy"><strong>{chat.name}</strong><small>{chat.lastMessageFromMe ? "You: " : chat.isGroup && chat.lastMessageSenderName ? `${chat.lastMessageSenderName}: ` : ""}{chat.lastMessagePreview || (chat.isGroup ? "Group conversation" : "No messages yet")}</small></span>
-                <span className="chat-list-meta">{chat.lastMessageAt && <time>{fmt(chat.lastMessageAt)}</time>}{chat.unreadCount > 0 && <b className="unread-badge" aria-label={chat.unreadCount + " unread messages"}>{chat.unreadCount > 99 ? "99+" : chat.unreadCount}</b>}</span>
-              </button>)}
-            </section>)}
+            {!filteredChats.length ? <Empty icon={<MessageCircle/>} title="No chats here" body="Try another folder or search."/> : filteredChats.map((chat) => <button type="button" title="Hold a chat to summarise it" className={["chat-list-item", selectedChatJid === chat.jid ? "selected-chat" : "", chat.unreadCount > 0 ? "unread-chat" : ""].filter(Boolean).join(" ")} key={chat.jid}
+              onContextMenu={(event) => { event.preventDefault(); void summarizeFromInbox(chat); }}
+              onTouchStart={() => { if (chatLongPressTimer.current) window.clearTimeout(chatLongPressTimer.current); suppressChatClick.current = false; chatLongPressTimer.current = window.setTimeout(() => { suppressChatClick.current = true; void summarizeFromInbox(chat); }, 620); }}
+              onTouchEnd={() => { if (chatLongPressTimer.current) window.clearTimeout(chatLongPressTimer.current); }}
+              onTouchMove={() => { if (chatLongPressTimer.current) window.clearTimeout(chatLongPressTimer.current); }}
+              onTouchCancel={() => { if (chatLongPressTimer.current) window.clearTimeout(chatLongPressTimer.current); }}
+              onClick={() => { if (suppressChatClick.current) { suppressChatClick.current = false; return; } setSelectedChatJid(chat.jid); setSelectedChatTab("messages"); setMessageSearch(""); setComposer(""); conversationScrollPending.current = true; setSelectedMessages([]); setSelectedOutputs([]); setSelectedActivity([]); setSelectedRules([]); setConversationLoading(true); setReplyTarget(null); setQuoteReplyEnabled(true); setMessageMenuId(null); setPromptDraft(chat.customPrompt ?? ""); setThresholdDraft(String(chat.autoSummaryThreshold)); setMobileConversationOpen(true); }}>
+              <span className={chat.isGroup ? "chat-avatar group" : "chat-avatar"}>{avatarUrls[chat.jid] ? <img src={avatarUrls[chat.jid]} alt=""/> : chat.isGroup ? <UsersThree size={19} weight="duotone"/> : <ChatsCircle size={19} weight="duotone"/>}</span>
+              <span className="chat-list-copy"><strong>{chat.name}</strong><small>{chat.lastMessageFromMe ? "You: " : chat.isGroup && chat.lastMessageSenderName ? `${chat.lastMessageSenderName}: ` : ""}{chat.lastMessagePreview || (chat.isGroup ? "Group conversation" : "No messages yet")}</small></span>
+              <span className="chat-list-meta">{chat.lastMessageAt && <time>{fmt(chat.lastMessageAt)}</time>}{summaryChatLoading === chat.jid ? <LoaderCircle className="spin" size={15}/> : chat.unreadCount > 0 && <b className="unread-badge" aria-label={chat.unreadCount + " unread messages"}>{chat.unreadCount > 99 ? "99+" : chat.unreadCount}</b>}</span>
+            </button>)}
           </div>
           {selectedChat ? <section key={selectedChat.jid} className="chat-conversation-pane">
             <div className="conversation-toolbar">
@@ -635,7 +713,7 @@ export default function App() {
               <button className="icon-btn" title="Conversation settings" onClick={() => setSelectedChatTab("settings")}><Settings2 size={17}/></button>
             </div>
             <div className="conversation-tabs">
-              {(selectedChat.isGroup ? ["messages", "media", "summaries", "activity", "settings"] as const : ["messages", "media", "replies", "activity", "rules", "settings"] as const).map((panel) =>
+              {(selectedChat.isGroup ? ["messages", "media", "summaries", "activity", "settings"] as const : ["messages", "media", "summaries", "replies", "activity", "rules", "settings"] as const).map((panel) =>
                 <button key={panel} className={selectedChatTab === panel ? "active" : ""} onClick={() => setSelectedChatTab(panel)}>{panel}</button>
               )}
               </div>
@@ -644,15 +722,16 @@ export default function App() {
               {selectedChatTab === "messages" && <div className="chat-message-panel">
                 <div className="chat-message-tools"><div className="search-box"><Search size={15}/><input ref={messageSearchRef} value={messageSearch} onChange={(e) => setMessageSearch(e.target.value)} placeholder="Search this conversation..."/></div>
                   <button className="quiet-btn small-btn" disabled={savedOlderLoading || !!busy || !!messageSearch.trim() || selectedMessages.length < 1} onClick={() => void loadSavedOlderMessages()}><HistoryIcon size={14}/>{savedOlderLoading ? "Loading saved…" : "Show saved earlier"}</button>
+                  <button className="quiet-btn small-btn" disabled={!!busy || !isOnline} onClick={() => void run(`recent-${selectedChat.jid}`, () => fetchRecentMessages(selectedChat.jid))}><RefreshCw size={14}/> Fetch recent messages</button>
                   <button className="quiet-btn small-btn" disabled={!!busy} onClick={() => void run(`history-${selectedChat.jid}`, async () => { const result = await api<{requested:number}>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/history`, {method:"POST",body:JSON.stringify({count:50})}); notify(`Asked WhatsApp for up to ${result.requested} older messages.`); window.setTimeout(() => { if (selectedChatJid === selectedChat.jid) void api<ChatMessage[]>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/messages?limit=200`).then(setSelectedMessages); }, 4500); })}><HistoryIcon size={14}/> Load older</button>
                 </div>
                 {selectedMessages.length ? <div className="conversation-messages">{selectedMessages.slice().reverse().map((message) =>
                   <article className={message.fromMe ? "conversation-bubble mine" : "conversation-bubble"} key={message.id}
                   onContextMenu={(event) => { event.preventDefault(); setMessageMenuId(message.id); }}
-                  onTouchStart={() => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); messageMenuTimer.current = window.setTimeout(() => setMessageMenuId(message.id), 520); }}
-                  onTouchEnd={() => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); }}
-                  onTouchMove={() => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); }}
-                  onTouchCancel={() => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); }}>
+                  onTouchStart={(event) => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); const touch = event.touches[0]; messageSwipeStart.current = { id: message.id, x: touch.clientX, y: touch.clientY }; messageMenuTimer.current = window.setTimeout(() => setMessageMenuId(message.id), 520); }}
+                  onTouchEnd={(event) => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); const start = messageSwipeStart.current; const touch = event.changedTouches[0]; messageSwipeStart.current = null; if (start?.id === message.id && touch.clientX - start.x > 58 && Math.abs(touch.clientY - start.y) < 42 && selectedChat.canSend) { setReplyTarget(message); setQuoteReplyEnabled(true); setMessageMenuId(null); } }}
+                  onTouchMove={(event) => { const start = messageSwipeStart.current; const touch = event.touches[0]; if (start && (Math.abs(touch.clientX - start.x) > 12 || Math.abs(touch.clientY - start.y) > 12) && messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); }}
+                  onTouchCancel={() => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); messageSwipeStart.current = null; }}>
                   <div className="message-hover-actions" onClick={(event) => event.stopPropagation()}>
                     <button type="button" title="React with a heart" aria-label="React with a heart" onClick={() => void reactToMessage(message, "❤️")}>❤️</button>
                     {selectedChat.canSend && <button type="button" title="Reply" aria-label="Reply to message" onClick={() => { setReplyTarget(message); setQuoteReplyEnabled(true); setMessageMenuId(null); }}><Reply size={14}/></button>}
@@ -698,12 +777,12 @@ export default function App() {
                     onDismiss={() => void run(`draft-${item.id}`, async () => { await api(`/api/outputs/${item.id}/dismiss`, {method:"POST"}); setSelectedOutputs((current) => current.filter((output) => output.id !== item.id)); notify("Suggestion dismissed."); })}
                   />
                 )}</div> : <Empty icon={<MessageSquareText/>} title="No reply suggestions" body="Suggestions are created only for messages sent to you, never for messages you sent." />)}
-              {selectedChatTab === "summaries" && selectedChat.isGroup && <div className="conversation-results">
-                <div className="conversation-action-row"><div><strong>Group summaries</strong><small>Only this group's messages are included.</small></div><button className="primary" disabled={!!busy || selectedChat.isMuted} onClick={() => void run(`sum-${selectedChat.jid}`, async () => { await api(`/api/chats/${encodeURIComponent(selectedChat.jid)}/summarize`, {method:"POST"}); const outputs = await api<Output[]>(`/api/outputs?chatJid=${encodeURIComponent(selectedChat.jid)}&limit=100`); setSelectedOutputs(outputs); notify("Summary created."); })}><FileText size={14}/> Summarize now</button></div>
-                {groupInsights && <section className="group-insights"><div className="group-insights-head"><strong>Last 7 days</strong><span>{groupInsights.totalMessages} messages · {groupInsights.unsummarizedMessages} not yet summarized</span></div><div className="group-insights-people">{groupInsights.participants.map((person) => <div key={person.name}><span>{person.name}</span><b>{person.messageCount}</b></div>)}</div><div className="group-insights-days">{groupInsights.dailyActivity.map((day) => <span key={day.day}><b>{day.message_count}</b><small>{day.day.slice(5)}</small></span>)}</div></section>}
+              {selectedChatTab === "summaries" && <div className="conversation-results">
+                <div className="conversation-action-row"><div><strong>Conversation summary</strong><small>Only messages from this chat are included.</small></div><button className="primary" disabled={!!busy || selectedChat.isMuted} onClick={() => void run("sum-" + selectedChat.jid, async () => { const result = await api<{id:number;processedChats:number;processedMessages:number}>("/api/chats/" + encodeURIComponent(selectedChat.jid) + "/summarize", {method:"POST"}); const outputs = await api<Output[]>("/api/outputs?chatJid=" + encodeURIComponent(selectedChat.jid) + "&type=SUMMARY&limit=100"); setSelectedOutputs(outputs); notify("Summary created from " + result.processedMessages + " messages."); })}><Sparkles size={14}/> Summarise now</button></div>
+                {selectedChat.isGroup && groupInsights && <section className="group-insights"><div className="group-insights-head"><strong>Last 7 days</strong><span>{groupInsights.totalMessages} messages · {groupInsights.unsummarizedMessages} not yet summarised</span></div><div className="group-insights-people">{groupInsights.participants.map((person) => <div key={person.name}><span>{person.name}</span><b>{person.messageCount}</b></div>)}</div><div className="group-insights-days">{groupInsights.dailyActivity.map((day) => <span key={day.day}><b>{day.message_count}</b><small>{day.day.slice(5)}</small></span>)}</div></section>}
                 {selectedOutputs.filter((item) => item.type === "SUMMARY").length ? selectedOutputs.filter((item) => item.type === "SUMMARY").map((item) =>
-                  <article className="summary-card" key={item.id}><div className="summary-top"><span className="tag">SUMMARY</span><time>{fmt(item.createdAt)}</time></div><SummaryContent content={item.content} chatJid={item.chatJid} onPersonClick={(name) => { setSelectedChatTab("messages"); setMessageSearch(name); }}/></article>
-                ) : <Empty icon={<FileText/>} title="No summaries yet" body="Summaries for this group will appear here. Use Summarize now when you want a recap."/>}
+                  <article className="summary-card" key={item.id}><div className="summary-top"><span className="tag">SUMMARY · 1 CHAT</span><time>{fmt(item.createdAt)}</time></div><SummaryContent content={item.content} chatJid={item.chatJid} onPersonClick={(name) => { setSelectedChatTab("messages"); setMessageSearch(name); }}/></article>
+                ) : <Empty icon={<FileText/>} title="No summaries yet" body="Summaries for this conversation will appear here. Use Summarise now when you want a recap."/>}
               </div>}
               {selectedChatTab === "activity" && (selectedActivity.length ? <div className="activity-list">{selectedActivity.map((event) => <article className="activity-row" key={event.id}><div className="activity-symbol"><ActivityIcon size={15}/></div><div className="activity-info"><strong>{event.action.replaceAll("_", " ")}</strong><small>{event.detail ?? event.provider ?? "Activity"}</small></div><time>{fmt(event.createdAt)}</time></article>)}</div> : <Empty icon={<ActivityIcon/>} title="No activity yet" body="Events for this conversation will appear here." />)}
               {selectedChatTab === "rules" && !selectedChat.isGroup && (selectedRules.length ? <div className="automation-rows">{selectedRules.map((rule) => <article className="automation-row" key={rule.id}><div className="automation-row-main"><strong>{rule.name}</strong><p>Keyword: {rule.triggerKeyword}</p><small>{rule.responseText}</small></div><span className={rule.enabled ? "rule-enabled" : "rule-paused"}>{rule.enabled ? "Enabled" : "Paused"}</span></article>)}</div> : <Empty icon={<Settings2/>} title="No rules for this chat" body="Create a keyword rule from Automations." />)}
