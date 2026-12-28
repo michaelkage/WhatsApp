@@ -278,3 +278,16 @@ The inbound message worker claims jobs with PostgreSQL row locks and renews each
 Database migrations run on one dedicated PostgreSQL connection and acquire a PostgreSQL advisory lock before inspecting or applying migration files. This serializes schema changes when more than one backend instance starts during a restart or scale event. Each migration and its `schema_migrations` ledger entry are committed in the same transaction; a failed migration is rolled back and the lock is released with the connection.
 
 Migration filenames use the format `NNNN_description.sql` and are applied in deterministic filename order. Existing migration filenames are immutable once applied: add a new migration instead of editing or renaming an applied migration.
+
+## Delivery, media, search and automation safeguards
+
+Outbound sends use a durable idempotency ledger. A request is not marked confirmed unless Baileys returns a WhatsApp message ID; missing acknowledgements, interrupted sends and local-history persistence failures stay in an uncertain state that requires the operator to check WhatsApp before attempting another send. The service validates message size and source before creating a delivery record.
+
+The media viewer supports fullscreen image, sticker and video browsing, including navigation between supported media items in a conversation. Media is still fetched on demand with bounded concurrent downloads and per-type size limits; original media is not retained in the browser cache.
+
+Message archive search runs against the database rather than only filtering the currently loaded page. Searches across message text, sender and chat name use PostgreSQL trigram similarity to rank likely matches, while ordinary archive browsing remains newest-first.
+
+AI requests now have explicit context/token limits and all provider responses pass through a shared output boundary that rejects empty or oversized text and normalizes line endings. The configured provider retry/fallback policy and cancellation deadlines remain in place. Chat-specific drafting preferences are length-bounded.
+
+Automation rule runs reserve the unique rule/message pair before creating a draft. This prevents duplicate drafts when the same incoming message is processed concurrently by more than one worker, including rules without a cooldown. Cooldown skips remain recorded in the rule-run history.
+
