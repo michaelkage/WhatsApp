@@ -512,7 +512,7 @@ export default function App() {
     if (!window.confirm("Sign out every other dashboard device? This device will stay signed in.")) return;
     try {
       const result = await api<{ success: boolean; revoked: number }>("/api/auth/sessions/others", { method: "DELETE" });
-      setDeviceSessions((current) => current.filter((session) => session.id === getCurrentSessionId()));
+      await loadDeviceSessions();
       notify(`Signed out ${result.revoked} other device${result.revoked === 1 ? "" : "s"}.`);
     } catch (error) { setError(error instanceof Error ? error.message : "Could not sign out other devices."); }
   };
