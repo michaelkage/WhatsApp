@@ -1,8 +1,9 @@
-/** Advance to the next future recurrence, skipping missed slots after an outage. */
-export function nextScheduledOccurrence(previous: Date, recurrence: string, after = new Date()): Date {
+/** Advance a recurring schedule while preserving its original calendar-day anchor. */
+export function nextScheduledOccurrence(previous: Date, recurrence: string, after = new Date(), anchorDay = previous.getUTCDate()): Date {
+  if (!Number.isFinite(previous.getTime()) || !Number.isFinite(after.getTime())) throw new Error("Invalid recurrence date.");
   if (!["DAILY", "WEEKLY", "MONTHLY"].includes(recurrence)) throw new Error("Unsupported recurrence.");
+  if (!Number.isInteger(anchorDay) || anchorDay < 1 || anchorDay > 31) throw new Error("Invalid recurrence anchor day.");
   const next = new Date(previous);
-  const anchorDay = previous.getUTCDate();
   let guard = 0;
   do {
     if (recurrence === "DAILY") next.setUTCDate(next.getUTCDate() + 1);
