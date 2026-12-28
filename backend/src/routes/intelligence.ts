@@ -327,4 +327,3 @@ export async function registerIntelligenceRoutes(app: FastifyInstance): Promise<
     return { success: true, summaries, pruned };
   });
 }
-}
