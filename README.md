@@ -291,3 +291,14 @@ AI requests now have explicit context/token limits and all provider responses pa
 
 Automation rule runs reserve the unique rule/message pair before creating a draft. This prevents duplicate drafts when the same incoming message is processed concurrently by more than one worker, including rules without a cooldown. Cooldown skips remain recorded in the rule-run history.
 
+
+
+## Scheduling, security and data lifecycle hardening
+
+Monthly recurring messages retain their original calendar-day anchor. A message scheduled for the 31st therefore moves to the last valid day in shorter months and returns to the 31st when possible, rather than drifting permanently to the 28th. The anchor is stored with the schedule and survives edits and backend restarts.
+
+Connected dashboard devices can be revoked individually or signed out in one action while keeping the current device active. Session tokens remain hashed in PostgreSQL and expire after 30 days of inactivity.
+
+Message-retention cleanup runs transactionally across the message and its message-scoped reactions, AI outputs and activity records. This prevents related private content from lingering after its source message has expired.
+
+The System status panel reports scheduled-message states and highlights processing jobs whose leases have become stale, alongside existing queue and outbound-delivery diagnostics. Archive search results are rendered directly from the database's ranked results, with a quick clear-search action.
