@@ -185,7 +185,7 @@ export function getCurrentSessionId(): string | null {
   const id = getActiveAccountId();
   return id ? localStorage.getItem(sessionIdStorageKey(id)) : null;
 }
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const method = (init.method ?? "GET").toUpperCase();
   if (method !== "GET" && typeof navigator !== "undefined" && !navigator.onLine) {
     throw new Error("You're offline. Nothing was sent or queued.");
@@ -211,15 +211,24 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     window.dispatchEvent(new Event("wa-auth-established"));
   }
   const response = await fetch(`${config.backend}${path}`, {
-    ...init, headers: { ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}), Authorization: `Bearer ${token}`, ...init.headers }
+    ...init,
+    headers: {
+      ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...init.headers,
+      Authorization: `Bearer ${token}`
+    }
   });
-  const payload = await response.json().catch(() => ({}));
   if (response.status === 401) {
     localStorage.removeItem(tokenStorageKey(accountId));
     localStorage.removeItem(sessionIdStorageKey(accountId));
     window.dispatchEvent(new Event("wa-auth-expired"));
     throw new Error("This device session is no longer valid. Reconnect this account with its backend API key.");
   }
+  return response;
+}
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await apiFetch(path, init);
+  const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.error ?? `Request failed (${response.status})`);
   return payload as T;
 }
