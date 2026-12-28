@@ -6,7 +6,7 @@ import { db, pool } from "../db/index.js";
 import { accountSettings, aiActivity, aiOutputs, automationRuleRuns, automationRules, chats, dailyDigests, messageJobs, messages, outboundMessages, scheduledMessages, statusWatchers } from "../db/schema.js";
 import { draftReply, draftReplyDetailed } from "../ai/drafter.js";
 import { generateAIText } from "../ai/runner.js";
-import { summarizeEligibleGroups, summarizeGroup } from "../ai/summarizer.js";
+import { summarizeEligibleGroups, summarizeChat } from "../ai/summarizer.js";
 import { areReadReceiptsEnabled, clearStatusWatcherContacts, getGroupSendPermission, getSocket, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, setReadReceiptsEnabled, setStatusWatcherContact, setStatusWatcherEnabled, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
 import { refreshGroupParticipantNames } from "../whatsapp/processor.js";
@@ -146,6 +146,18 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     return { success: true, id: job.id };
   });
   app.get("/api/whatsapp/status", async () => getWhatsAppStatus());
+  app.get("/api/whatsapp/avatar", async (_request, reply) => {
+    const current = getSocket();
+    const ownId = current?.user?.id;
+    if (!current || !ownId) return { url: null };
+    try {
+      const url = await current.profilePictureUrl(ownId, "image");
+      reply.header("Cache-Control", "private, max-age=300");
+      return { url: url ?? null };
+    } catch {
+      return { url: null };
+    }
+  });
   app.get("/api/privacy/settings", async () => {
     const [[settings], watched] = await Promise.all([
       db.select().from(accountSettings).limit(1),
@@ -598,15 +610,14 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.post("/api/chats/:jid/summarize", async (request, reply) => {
     const params = jidParams.safeParse(request.params);
     if (!params.success) return reply.code(400).send({ error: "Invalid chat" });
-    const [chat] = await db.select({ isGroup: chats.isGroup, isMuted: chats.isMuted })
+    const [chat] = await db.select({ isMuted: chats.isMuted })
       .from(chats).where(eq(chats.jid, params.data.jid)).limit(1);
     if (!chat) return reply.code(404).send({ error: "Chat not found" });
-    if (!chat.isGroup) return reply.code(400).send({ error: "Only group chats can be summarized." });
     if (chat.isMuted) return reply.code(409).send({ error: "This chat is muted. Unmute it to generate a summary." });
     try {
-      const id = await summarizeGroup(params.data.jid, "manual", 1);
-      if (!id) return reply.code(409).send({ error: "No unsummarized group messages are available" });
-      return { id };
+      const result = await summarizeChat(params.data.jid, "manual", 1);
+      if (!result) return reply.code(409).send({ error: "No unsummarized messages are available" });
+      return { id: result.id, processedChats: 1, processedMessages: result.processedMessages };
     } catch (error) { request.log.error(error); return reply.code(502).send({ error: "Summary generation failed" }); }
   });
   app.get("/api/chats/:jid/insights", async (request, reply) => {
