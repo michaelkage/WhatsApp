@@ -121,6 +121,7 @@ All endpoints except `GET /health`, `GET /health/ready` and the cron endpoints r
 - `GET /api/operations/outbound/uncertain` (outbound sends whose WhatsApp delivery result needs manual confirmation)
 - `POST /api/operations/queue/:id/retry` (retry a retained failed ingestion job)
 - `GET /api/whatsapp/status`
+- `GET /api/whatsapp/avatar` (on-demand profile picture for the linked WhatsApp account)
 - `GET /api/privacy/settings` / `PATCH /api/privacy/settings` (status-view master switch, automatic read receipts and message retention)
 - `GET /api/status-watchers` / `PATCH /api/status-watchers/:jid` (selected direct-contact status allowlist)
 - `GET /api/chats/:jid/permissions` (refresh group send permission and participant names)
