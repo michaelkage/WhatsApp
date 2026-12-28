@@ -79,7 +79,11 @@ export async function registerAutomationRoutes(app: FastifyInstance): Promise<vo
       ...(body.data.content !== undefined ? { content: body.data.content } : {}),
       ...(sendAt ? { sendAt } : {}),
       ...(body.data.recurrence !== undefined ? { recurrence: body.data.recurrence === "NONE" ? null : body.data.recurrence } : {}),
-      ...(body.data.sendAt ? { recurrenceDay: body.data.recurrence === "NONE" ? null : sendAt!.getUTCDate() } : {}),
+      ...(body.data.sendAt
+        ? { recurrenceDay: body.data.recurrence === "NONE" ? null : sendAt!.getUTCDate() }
+        : body.data.recurrence && body.data.recurrence !== "NONE"
+          ? { recurrenceDay: sql`EXTRACT(DAY FROM ${scheduledMessages.sendAt})::int` }
+          : {}),
       ...(body.data.recurrence === "NONE" ? { recurrenceDay: null } : {}),
       lastError: null
     };
