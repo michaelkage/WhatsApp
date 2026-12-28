@@ -859,7 +859,7 @@ export default function App() {
                   {selectedChat.isGroup && startsGroup && !message.fromMe && <div className="message-sender">{message.senderName}</div>}
                   {message.quotedMessageId && <button type="button" className={"quoted-message-preview " + (message.quotedFromMe ? "quoted-mine" : "")} onClick={() => void openQuotedMessage(message)} aria-label={"Open quoted message from " + (message.quotedSenderName || "original sender")}><strong>{message.quotedSenderName || "Original message"}</strong><span>{message.quotedContent || "Message"}</span><small>Tap to view original <span aria-hidden="true">↗</span></small></button>}
                   {!message.fromMe && message.readAt && <span className="message-viewed">Viewed</span>}
-                  {message.mediaType && <MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)} viewerItems={mediaViewerItems} viewerUrls={mediaUrls} viewerLoading={mediaLoading} onLoadViewerItem={loadViewerMedia}/>}
+                  {message.mediaType && <MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} viewerItems={mediaViewerItems} viewerUrls={mediaUrls} viewerLoading={mediaLoading} onLoadViewerItem={loadViewerMedia}/>}
                   {message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}
                   <div className="message-footer"><time>{fmt(message.timestamp)}</time>{message.fromMe && <span className={"message-receipt " + (["READ", "PLAYED"].includes(message.receiptStatus ?? "") ? "read" : "")} aria-label={"Message " + (message.receiptStatus ?? "sent").toLowerCase()}>{["READ", "PLAYED"].includes(message.receiptStatus ?? "") || message.receiptStatus === "DELIVERED" ? "✓✓" : "✓"}</span>}</div>
                   {reactions.length > 0 && <div className="message-reactions" aria-label="Message reactions">{reactions.map((reaction) => <span key={reaction.emoji} className={reaction.own ? "message-reaction-chip own" : "message-reaction-chip"} title={reaction.names.join(", ")}><span>{reaction.emoji}</span>{reaction.count > 1 && <small>{reaction.count}</small>}</span>)}</div>}
@@ -1030,7 +1030,7 @@ function VoiceNotePlayer({ src, duration, autoPlay = false }: { src: string; dur
     <button type="button" className="voice-speed" onClick={() => setSpeed((value) => value === 1 ? 1.5 : value === 1.5 ? 2 : 1)} aria-label={"Playback speed " + speed + " times"}>{speed}×</button>
   </div>;
 }
-function MediaPreview({ message, url, loading, onLoad, viewerItems, viewerUrls, viewerLoading, onLoadViewerItem }: { message: ChatMessage; url?: string; loading: boolean; onLoad: () => void; viewerItems: ChatMessage[]; viewerUrls: Record<string, string>; viewerLoading: Record<string, boolean>; onLoadViewerItem: (message: ChatMessage) => void }) {
+function MediaPreview({ message, url, loading, viewerItems, viewerUrls, viewerLoading, onLoadViewerItem }: { message: ChatMessage; url?: string; loading: boolean; viewerItems: ChatMessage[]; viewerUrls: Record<string, string>; viewerLoading: Record<string, boolean>; onLoadViewerItem: (message: ChatMessage) => void }) {
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerIndex, setViewerIndex] = useState(0);
   const [autoPlayRequested, setAutoPlayRequested] = useState(false);
