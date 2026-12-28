@@ -40,6 +40,7 @@ let workerTimer: NodeJS.Timeout | null = null;
 let workerBusy = false;
 let workerDrain: Promise<void> | null = null;
 let lastJobCleanupAt = 0;
+const pendingEnqueueWrites = new Set<Promise<void>>();
 const WORKER_CONCURRENCY = 3;
 const MAX_JOB_PAYLOAD_BYTES = 512 * 1024;
 const MAX_JOB_ATTEMPTS = 5;
@@ -52,8 +53,13 @@ export function enqueueIncomingMessage(message: WAMessage): void {
     console.error("Incoming WhatsApp event exceeded the durable queue payload limit", { messageId: id });
     return;
   }
-  void db.insert(messageJobs).values({ id, payload }).onConflictDoNothing()
-    .catch((error) => console.error("Could not persist incoming WhatsApp event", { messageId: id, error }));
+  const write = db.insert(messageJobs).values({ id, payload }).onConflictDoNothing()
+    .then(() => undefined)
+    .catch((error) => {
+      console.error("Could not persist incoming WhatsApp event", { messageId: id, error });
+    });
+  pendingEnqueueWrites.add(write);
+  void write.finally(() => pendingEnqueueWrites.delete(write));
 }
 
 async function claimMessageJob(): Promise<{ id: string; payload: string; attempts: number } | null> {
@@ -76,6 +82,12 @@ async function claimMessageJob(): Promise<{ id: string; payload: string; attempt
 }
 
 async function processMessageJob(job: { id: string; payload: string; attempts: number }): Promise<void> {
+  const lease = setInterval(() => {
+    void db.update(messageJobs).set({ lockedAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(messageJobs.id, job.id), eq(messageJobs.status, "PROCESSING")))
+      .catch((error) => console.error("Could not renew message job lease", { messageId: job.id, error }));
+  }, 30_000);
+  lease.unref();
   try {
     const message = JSON.parse(job.payload, BufferJSON.reviver) as WAMessage;
     await processIncomingMessage(message);
@@ -94,6 +106,8 @@ async function processMessageJob(job: { id: string; payload: string; attempts: n
       WHERE id = $1
     `, [job.id, terminal ? "FAILED" : "PENDING", delayMs, message.slice(0, 1000)]);
     console.error("Durable WhatsApp message job failed", { messageId: job.id, attempt: job.attempts, terminal, error });
+  } finally {
+    clearInterval(lease);
   }
 }
 
@@ -126,7 +140,7 @@ export async function startMessageWorker(): Promise<void> {
   if (workerTimer) return;
   await pool.query(`
     UPDATE message_jobs SET status = 'PENDING', locked_at = NULL, updated_at = now()
-    WHERE status = 'PROCESSING' AND locked_at < now() - interval '2 minutes'
+    WHERE status = 'PROCESSING' AND locked_at < now() - interval '5 minutes'
   `);
   workerTimer = setInterval(() => {
     void drainMessageJobs().catch((error) => console.error("Message queue poll failed", error));
@@ -138,6 +152,7 @@ export async function startMessageWorker(): Promise<void> {
 export async function stopMessageWorker(): Promise<void> {
   if (workerTimer) clearInterval(workerTimer);
   workerTimer = null;
+  if (pendingEnqueueWrites.size) await Promise.all([...pendingEnqueueWrites]);
   if (workerDrain) await workerDrain;
 }
 export async function refreshGroupParticipantNames(jid: string): Promise<boolean> {
