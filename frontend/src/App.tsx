@@ -1041,6 +1041,10 @@ function MediaPreview({ message, url, loading, onLoad, viewerItems, viewerUrls, 
   const currentViewerItem = viewerItems[viewerIndex] ?? message;
   const currentViewerUrl = viewerUrls[currentViewerItem.id];
   const currentViewerType = currentViewerItem.mediaType ?? "";
+  const openViewer = () => {
+    setViewerIndex(Math.max(0, viewerItems.findIndex((item) => item.id === message.id)));
+    setViewerOpen(true);
+  };
   const moveViewer = (direction: -1 | 1) => {
     if (viewerItems.length < 2) return;
     setViewerIndex((index) => (index + direction + viewerItems.length) % viewerItems.length);
@@ -1059,7 +1063,7 @@ function MediaPreview({ message, url, loading, onLoad, viewerItems, viewerUrls, 
     if (viewerOpen && !currentViewerUrl && !viewerLoading[currentViewerItem.id]) onLoadViewerItem(currentViewerItem);
   }, [viewerOpen, currentViewerItem.id, currentViewerUrl, viewerLoading, onLoadViewerItem]);
   return <div className={"media-preview " + (type === "VOICE_NOTE" ? "voice-note-preview" : "")}>
-    {url && isImage && <button type="button" className="image-view-trigger" onClick={() => { setViewerIndex(Math.max(0, viewerItems.findIndex((item) => item.id === message.id))); setViewerOpen(true); }} aria-label="Open image viewer">
+    {url && isImage && <button type="button" className="image-view-trigger" onClick={openViewer} aria-label="Open image viewer">
       <img className={type === "STICKER" ? "sticker-media" : "image-media"} src={url} alt={type === "STICKER" ? "WhatsApp sticker" : "Shared image"} loading="lazy"/>
       <span className="image-view-hint"><Maximize2 size={14}/> View</span>
     </button>}
@@ -1067,11 +1071,11 @@ function MediaPreview({ message, url, loading, onLoad, viewerItems, viewerUrls, 
     {url && type === "VOICE_NOTE" && <VoiceNotePlayer src={url} duration={message.mediaDuration} autoPlay={autoPlayRequested}/>}
     {url && type === "AUDIO" && <div className="audio-file-card"><Volume2 size={18}/><div><strong>{message.mediaFileName || "Audio message"}</strong><small>{message.mediaDuration ? formatMediaTime(message.mediaDuration) : "Audio file"}</small></div><audio src={url} controls preload="none"/></div>}
     {url && type === "DOCUMENT" && <a className="document-media-link document-media-card" href={url} target="_blank" rel="noreferrer"><FileText size={21}/><span><strong>{message.mediaFileName || "Shared document"}</strong><small>Open document in a new tab</small></span><Download size={15}/></a>}
-    {!url && message.mediaThumbnail && (type === "IMAGE" || type === "VIDEO") && <button type="button" className="media-thumb-trigger" onClick={onLoad} disabled={loading} aria-label={label}>
+    {!url && message.mediaThumbnail && (type === "IMAGE" || type === "VIDEO") && <button type="button" className="media-thumb-trigger" onClick={openViewer} disabled={loading} aria-label={label}>
       <img className="image-media media-thumb-preview" src={"data:image/jpeg;base64," + message.mediaThumbnail} alt="Shared media preview" loading="lazy"/>
       <span className="media-thumb-overlay">{loading ? <LoaderCircle className="spin" size={20}/> : type === "VIDEO" ? <Play size={22} fill="currentColor"/> : <Maximize2 size={18}/>}</span>
     </button>}
-    {!url && type === "STICKER" && <button type="button" className="sticker-load-trigger" onClick={onLoad} disabled={loading}>{loading ? <LoaderCircle className="spin" size={18}/> : <Images size={20}/>}<span>{loading ? "Opening sticker…" : "Tap to view sticker"}</span></button>}
+    {!url && type === "STICKER" && <button type="button" className="sticker-load-trigger" onClick={openViewer} disabled={loading}>{loading ? <LoaderCircle className="spin" size={18}/> : <Images size={20}/>}<span>{loading ? "Opening sticker…" : "Tap to view sticker"}</span></button>}
     {!url && !(message.mediaThumbnail && (type === "IMAGE" || type === "VIDEO")) && type !== "STICKER" && <button type="button" className="media-load-button" onClick={() => { if (type === "VOICE_NOTE") setAutoPlayRequested(true); onLoad(); }} disabled={loading}>{loading ? <><LoaderCircle className="spin" size={14}/> Loading media…</> : <>{type === "VOICE_NOTE" ? <Play size={14}/> : type === "AUDIO" ? <Volume2 size={14}/> : type === "DOCUMENT" ? <FileText size={14}/> : <Download size={14}/>} {type === "VOICE_NOTE" ? "Load and play voice note" : label}</>}</button>}
     {url && <a className="media-download-link" href={url} download={message.mediaFileName || (type === "STICKER" ? "whatsapp-sticker.webp" : "whatsapp-media")}><Download size={12}/> Save file</a>}
     <span className="media-caption">{mediaTitle(message)}</span>
