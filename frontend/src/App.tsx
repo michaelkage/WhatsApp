@@ -204,10 +204,8 @@ export default function App() {
     const onWorkerMessage = (event: MessageEvent) => {
       if (event.data?.type === "APP_UPDATED") onUpdate();
     };
-    window.addEventListener("wa-app-update-ready", onUpdate);
     navigator.serviceWorker?.addEventListener("message", onWorkerMessage);
     return () => {
-      window.removeEventListener("wa-app-update-ready", onUpdate);
       navigator.serviceWorker?.removeEventListener("message", onWorkerMessage);
     };
   }, []);
