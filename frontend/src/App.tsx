@@ -201,11 +201,15 @@ export default function App() {
   }, [refresh, connected]);
   useEffect(() => {
     const onUpdate = () => setAppUpdateReady(true);
-    window.addEventListener("wa-app-update-ready", onUpdate);
-    navigator.serviceWorker?.addEventListener("message", (event: MessageEvent) => {
+    const onWorkerMessage = (event: MessageEvent) => {
       if (event.data?.type === "APP_UPDATED") onUpdate();
-    });
-    return () => window.removeEventListener("wa-app-update-ready", onUpdate);
+    };
+    window.addEventListener("wa-app-update-ready", onUpdate);
+    navigator.serviceWorker?.addEventListener("message", onWorkerMessage);
+    return () => {
+      window.removeEventListener("wa-app-update-ready", onUpdate);
+      navigator.serviceWorker?.removeEventListener("message", onWorkerMessage);
+    };
   }, []);
   useEffect(() => {
     setMediaUrls((current) => { Object.values(current).forEach((url) => URL.revokeObjectURL(url)); return {}; });
