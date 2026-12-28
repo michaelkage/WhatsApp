@@ -922,3 +922,8 @@ button:active:not(:disabled) { transform:scale(.97); }
 @keyframes profile-menu-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
 @media(max-width:650px){.profile-avatar-button{width:36px;height:36px}.profile-menu{right:-3px}.chat-summary-overlay{padding:8px}.chat-summary-dialog{max-height:94vh}.chat-summary-dialog-head,.chat-summary-dialog-content{padding-left:14px;padding-right:14px}.chat-summary-decision{padding:12px}.chat-summary-decision>div{flex-direction:column-reverse}.chat-summary-decision button{width:100%;justify-content:center}}
 @media(prefers-reduced-motion:reduce){.profile-menu,.chat-summary-overlay{animation:none!important}.profile-avatar-button,.chat-filters button{transition:none!important}}
+
+.profile-menu-account-list{display:grid;gap:3px;padding:5px 3px}
+.profile-menu-account-list>small{padding:4px 7px;color:#7f9586;font-size:8px;letter-spacing:.1em}
+.profile-menu-account-list>button{display:block;width:100%;padding:7px 8px;border:0;border-radius:6px;background:transparent;color:#aebfb2;text-align:left;font-size:10px;cursor:pointer}
+.profile-menu-account-list>button:hover,.profile-menu-account-list>button.active{background:#1a2b20;color:#dff3e3}
