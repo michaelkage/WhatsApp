@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { and, desc, eq, gt, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, lt, ne, sql } from "drizzle-orm";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { db } from "../db/index.js";
@@ -69,6 +69,20 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     gt(apiSessions.expiresAt, new Date()),
     sql`${apiSessions.revokedAt} IS NULL`
   )).orderBy(desc(apiSessions.lastSeenAt)));
+
+  app.delete("/api/auth/sessions/others", async (request, reply) => {
+    const authorization = request.headers.authorization ?? "";
+    const token = authorization.toLowerCase().startsWith("bearer ") ? authorization.slice(7).trim() : "";
+    if (!token) return reply.code(401).send({ error: "Unauthorized" });
+    const currentHash = hashSessionToken(token);
+    const revokedAt = new Date();
+    const revoked = await db.update(apiSessions).set({ revokedAt }).where(and(
+      ne(apiSessions.tokenHash, currentHash),
+      gt(apiSessions.expiresAt, revokedAt),
+      sql`${apiSessions.revokedAt} IS NULL`
+    )).returning({ id: apiSessions.id });
+    return { success: true, revoked: revoked.length };
+  });
 
   app.delete("/api/auth/sessions/:id", async (request, reply) => {
     const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
