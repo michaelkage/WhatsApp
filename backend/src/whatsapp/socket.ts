@@ -1,6 +1,6 @@
 import makeWASocket, { Browsers, DisconnectReason, type WASocket, type WAMessageKey } from "@whiskeysockets/baileys";
 import pino from "pino";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { accountSettings, statusWatchers, baileysAuth, messages, chats } from "../db/schema.js";
 import { useNeonAuthState } from "./dbAuthState.js";
@@ -15,6 +15,7 @@ let reconnectAttempts = 0;
 let reconnectAt = 0;
 let lastDisconnectCode: number | null = null;
 let starting = false;
+let startPromise: Promise<void> | null = null;
 let stopping = false;
 let manualLogout = false;
 let pairingRequestedAt = 0;
@@ -52,6 +53,18 @@ export async function setStatusWatcherContact(jid: string, enabled: boolean): Pr
 const PAIRING_CODE_TTL_MS = 60_000;
 const logger = pino({ level: env.LOG_LEVEL === "debug" ? "warn" : "silent" });
 export function getSocket(): WASocket | null { return socket; }
+type ReceiptStatus = "SENT" | "SERVER_ACK" | "DELIVERED" | "READ" | "PLAYED";
+const receiptRanks: Record<ReceiptStatus, number> = { SENT: 1, SERVER_ACK: 2, DELIVERED: 3, READ: 4, PLAYED: 5 };
+async function persistReceiptStatus(messageId: string, next: ReceiptStatus): Promise<void> {
+  const rank = sql<number>`CASE ${messages.receiptStatus}
+    WHEN 'SENT' THEN 1 WHEN 'SERVER_ACK' THEN 2 WHEN 'DELIVERED' THEN 3
+    WHEN 'READ' THEN 4 WHEN 'PLAYED' THEN 5 ELSE 0 END`;
+  await db.update(messages).set({
+    receiptStatus: sql`CASE WHEN ${rank} <= ${receiptRanks[next]} THEN ${next} ELSE ${messages.receiptStatus} END`,
+    receiptUpdatedAt: new Date()
+  }).where(eq(messages.id, messageId));
+}
+
 export async function getGroupSendPermission(jid: string): Promise<boolean> {
   if (!jid.endsWith("@g.us")) return true;
   const current = socket;
@@ -111,7 +124,16 @@ export function getWhatsAppStatus() {
     lastDisconnectCode
   };
 }
-export async function startWhatsApp(): Promise<void> {
+export function startWhatsApp(): Promise<void> {
+  if (startPromise) return startPromise;
+  const pending = startWhatsAppInternal();
+  startPromise = pending;
+  void pending.finally(() => {
+    if (startPromise === pending) startPromise = null;
+  });
+  return pending;
+}
+async function startWhatsAppInternal(): Promise<void> {
   if (reconnectTimer) clearTimeout(reconnectTimer);
   reconnectTimer = null; reconnectAt = 0;
   if (!env.WHATSAPP_ENABLED || starting || stopping || socket) return;
@@ -182,8 +204,8 @@ export async function startWhatsApp(): Promise<void> {
         if (!key.remoteJid || !key.id || key.fromMe !== true || update.status == null) continue;
         const status = Number(update.status);
         const receiptStatus = status >= 5 ? "PLAYED" : status >= 4 ? "READ" : status >= 3 ? "DELIVERED" : status >= 2 ? "SERVER_ACK" : "SENT";
-        void db.update(messages).set({ receiptStatus, receiptUpdatedAt: new Date() })
-          .where(eq(messages.id, key.id)).catch((error) => console.error("WhatsApp message status sync failed:", error));
+        void persistReceiptStatus(key.id, receiptStatus)
+          .catch((error) => console.error("WhatsApp message status sync failed:", error));
       }
     });
     sock.ev.on("message-receipt.update", (updates) => {
@@ -191,8 +213,8 @@ export async function startWhatsApp(): Promise<void> {
         if (!key.remoteJid || !key.id || key.fromMe !== true) continue;
         const receiptStatus = receipt.playedTimestamp ? "PLAYED" : receipt.readTimestamp ? "READ" : receipt.receiptTimestamp ? "DELIVERED" : null;
         if (!receiptStatus) continue;
-        void db.update(messages).set({ receiptStatus, receiptUpdatedAt: new Date() })
-          .where(eq(messages.id, key.id)).catch((error) => console.error("WhatsApp receipt sync failed:", error));
+        void persistReceiptStatus(key.id, receiptStatus)
+          .catch((error) => console.error("WhatsApp receipt sync failed:", error));
       }
     });
     sock.ev.on("messages.upsert", ({ messages, type }) => {
@@ -211,6 +233,7 @@ export async function startWhatsApp(): Promise<void> {
       }
     });
     sock.ev.on("connection.update", (update) => {
+      if (socket !== sock) return;
       if (update.qr && !pairingRequestedAt) { qr = update.qr; state = "qr_ready"; }
       if (update.connection === "open") {
         state = "connected"; qr = null; pairingRequestedAt = 0; pairingRequest = null; reconnectAttempts = 0; lastDisconnectCode = null;
@@ -292,6 +315,7 @@ export async function requestPairingCode(phoneNumber: string): Promise<string> {
 }
 export async function stopWhatsApp(): Promise<void> {
   stopping = true;
+  if (startPromise) await startPromise;
   if (reconnectTimer) clearTimeout(reconnectTimer);
   reconnectTimer = null; reconnectAt = 0;
   const current = socket; socket = null; qr = null; state = "disconnected"; pairingRequestedAt = 0; pairingRequest = null;
@@ -300,6 +324,7 @@ export async function stopWhatsApp(): Promise<void> {
 export async function logoutWhatsApp(): Promise<void> {
   manualLogout = true;
   stopping = true;
+  if (startPromise) await startPromise;
   if (reconnectTimer) clearTimeout(reconnectTimer);
   reconnectTimer = null;
   const current = socket; socket = null; qr = null; state = "disconnected"; pairingRequestedAt = 0; pairingRequest = null;
