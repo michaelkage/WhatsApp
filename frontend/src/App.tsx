@@ -121,6 +121,7 @@ export default function App() {
   const [selectedChatTab, setSelectedChatTab] = useState<"messages" | "media" | "replies" | "summaries" | "activity" | "rules" | "settings">("messages");
   const [selectedMessages, setSelectedMessages] = useState<ChatMessage[]>([]);
   const [mediaGallery, setMediaGallery] = useState<ChatMessage[]>([]);
+  const [mediaFilter, setMediaFilter] = useState<"ALL" | "IMAGE" | "VIDEO" | "VOICE_NOTE" | "STICKER" | "AUDIO" | "DOCUMENT">("ALL");
   const [mediaGalleryHasMore, setMediaGalleryHasMore] = useState(false);
   const [mediaGalleryCursor, setMediaGalleryCursor] = useState<{ before: string; beforeId: string } | null>(null);
   const [groupInsights, setGroupInsights] = useState<GroupInsights | null>(null);
@@ -220,6 +221,7 @@ export default function App() {
     let active = true;
     const jid = encodeURIComponent(selectedChatJid);
     setMediaGallery([]);
+    setMediaFilter("ALL");
     setMediaGalleryCursor(null);
     setMediaGalleryHasMore(false);
     void api<MediaPage>(`/api/chats/${jid}/media?limit=60`).then((page) => {
@@ -885,7 +887,7 @@ export default function App() {
                 </div>}
 
               </div>}
-              {selectedChatTab === "media" && <div className="conversation-results media-gallery">{mediaGallery.length ? <>{mediaGallery.map((message) => <article className="media-gallery-item" key={message.id}><small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small><MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)}/>{message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}</article>)}{mediaGalleryHasMore && <button className="secondary full" disabled={savedOlderLoading} onClick={() => void loadOlderMedia()}>{savedOlderLoading ? "Loading older media…" : "Load older media"}</button>}</> : <Empty icon={<Images/>} title="No media in this chat" body="Photos, stickers, videos, voice notes and documents will appear here when available."/>}</div>}
+              {selectedChatTab === "media" && <div className="conversation-results media-gallery"><div className="media-filter-row" role="group" aria-label="Filter shared media">{([{value:"ALL",label:"All"},{value:"IMAGE",label:"Photos"},{value:"VIDEO",label:"Videos"},{value:"VOICE_NOTE",label:"Voice notes"},{value:"STICKER",label:"Stickers"},{value:"AUDIO",label:"Audio"},{value:"DOCUMENT",label:"Files"}] as const).map((filter) => <button type="button" key={filter.value} className={mediaFilter === filter.value ? "active" : ""} aria-pressed={mediaFilter === filter.value} onClick={() => setMediaFilter(filter.value)}>{filter.label}<span>{filter.value === "ALL" ? mediaGallery.length : mediaGallery.filter((item) => item.mediaType === filter.value).length}</span></button>)}</div>{mediaGallery.filter((message) => mediaFilter === "ALL" || message.mediaType === mediaFilter).length ? <>{mediaGallery.filter((message) => mediaFilter === "ALL" || message.mediaType === mediaFilter).map((message) => <article className={"media-gallery-item " + (message.mediaType === "STICKER" ? "media-gallery-sticker" : "")} key={message.id}><small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small><MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)}/>{message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}</article>)}{mediaGalleryHasMore && <button className="secondary full" disabled={savedOlderLoading} onClick={() => void loadOlderMedia()}>{savedOlderLoading ? "Loading older media…" : "Load older media"}</button>}</> : <Empty icon={<Images/>} title={mediaGallery.length ? "Nothing in this filter" : "No media in this chat"} body={mediaGallery.length ? "Choose another media type to see the rest of this conversation." : "Photos, stickers, videos, voice notes and documents will appear here when available."}/>}</div>}
               {selectedChatTab === "replies" && !selectedChat.isGroup && (selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").length ?
                 <div className="conversation-results">{selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").map((item) =>
                   <DraftCard key={item.id} item={item} busy={busy === `draft-${item.id}`}
@@ -953,7 +955,7 @@ function formatMediaTime(seconds: number) {
   const whole = Math.floor(seconds);
   return String(Math.floor(whole / 60)) + ":" + String(whole % 60).padStart(2, "0");
 }
-function VoiceNotePlayer({ src, duration }: { src: string; duration?: number | null }) {
+function VoiceNotePlayer({ src, duration, autoPlay = false }: { src: string; duration?: number | null; autoPlay?: boolean }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -978,10 +980,31 @@ function VoiceNotePlayer({ src, duration }: { src: string; duration?: number | n
     };
   }, [src]);
   useEffect(() => { if (audioRef.current) audioRef.current.playbackRate = speed; }, [speed]);
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const pauseForOtherVoiceNote = (event: Event) => {
+      if ((event as CustomEvent<HTMLAudioElement>).detail !== audio && !audio.paused) {
+        audio.pause();
+        setPlaying(false);
+      }
+    };
+    window.addEventListener("wa-voice-note-play", pauseForOtherVoiceNote);
+    return () => window.removeEventListener("wa-voice-note-play", pauseForOtherVoiceNote);
+  }, [src]);
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!autoPlay || !audio) return;
+    window.dispatchEvent(new CustomEvent("wa-voice-note-play", { detail: audio }));
+    void audio.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+  }, [autoPlay, src]);
   const togglePlayback = () => {
     const audio = audioRef.current;
     if (!audio) return;
-    if (audio.paused) void audio.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+    if (audio.paused) {
+      window.dispatchEvent(new CustomEvent("wa-voice-note-play", { detail: audio }));
+      void audio.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+    }
     else { audio.pause(); setPlaying(false); }
   };
   const seek = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -1007,6 +1030,7 @@ function VoiceNotePlayer({ src, duration }: { src: string; duration?: number | n
 }
 function MediaPreview({ message, url, loading, onLoad }: { message: ChatMessage; url?: string; loading: boolean; onLoad: () => void }) {
   const [viewerOpen, setViewerOpen] = useState(false);
+  const [autoPlayRequested, setAutoPlayRequested] = useState(false);
   const type = message.mediaType ?? "";
   const isImage = type === "IMAGE" || type === "STICKER";
   const label = type === "STICKER" ? "View sticker" : type === "IMAGE" ? "View photo" : type === "VIDEO" ? "Load video" : type === "DOCUMENT" ? "Open document" : "Play audio";
@@ -1022,14 +1046,15 @@ function MediaPreview({ message, url, loading, onLoad }: { message: ChatMessage;
       <span className="image-view-hint"><Maximize2 size={14}/> View</span>
     </button>}
     {url && type === "VIDEO" && <div className="video-media-card"><video className="video-media" src={url} controls preload="metadata" playsInline/><div className="media-file-meta"><Play size={13}/><span>Video{message.mediaDuration ? " · " + formatMediaTime(message.mediaDuration) : ""}</span></div></div>}
-    {url && type === "VOICE_NOTE" && <VoiceNotePlayer src={url} duration={message.mediaDuration}/>}
+    {url && type === "VOICE_NOTE" && <VoiceNotePlayer src={url} duration={message.mediaDuration} autoPlay={autoPlayRequested}/>}
     {url && type === "AUDIO" && <div className="audio-file-card"><Volume2 size={18}/><div><strong>{message.mediaFileName || "Audio message"}</strong><small>{message.mediaDuration ? formatMediaTime(message.mediaDuration) : "Audio file"}</small></div><audio src={url} controls preload="none"/></div>}
     {url && type === "DOCUMENT" && <a className="document-media-link document-media-card" href={url} target="_blank" rel="noreferrer"><FileText size={21}/><span><strong>{message.mediaFileName || "Shared document"}</strong><small>Open document in a new tab</small></span><Download size={15}/></a>}
     {!url && message.mediaThumbnail && (type === "IMAGE" || type === "VIDEO") && <button type="button" className="media-thumb-trigger" onClick={onLoad} disabled={loading} aria-label={label}>
       <img className="image-media media-thumb-preview" src={"data:image/jpeg;base64," + message.mediaThumbnail} alt="Shared media preview" loading="lazy"/>
       <span className="media-thumb-overlay">{loading ? <LoaderCircle className="spin" size={20}/> : type === "VIDEO" ? <Play size={22} fill="currentColor"/> : <Maximize2 size={18}/>}</span>
     </button>}
-    {!url && !(message.mediaThumbnail && (type === "IMAGE" || type === "VIDEO")) && <button type="button" className="media-load-button" onClick={onLoad} disabled={loading}>{loading ? <><LoaderCircle className="spin" size={14}/> Loading media…</> : <>{type === "VOICE_NOTE" || type === "AUDIO" ? <Volume2 size={14}/> : type === "DOCUMENT" ? <FileText size={14}/> : <Download size={14}/>} {label}</>}</button>}
+    {!url && type === "STICKER" && <button type="button" className="sticker-load-trigger" onClick={onLoad} disabled={loading}>{loading ? <LoaderCircle className="spin" size={18}/> : <Images size={20}/>}<span>{loading ? "Opening sticker…" : "Tap to view sticker"}</span></button>}
+    {!url && !(message.mediaThumbnail && (type === "IMAGE" || type === "VIDEO")) && type !== "STICKER" && <button type="button" className="media-load-button" onClick={() => { if (type === "VOICE_NOTE") setAutoPlayRequested(true); onLoad(); }} disabled={loading}>{loading ? <><LoaderCircle className="spin" size={14}/> Loading media…</> : <>{type === "VOICE_NOTE" ? <Play size={14}/> : type === "AUDIO" ? <Volume2 size={14}/> : type === "DOCUMENT" ? <FileText size={14}/> : <Download size={14}/>} {type === "VOICE_NOTE" ? "Load and play voice note" : label}</>}</button>}
     {url && <a className="media-download-link" href={url} download={message.mediaFileName || (type === "STICKER" ? "whatsapp-sticker.webp" : "whatsapp-media")}><Download size={12}/> Save file</a>}
     <span className="media-caption">{mediaTitle(message)}</span>
     {viewerOpen && url && isImage && <div className="media-lightbox" role="dialog" aria-modal="true" aria-label="Image viewer" onClick={() => setViewerOpen(false)}>
