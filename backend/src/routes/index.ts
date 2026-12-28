@@ -552,14 +552,14 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     if (!decision.allowed) return reply.code(decision.status).send({ error: decision.reason });
     if (!socket) return reply.code(503).send({ error: "WhatsApp is not connected." });
     let quoted: { key: Record<string, unknown>; message: { conversation: string } } | undefined;
-    let quotedMessage: { id: string; senderName: string; content: string; fromMe: boolean } | undefined;
+    let quoteSnapshot: { id: string; senderName: string; content: string; fromMe: boolean } | undefined;
     if (body.data.quotedMessageId) {
       const [quotedMessage] = await db.select().from(messages).where(and(eq(messages.chatJid, params.data.jid), eq(messages.id, body.data.quotedMessageId))).limit(1);
       if (!quotedMessage) return reply.code(404).send({ error: "The message you are replying to could not be found." });
       quoted = { key: { remoteJid: params.data.jid, id: quotedMessage.id, fromMe: quotedMessage.fromMe,
         ...(chat.isGroup && !quotedMessage.fromMe ? { participant: quotedMessage.senderJid } : {}) },
         message: { conversation: quotedMessage.content } };
-      quotedMessage = { id: quotedMessage.id, senderName: quotedMessage.senderName, content: quotedMessage.content, fromMe: quotedMessage.fromMe };
+      quoteSnapshot = { id: quotedMessage.id, senderName: quotedMessage.senderName, content: quotedMessage.content, fromMe: quotedMessage.fromMe };
     }
     const idempotencyKey = request.headers["idempotency-key"];
     if (typeof idempotencyKey !== "string") {
@@ -567,7 +567,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     }
     const delivery = await sendOutboundMessage(socket, {
       idempotencyKey, chatJid: params.data.jid, content: body.data.content,
-      source: "MANUAL", ...(quoted ? { quoted } : {}), ...(quotedMessage ? { quotedMessage } : {})
+      source: "MANUAL", ...(quoted ? { quoted } : {}), ...(quoteSnapshot ? { quotedMessage: quoteSnapshot } : {})
     });
     if (delivery.status === "SENT") {
       return { success: true, saved: delivery.saved !== false, id: delivery.messageId, duplicate: delivery.duplicate === true };
