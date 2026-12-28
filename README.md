@@ -8,6 +8,11 @@ The open conversation keeps its chat header and tool tabs in a compact, persiste
 
 ## Architecture
 
+### Code organization
+
+Backend HTTP handlers are grouped by feature: `routes/system.ts`, `routes/connection.ts`, `routes/conversations.ts`, `routes/automation.ts` and `routes/intelligence.ts`. `routes/index.ts` now only wires health checks, authentication and those route groups. The dashboard keeps workspace-level state in `App.tsx`; message contracts are shared from `frontend/src/types/messages.ts`, and photo/sticker viewing plus voice-note playback live in `frontend/src/components/MessageMedia.tsx`.
+
+
 - `backend/`: Node.js 22+, TypeScript, Fastify and Baileys. API route registration lives in `backend/src/routes/index.ts`; authentication and device-session lifecycle are isolated in `backend/src/routes/auth.ts`.
 - `frontend/`: React/Vite control dashboard, built as an installable Progressive Web App (PWA).
 - `backend/src/whatsapp/send-policy.ts` is the shared policy gate for manual, AI-suggested, automatic and scheduled outbound messages.
