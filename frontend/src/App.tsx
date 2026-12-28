@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { ChatsCircle, UsersThree, Sparkle } from "@phosphor-icons/react";
-import { api, clearConfig, savedConfig, saveConfig, getAccountProfiles, getActiveAccountId, addAccountProfile, removeAccountProfile, renameAccountProfile, getCurrentSessionId, getSendRequestKey, clearSendRequestKey, type AccountProfile, type Activity, type Chat, type DailyDigest, type DeviceSession, type MessageRecord, type Output, type ReplyMode, type StatusWatcherContact, type WhatsAppStatus } from "./lib/api";
+import { api, clearConfig, savedConfig, saveConfig, getAccountProfiles, getActiveAccountId, addAccountProfile, switchAccountProfile, removeAccountProfile, renameAccountProfile, getCurrentSessionId, getSendRequestKey, clearSendRequestKey, type AccountProfile, type Activity, type Chat, type DailyDigest, type DeviceSession, type MessageRecord, type Output, type ReplyMode, type StatusWatcherContact, type WhatsAppStatus } from "./lib/api";
 import SetupGuide from "./components/SetupGuide";
 import SummaryContent from "./components/SummaryContent";
 import AutomationCenter from "./components/AutomationCenter";
@@ -618,8 +618,21 @@ export default function App() {
             </button>
             {profileMenuOpen && <div className="profile-menu" role="menu">
               <div className="profile-menu-identity"><strong>{status?.account?.name || accounts.find((account) => account.id === activeAccountId)?.name || "WhatsApp account"}</strong><small>{status?.account?.phoneNumber ? "+" + status.account.phoneNumber : status?.state ?? "Not connected"}</small></div>
+              {accounts.length > 1 && <div className="profile-menu-account-list" aria-label="Switch WhatsApp account">
+                <small>SWITCH ACCOUNT</small>
+                {accounts.map((account) => <button key={account.id} type="button" className={account.id === activeAccountId ? "active" : ""} onClick={() => {
+                  const nextAccount = switchAccountProfile(account.id);
+                  if (!nextAccount) return;
+                  const next = savedConfig();
+                  setActiveAccountId(nextAccount.id); setConfig(next); setBackend(next.backend); setKey(next.key);
+                  setStatus(null); setStatusPeople([]); setChats([]); setDailyDigests([]); setSelectedMessages([]); setReplyTarget(null);
+                  setSelectedOutputs([]); setSelectedActivity([]); setSelectedRules([]); setError(""); setSelectedChatJid(null);
+                  setMobileConversationOpen(false); setProfileAvatarUrl(null); setProfileMenuOpen(false);
+                  workspaceHasLoaded.current = false; setWorkspaceLoadFailed(false); setDashboardLoaded(false); void refresh();
+                }}>{account.name}{account.id === activeAccountId ? " · Active" : ""}</button>)}
+              </div>}
               <div className="profile-menu-divider"/>
-              <button role="menuitem" onClick={() => { setProfileMenuOpen(false); setAccountManagerOpen(true); }}><Smartphone size={16}/> Accounts & devices</button>
+              <button role="menuitem" onClick={() => { setProfileMenuOpen(false); setAccountManagerOpen(true); }}><Smartphone size={16}/> Manage accounts</button>
               <button role="menuitem" onClick={() => { setProfileMenuOpen(false); setSettingsOpen(true); }}><Settings2 size={16}/> Settings</button>
               <button role="menuitem" onClick={() => { setProfileMenuOpen(false); void openPrivacySettings(); }}><ShieldCheck size={16}/> Privacy</button>
               <button role="menuitem" onClick={() => { setProfileMenuOpen(false); setDevicesOpen(true); }}><Smartphone size={16}/> Connected devices</button>
