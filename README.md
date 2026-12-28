@@ -255,3 +255,9 @@ After saving the secret, allow the next scheduled run to execute. The dispatcher
 - The dashboard uses the Phosphor React icon library and Animate.css motion utilities, plus short CSS transitions for taps, navigation, conversation entry, inbox rows and individual message bubbles. Reduced-motion preferences are respected.
 - The conversation view keeps its identity header and section tabs separate from the scrolling timeline, anchors newly opened chats and newly sent messages at the latest message, and keeps the reply composer and quick-action strip in easy reach. The composer has a clear focus state and quoted-reply preview; quick actions provide latest, media, recent-message refresh, older history, search and tools. Swiping a message to the right starts a quoted reply.
 - AI-generated replies include a **Quote original in WhatsApp** toggle. Users can send the generated text as a quoted reply or as a normal standalone message. The quote choice is included in the send idempotency identity.
+
+## Database migration safety
+
+Database migrations run on one dedicated PostgreSQL connection and acquire a PostgreSQL advisory lock before inspecting or applying migration files. This serializes schema changes when more than one backend instance starts during a restart or scale event. Each migration and its `schema_migrations` ledger entry are committed in the same transaction; a failed migration is rolled back and the lock is released with the connection.
+
+Migration filenames use the format `NNNN_description.sql` and are applied in deterministic filename order. Existing migration filenames are immutable once applied: add a new migration instead of editing or renaming an applied migration.
