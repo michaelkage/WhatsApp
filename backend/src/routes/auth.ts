@@ -75,7 +75,14 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     const token = authorization.toLowerCase().startsWith("bearer ") ? authorization.slice(7).trim() : "";
     if (!token) return reply.code(401).send({ error: "Unauthorized" });
     const currentHash = hashSessionToken(token);
-    const revokedAt = new Date();
+    const now = new Date();
+    const [currentSession] = await db.select({ id: apiSessions.id }).from(apiSessions).where(and(
+      eq(apiSessions.tokenHash, currentHash),
+      gt(apiSessions.expiresAt, now),
+      sql`${apiSessions.revokedAt} IS NULL`
+    )).limit(1);
+    if (!currentSession) return reply.code(401).send({ error: "Sign out other devices requires an active device session." });
+    const revokedAt = now;
     const revoked = await db.update(apiSessions).set({ revokedAt }).where(and(
       ne(apiSessions.tokenHash, currentHash),
       gt(apiSessions.expiresAt, revokedAt),
