@@ -966,3 +966,33 @@ button:active:not(:disabled) { transform:scale(.97); }
 .conversation-bubble>.quoted-message-preview,.conversation-bubble>.media-preview,.conversation-bubble>p{width:100%}
 .message-footer{width:100%}
 .conversation-bubble.mine .message-reactions{align-self:flex-end;margin:0 0 5px}
+
+
+/* Tactile message actions and reply navigation. */
+.conversation-bubble{transition:background-color .18s ease,border-color .18s ease,box-shadow .2s ease,transform .18s ease}
+.message-timeline-entry{transition:opacity .18s ease,transform .2s ease}
+.message-timeline-entry:has(.message-highlighted){z-index:2}
+.conversation-bubble.message-highlighted{animation:message-target-pulse 1.8s ease-out;border-color:#79c99a!important;box-shadow:0 0 0 3px #79c99a35,0 8px 28px #0005;transform:translateY(-1px)}
+@keyframes message-target-pulse{0%{box-shadow:0 0 0 0 #79c99a70,0 8px 28px #0005}45%{box-shadow:0 0 0 5px #79c99a28,0 8px 28px #0005}100%{box-shadow:0 0 0 3px #79c99a18,0 8px 28px #0005}}
+.message-hover-actions button{transition:transform .16s ease,background .16s ease,border-color .16s ease}
+.message-hover-actions button:active,.message-reaction-picker button:active{transform:scale(.91)}
+.message-react-trigger{font-size:17px!important}
+.message-reaction-picker{position:absolute;z-index:12;top:34px;right:8px;width:min(258px,calc(100vw - 42px));padding:9px;border:1px solid #3a5543;border-radius:12px;background:#101a14;box-shadow:0 14px 38px #0009;animation:reaction-picker-in .16s cubic-bezier(.2,.8,.2,1);transform-origin:top right}
+@keyframes reaction-picker-in{from{opacity:0;transform:translateY(-5px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+.reaction-picker-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;color:#a9c4b1;font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.reaction-picker-heading button{width:23px;height:23px;border:0;border-radius:6px;background:#1d2b22;color:#a8b9ad;font-size:17px;line-height:1}
+.reaction-picker-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.reaction-picker-grid button{display:grid;place-items:center;aspect-ratio:1;min-width:0;padding:0;border:1px solid transparent;border-radius:7px;background:transparent;font-size:20px;line-height:1;cursor:pointer;transition:background .14s ease,transform .14s ease,border-color .14s ease}
+.reaction-picker-grid button:hover,.reaction-picker-grid button[aria-pressed=true]{border-color:#5a8d6a;background:#20382a;transform:scale(1.08)}
+.reaction-remove-button{width:100%;margin-top:7px;padding:6px 8px;border:1px solid #34473a;border-radius:7px;background:#18231b;color:#b7c9bc;font-size:10px;text-align:center}
+.message-open-reactions{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin-top:5px;padding:6px 8px;border:1px solid #34473a;border-radius:7px;background:#162219;color:#c2d3c7;font-size:10px}
+.message-open-reactions span{font-size:16px}
+.quoted-message-preview{position:relative;width:100%;text-align:left;cursor:pointer;transition:background .15s ease,border-color .15s ease,transform .15s ease}
+.quoted-message-preview:hover{background:#1a2a20;border-left-color:#a0e0b3;transform:translateX(1px)}
+.quoted-message-preview:focus-visible,.message-react-trigger:focus-visible,.reaction-picker-grid button:focus-visible{outline:2px solid #8dd9a7;outline-offset:2px}
+.quoted-message-preview small{display:flex;align-items:center;gap:4px;margin-top:4px;color:#8bb89a;font-size:8px;letter-spacing:.01em}
+.reply-preview{animation:reply-preview-in .18s ease-out}
+@keyframes reply-preview-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@media(hover:hover){.conversation-bubble:hover{border-color:#405c48}.message-reaction-chip{transition:transform .14s ease,border-color .14s ease}.message-reaction-chip:hover{transform:translateY(-1px);border-color:#659276}}
+@media(prefers-reduced-motion:reduce){.conversation-bubble,.message-timeline-entry,.message-hover-actions button,.message-reaction-picker,.reaction-picker-grid button,.quoted-message-preview,.reply-preview{animation:none!important;transition:none!important}.conversation-bubble.message-highlighted{animation:none!important}}
+@media(max-width:650px){.message-reaction-picker{top:31px;right:3px;width:min(250px,calc(100vw - 34px));padding:8px}.reaction-picker-grid{grid-template-columns:repeat(7,minmax(0,1fr))}.reaction-picker-grid button{font-size:19px;min-height:31px}}
