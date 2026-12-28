@@ -2,6 +2,11 @@ import { useMemo, useState } from "react";
 
 type Props = { content: string; chatJid: string; onPersonClick: (name: string) => void };
 const HEADINGS = ["Overview", "Discussion", "People & Contributions", "Follow-ups"];
+const LEGACY_HEADINGS: Record<string, string> = {
+  "key topics": "Discussion",
+  "decisions made": "Discussion",
+  "open questions & action items": "Follow-ups"
+};
 const cleanLine = (value: string) => value.trim()
   .replace(/^#{1,6}\s*/, "")
   .replace(/^[-*•]\s*/, "")
@@ -18,9 +23,11 @@ export default function SummaryContent({ content, chatJid, onPersonClick }: Prop
     for (const raw of content.split(/\r?\n/)) {
       const line = raw.trim();
       const headingText = cleanLine(line).replace(/:$/, "").toLowerCase();
-      const heading = HEADINGS.find((item) => item.toLowerCase() === headingText);
-      if (heading) { current = { title: heading, lines: [] }; result.push(current); }
-      else if (current && line) current.lines.push(raw);
+      const heading = HEADINGS.find((item) => item.toLowerCase() === headingText) ?? LEGACY_HEADINGS[headingText];
+      if (heading) {
+        current = result.find((section) => section.title === heading) ?? { title: heading, lines: [] };
+        if (!result.includes(current)) result.push(current);
+      } else if (current && line) current.lines.push(raw);
     }
     return result.map((section) => ({ ...section, lines: section.lines.map(cleanLine).filter(Boolean) }));
   }, [content]);
