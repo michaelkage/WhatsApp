@@ -73,10 +73,14 @@ The dashboard is built into `docs/app/` and deployed by `.github/workflows/pages
 - Installable dashboard: `https://michaelkage.github.io/WhatsApp/app/`
 - On Android, open the dashboard in Chrome and use **Install app** when it appears (or Chrome menu → Install app / Add to Home screen).
 - On iOS, open in Safari and use Share → Add to Home Screen.
-- The service worker caches only the app shell and same-origin static assets, and falls back to the last cached app shell after a short navigation timeout. API calls, WhatsApp content, drafts, credentials and other private responses are never cached for offline use. When offline, the dashboard shows a connection banner and blocks outbound actions instead of queuing messages for later delivery.
+- The service worker caches only the app shell and same-origin static assets, and falls back to the last cached app shell after a short navigation timeout. Versioned shell caches are cleaned up when an update activates; open dashboards are notified and show a refresh control instead of silently replacing the page. API calls, WhatsApp content, drafts, credentials and other private responses are never cached for offline use. The API client uses `cache: no-store`, and the backend marks private API responses `Cache-Control: private, no-store`. When offline, the dashboard shows a connection banner and blocks outbound actions instead of queuing messages for later delivery.
 - GitHub Pages is public hosting. The dashboard still requires your private backend URL and API key; never put Neon or AI provider secrets in frontend code or GitHub Pages variables.
 
 The Pages build does not need a backend URL baked into it. Enter the Render API URL and generated `APP_API_KEY` in the dashboard login screen.
+
+## Dashboard performance and multi-device behavior
+
+Dashboard status, chat-list and digest refreshes run every 20 seconds while the page is visible. Polling pauses in background tabs and resumes immediately when the tab becomes visible or the network returns. A single in-flight refresh guard prevents slow API responses from stacking duplicate refresh work. Each dashboard device keeps its own authenticated browser session, and the Devices panel can revoke other sessions without signing out the current one.
 
 ## Render backend deployment
 
