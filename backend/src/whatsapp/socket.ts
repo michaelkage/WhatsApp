@@ -195,10 +195,10 @@ async function startWhatsAppInternal(): Promise<void> {
       );
     });
     sock.ev.on("messaging-history.set", ({ chats, contacts, messages, syncType }) => {
-      void persistHistoryBatch(chats, messages, contacts).then(async () => {
+      void persistHistoryBatch(chats, messages, contacts).then(async (savedCount) => {
         await persistConnectionTelemetry({
           lastHistorySyncAt: new Date(),
-          lastHistorySyncCount: messages.length
+          lastHistorySyncCount: savedCount
         });
         if (messages.length > 0) {
           console.info("WhatsApp history sync batch saved", {
@@ -256,12 +256,12 @@ async function startWhatsAppInternal(): Promise<void> {
       // Baileys sends offline/previously handled messages as "append". Store
       // them as conversation context only: never enqueue them for AI or rules.
       if (persistable.length > 0) {
-        void persistHistoryBatch([], persistable, []).then(async () => {
+        void persistHistoryBatch([], persistable, []).then(async (savedCount) => {
           await persistConnectionTelemetry({
             lastHistorySyncAt: new Date(),
-            lastHistorySyncCount: persistable.length
+            lastHistorySyncCount: savedCount
           });
-          console.info("WhatsApp offline message catch-up saved", { messages: persistable.length });
+          console.info("WhatsApp offline message catch-up saved", { received: persistable.length, saved: savedCount });
         }).catch((error) => console.error("WhatsApp offline message catch-up failed:", error));
       }
     });
@@ -357,7 +357,11 @@ export async function stopWhatsApp(): Promise<void> {
   if (startPromise) await startPromise;
   if (reconnectTimer) clearTimeout(reconnectTimer);
   reconnectTimer = null; reconnectAt = 0;
-  const current = socket; socket = null; qr = null; state = "disconnected"; pairingRequestedAt = 0; pairingRequest = null;
+  const current = socket;
+  if (current) await persistConnectionTelemetry({ lastDisconnectedAt: new Date() }).catch((error) =>
+    console.error("Could not record WhatsApp shutdown time:", error)
+  );
+  socket = null; qr = null; state = "disconnected"; pairingRequestedAt = 0; pairingRequest = null;
   try { current?.end(new Error("Service shutting down")); } catch { /* already closed */ }
 }
 export async function logoutWhatsApp(): Promise<void> {
@@ -366,7 +370,11 @@ export async function logoutWhatsApp(): Promise<void> {
   if (startPromise) await startPromise;
   if (reconnectTimer) clearTimeout(reconnectTimer);
   reconnectTimer = null;
-  const current = socket; socket = null; qr = null; state = "disconnected"; pairingRequestedAt = 0; pairingRequest = null;
+  const current = socket;
+  if (current) await persistConnectionTelemetry({ lastDisconnectedAt: new Date() }).catch((error) =>
+    console.error("Could not record WhatsApp logout time:", error)
+  );
+  socket = null; qr = null; state = "disconnected"; pairingRequestedAt = 0; pairingRequest = null;
   try { if (current) await current.logout(); }
   finally {
     try { await db.delete(baileysAuth); }

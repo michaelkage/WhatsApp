@@ -454,7 +454,7 @@ export async function persistHistoryBatch(
   historyChats: HistoryChatRecord[],
   historyMessages: WAMessage[],
   historyContacts: HistoryContactRecord[]
-): Promise<void> {
+): Promise<number> {
   const contactNames = new Map<string, string>();
   for (const contact of historyContacts) {
     if (!contact.id) continue;
@@ -537,4 +537,5 @@ export async function persistHistoryBatch(
     }).where(eq(chats.jid, jid));
   }
   if (rows.length > 0) console.info("WhatsApp history messages saved", { chats: historyChats.length, messages: rows.length });
+  return rows.length;
 }
