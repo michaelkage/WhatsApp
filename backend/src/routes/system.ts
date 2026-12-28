@@ -74,7 +74,7 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
     return { success: true, whatsappSessionPreserved: true };
   });
   app.get("/api/operations/queue", async () => {
-    const [jobs, outbound, queueState] = await Promise.all([
+    const [jobs, outbound, scheduled, queueState] = await Promise.all([
       db.select({
         status: messageJobs.status,
         count: sql<number>`count(*)::int`
@@ -83,16 +83,28 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
         status: outboundMessages.status,
         count: sql<number>`count(*)::int`
       }).from(outboundMessages).groupBy(outboundMessages.status),
-      pool.query<{ oldest_pending_seconds: number | null; processing_count: number }>(`
-        SELECT EXTRACT(EPOCH FROM (now() - min(created_at) FILTER (WHERE status = 'PENDING')))::int AS oldest_pending_seconds,
-          count(*) FILTER (WHERE status = 'PROCESSING')::int AS processing_count
+      db.select({
+        status: scheduledMessages.status,
+        count: sql<number>`count(*)::int`
+      }).from(scheduledMessages).groupBy(scheduledMessages.status),
+      pool.query<{ oldest_pending_seconds: number | null; processing_count: number; oldest_processing_seconds: number | null; stale_processing_count: number }>(`
+        SELECT
+          EXTRACT(EPOCH FROM (now() - min(created_at) FILTER (WHERE status = 'PENDING')))::int AS oldest_pending_seconds,
+          count(*) FILTER (WHERE status = 'PROCESSING')::int AS processing_count,
+          EXTRACT(EPOCH FROM (now() - min(locked_at) FILTER (WHERE status = 'PROCESSING')))::int AS oldest_processing_seconds,
+          count(*) FILTER (WHERE status = 'PROCESSING' AND locked_at < now() - interval '5 minutes')::int AS stale_processing_count
         FROM message_jobs
       `)
     ]);
     const memory = process.memoryUsage();
     return {
-      jobs, outbound,
-      queue: { oldestPendingSeconds: queueState.rows[0]?.oldest_pending_seconds ?? null, processingCount: queueState.rows[0]?.processing_count ?? 0 },
+      jobs, outbound, scheduled,
+      queue: {
+        oldestPendingSeconds: queueState.rows[0]?.oldest_pending_seconds ?? null,
+        processingCount: queueState.rows[0]?.processing_count ?? 0,
+        oldestProcessingSeconds: queueState.rows[0]?.oldest_processing_seconds ?? null,
+        staleProcessingCount: queueState.rows[0]?.stale_processing_count ?? 0
+      },
       database: "connected",
       pool: { total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount },
       uptimeSeconds: Math.floor(process.uptime()),
