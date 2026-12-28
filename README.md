@@ -162,6 +162,12 @@ All endpoints except `GET /health`, `GET /health/ready` and the cron endpoints r
 - `POST /api/cron/daily-digest`
 - `POST /api/cron/dispatch`
 
+## Source layout
+
+The backend route entry point is intentionally small: `backend/src/routes/index.ts` installs the health checks, authentication hook and feature route modules. Route handlers are grouped by responsibility in `system.ts`, `connection.ts`, `conversations.ts`, `automation.ts` and `intelligence.ts`. WhatsApp connection/session lifecycle, inbound message processing and outbound delivery remain isolated under `backend/src/whatsapp/`.
+
+The dashboard root in `frontend/src/App.tsx` owns workspace navigation and cross-screen state. Shared message types live in `frontend/src/types/messages.ts`, while media playback and the photo/sticker viewer are isolated in `frontend/src/components/MessageMedia.tsx`. Other self-contained screens remain under `frontend/src/components/`.
+
 ## Product direction
 
 The product is a WhatsApp control workspace, not an AI-only chatbot. The default landing view is the WhatsApp conversation list. Chat rows show only the contact/group name, last-message preview, time and unread count; messages, replies, summaries, activity, rules and settings are shown only after opening that chat. Sending a manually written message is available in the conversation composer. Suggested replies are restricted to incoming messages. Group profile pictures are loaded on demand when a group is opened. Chat cleanup deletes that conversation and its linked local records (including queued scheduled messages) from this app database only; it never deletes or modifies the WhatsApp conversation. Historical consolidated daily digests remain as generated reports. The login screen includes a guided Neon/Supabase + Render setup flow; the Render Blueprint configures the API, while users create their own database project. The intended feature set is grouped into independent tools:
