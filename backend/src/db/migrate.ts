@@ -16,7 +16,7 @@ async function applyMigrations(client: PoolClient): Promise<void> {
     .sort((left, right) => left.localeCompare(right, "en"));
 
   for (const file of files) {
-    if (!/^\\d{4}_[a-z0-9][a-z0-9_-]*\\.sql$/.test(file)) {
+    if (!/^[0-9]{4}_[a-z0-9][a-z0-9_-]*\.sql$/.test(file)) {
       throw new Error(`Invalid migration filename: ${file}`);
     }
 
