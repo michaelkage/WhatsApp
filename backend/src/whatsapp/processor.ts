@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, or, sql } from "drizzle-orm";
 import { BufferJSON, type WAMessage } from "@whiskeysockets/baileys";
 import { db, pool } from "../db/index.js";
-import { aiActivity, aiOutputs, automationRuleRuns, automationRules, chats, messageJobs, messages, outboundMessages } from "../db/schema.js";
+import { aiActivity, aiOutputs, automationRuleRuns, automationRules, chats, messageJobs, messages, messageReactions, outboundMessages } from "../db/schema.js";
 import { draftReplyDetailed } from "../ai/drafter.js";
 import { summarizeThresholdGroup } from "../ai/summarizer.js";
 import { extractMessageText, messageTimestampSeconds } from "./text.js";
@@ -192,6 +192,36 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
   const id = message.key.id;
   if (!jid || !id || jid === "status@broadcast") return;
   const isGroup = jid.endsWith("@g.us");
+  const reaction = message.message?.reactionMessage;
+  if (reaction?.key?.id) {
+    const targetChatJid = reaction.key.remoteJid || jid;
+    if (targetChatJid === jid) {
+      const reactorJid = message.key.fromMe ? (getSocket()?.user?.id ?? "self") : (message.key.participant ?? jid);
+      const reactorName = message.key.fromMe ? "You" : message.pushName?.trim() || reactorJid.split("@")[0] || "Unknown";
+      const seconds = messageTimestampSeconds(message);
+      const reactionAt = Number.isFinite(seconds) ? new Date(seconds * 1000) : new Date();
+      if (!reaction.text) {
+        await db.delete(messageReactions).where(and(
+          eq(messageReactions.messageId, reaction.key.id),
+          eq(messageReactions.reactorJid, reactorJid),
+          eq(messageReactions.chatJid, targetChatJid)
+        ));
+      } else {
+        await db.insert(messageReactions).values({
+          chatJid: targetChatJid,
+          messageId: reaction.key.id,
+          reactorJid,
+          reactorName,
+          emoji: reaction.text,
+          timestamp: reactionAt
+        }).onConflictDoUpdate({
+          target: [messageReactions.messageId, messageReactions.reactorJid],
+          set: { emoji: reaction.text, reactorName, timestamp: reactionAt }
+        });
+      }
+    }
+    return;
+  }
   if (!isGroup && !jid.endsWith("@s.whatsapp.net") && !jid.endsWith("@lid")) return;
   const media = extractMediaDetails(message.message);
   const mediaLabel = media.type === "IMAGE" ? "[Picture]" : media.type === "VOICE_NOTE" ? `[Voice note${media.duration ? ` · ${media.duration} seconds` : ""}]` : media.type === "STICKER" ? "[Sticker]" : media.type === "VIDEO" ? "[Video]" : media.type === "DOCUMENT" ? `[Document${media.fileName ? ` · ${media.fileName}` : ""}]` : media.type === "AUDIO" ? "[Audio]" : "";
@@ -199,6 +229,22 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
   if (!content) return;
   const fromMe = message.key.fromMe === true;
   const senderJid = message.key.participant ?? jid;
+  const unwrappedMessage = message.message?.ephemeralMessage?.message ?? message.message?.viewOnceMessage?.message ?? message.message;
+  const contextInfo = Object.values((unwrappedMessage ?? {}) as Record<string, unknown>)
+    .map((part) => part && typeof part === "object" ? (part as { contextInfo?: Record<string, unknown> }).contextInfo : undefined)
+    .find((value): value is Record<string, unknown> => Boolean(value));
+  const quotedPayload = contextInfo?.quotedMessage as WAMessage["message"] | undefined;
+  const quotedMessageId = typeof contextInfo?.stanzaId === "string" ? contextInfo.stanzaId : null;
+  const quotedParticipant = typeof contextInfo?.participant === "string" ? contextInfo.participant : "";
+  const normalizeJid = (value: string) => value.toLowerCase().replace(/:\\d+@/, "@");
+  const ownJid = normalizeJid(String(getSocket()?.user?.id ?? ""));
+  const quotedFromMe = quotedMessageId
+    ? (quotedParticipant ? normalizeJid(quotedParticipant) === ownJid : !fromMe)
+    : null;
+  const quotedSenderName = quotedMessageId
+    ? quotedFromMe ? "You" : quotedParticipant.split("@")[0] || (fromMe ? "Contact" : "You")
+    : null;
+  const quotedContent = quotedPayload ? (extractMessageText(quotedPayload) || "[Media message]") : null;
   let senderName = fromMe ? "You" : message.pushName?.trim() || senderJid.split("@")[0] || "Unknown";
   const messageSeconds = messageTimestampSeconds(message);
   const hasValidTimestamp = Number.isFinite(messageSeconds);
@@ -222,6 +268,7 @@ export async function processIncomingMessage(message: WAMessage): Promise<void> 
       .onConflictDoUpdate({ target: chats.jid, set: { name: chatName, canSend: groupInfo?.canSend ?? true, lastMessageAt: timestamp } });
     const inserted = await db.insert(messages).values({
       id, chatJid: jid, senderJid, senderName, content, fromMe, timestamp,
+      quotedMessageId, quotedSenderName, quotedContent, quotedFromMe,
       readAt: null, receiptStatus: fromMe ? "SENT" : "RECEIVED",
       mediaType: media.type, mediaMimeType: media.mimeType, mediaThumbnail: media.thumbnail,
       mediaDuration: media.duration, mediaFileName: media.fileName, mediaPayload: media.payload
