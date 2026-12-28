@@ -221,7 +221,7 @@ export async function registerIntelligenceRoutes(app: FastifyInstance): Promise<
         if (item.recurrence) {
           await db.update(scheduledMessages).set({
             status: "SCHEDULED",
-            sendAt: nextScheduledOccurrence(item.sendAt, item.recurrence, now),
+            sendAt: nextScheduledOccurrence(item.sendAt, item.recurrence, now, item.recurrenceDay ?? item.sendAt.getUTCDate()),
             sentAt: delivery.sentAt ?? now,
             lastError: null
           }).where(eq(scheduledMessages.id, item.id));
@@ -271,7 +271,7 @@ export async function registerIntelligenceRoutes(app: FastifyInstance): Promise<
         if (delivery.status === "SENT") {
           deliveryConfirmed = true;
           if (claimed.recurrence) {
-            const next = nextScheduledOccurrence(claimed.sendAt, claimed.recurrence, now);
+            const next = nextScheduledOccurrence(claimed.sendAt, claimed.recurrence, now, claimed.recurrenceDay ?? claimed.sendAt.getUTCDate());
             await db.update(scheduledMessages).set({
               status: "SCHEDULED", sendAt: next, sentAt: new Date(), lastError: null
             }).where(eq(scheduledMessages.id, claimed.id));
