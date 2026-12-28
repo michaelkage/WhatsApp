@@ -15,6 +15,7 @@ export interface OutboundSendRequest {
   source: OutboundSource;
   sourceId?: string | null;
   quoted?: { key: Record<string, unknown>; message: { conversation: string } };
+  quotedMessage?: { id: string; senderName: string; content: string; fromMe: boolean };
 }
 
 export interface OutboundSendResult {
@@ -127,6 +128,10 @@ export async function sendOutboundMessage(
         senderJid: socket.user?.id ?? request.chatJid,
         senderName: "You",
         content: request.content,
+        quotedMessageId: request.quotedMessage?.id ?? null,
+        quotedSenderName: request.quotedMessage?.senderName ?? null,
+        quotedContent: request.quotedMessage?.content ?? null,
+        quotedFromMe: request.quotedMessage?.fromMe ?? null,
         fromMe: true,
         timestamp,
         readAt: null,
