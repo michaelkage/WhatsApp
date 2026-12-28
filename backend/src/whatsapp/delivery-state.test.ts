@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getOutboundDisposition } from "./delivery-state.js";
+import { getOutboundDisposition, hasConfirmedWhatsAppMessageId } from "./delivery-state.js";
 
 describe("outbound delivery recovery policy", () => {
   const now = new Date("2026-12-27T20:00:00.000Z");
@@ -17,5 +17,14 @@ describe("outbound delivery recovery policy", () => {
   });
   it("allows a pending, never-submitted record to be claimed", () => {
     expect(getOutboundDisposition("PENDING", new Date(now.getTime() - 60_000), now)).toBe("CLAIM");
+  });
+});
+
+describe("WhatsApp send acknowledgement", () => {
+  it("requires a real WhatsApp message ID before marking delivery confirmed", () => {
+    expect(hasConfirmedWhatsAppMessageId("3EB0ABC")).toBe(true);
+    expect(hasConfirmedWhatsAppMessageId(null)).toBe(false);
+    expect(hasConfirmedWhatsAppMessageId(undefined)).toBe(false);
+    expect(hasConfirmedWhatsAppMessageId("   ")).toBe(false);
   });
 });
