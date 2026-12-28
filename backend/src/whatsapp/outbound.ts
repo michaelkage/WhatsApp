@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { WASocket } from "@whiskeysockets/baileys";
 import { db } from "../db/index.js";
 import { chats, messages, outboundMessages } from "../db/schema.js";
-import { getOutboundDisposition } from "./delivery-state.js";
+import { getOutboundDisposition, hasConfirmedWhatsAppMessageId } from "./delivery-state.js";
 
 export type OutboundSource = "MANUAL" | "AI_REPLY" | "AUTO_REPLY" | "SCHEDULED";
 export type OutboundDeliveryStatus = "SENT" | "UNCERTAIN" | "PROCESSING" | "NOT_CONNECTED" | "CONFLICT";
@@ -38,6 +38,10 @@ export async function sendOutboundMessage(
   request: OutboundSendRequest
 ): Promise<OutboundSendResult> {
   if (!socket) return { status: "NOT_CONNECTED", error: "WhatsApp is not connected." };
+  if (!request.chatJid || request.chatJid.length > 180 || !request.content.trim() || request.content.length > 4000 ||
+      !["MANUAL", "AI_REPLY", "AUTO_REPLY", "SCHEDULED"].includes(request.source)) {
+    return { status: "CONFLICT", error: "The message request is invalid." };
+  }
   const idempotencyKey = request.idempotencyKey.trim();
   if (idempotencyKey.length < 8 || idempotencyKey.length > 200) {
     return { status: "CONFLICT", error: "A valid message request ID is required." };
@@ -119,7 +123,19 @@ export async function sendOutboundMessage(
 
   const timestamp = new Date();
   const whatsappMessageId = sent?.key?.id ?? null;
-  const messageId = whatsappMessageId || `local-${randomUUID()}`;
+  if (!hasConfirmedWhatsAppMessageId(whatsappMessageId)) {
+    await db.update(outboundMessages).set({
+      status: "UNCERTAIN",
+      lastError: "WhatsApp returned without a message identifier; delivery cannot be confirmed safely.",
+      updatedAt: timestamp
+    }).where(eq(outboundMessages.id, claimed.id));
+    return {
+      status: "UNCERTAIN",
+      saved: false,
+      error: "WhatsApp did not return a message ID. Check the conversation before trying again."
+    };
+  }
+  const messageId = whatsappMessageId;
   try {
     await db.transaction(async (tx) => {
       await tx.insert(messages).values({
