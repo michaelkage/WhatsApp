@@ -1,4 +1,4 @@
-const CACHE_NAME = "wa-assistant-shell-v2";
+const CACHE_NAME = "wa-assistant-shell-v3";
 const SHELL = ["./", "./manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
@@ -7,12 +7,16 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) => Promise.all(
-      keys.filter((key) => key.startsWith("wa-assistant-shell-") && key !== CACHE_NAME)
-        .map((key) => caches.delete(key))
-    )).then(() => self.clients.claim())
-  );
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    const previous = keys.filter((key) => key.startsWith("wa-assistant-shell-") && key !== CACHE_NAME);
+    await Promise.all(previous.map((key) => caches.delete(key)));
+    await self.clients.claim();
+    if (previous.length) {
+      const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const client of clients) client.postMessage({ type: "APP_UPDATED" });
+    }
+  })());
 });
 
 self.addEventListener("fetch", (event) => {
