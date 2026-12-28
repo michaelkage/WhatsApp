@@ -2,6 +2,7 @@ import { generateText } from "ai";
 import { withAIConcurrency } from "./limit.js";
 import { isRetryableAIError } from "./retry-policy.js";
 import { aiConfig, getAIModel } from "./provider.js";
+import { sanitizeAIOutput, validateAIRequest } from "./output.js";
 
 const MAX_PRIMARY_ATTEMPTS = 2;
 const RETRY_BASE_MS = 250;
@@ -39,6 +40,7 @@ export interface AITextRequest {
  * fallback provider. No fallback model or provider is guessed.
  */
 export async function generateAIText(request: AITextRequest): Promise<{ text: string; provider: string; model: string }> {
+  validateAIRequest(request);
   return withAIConcurrency(async () => {
     let primaryError: unknown;
     for (let attempt = 0; attempt < MAX_PRIMARY_ATTEMPTS; attempt++) {
@@ -51,7 +53,7 @@ export async function generateAIText(request: AITextRequest): Promise<{ text: st
           maxOutputTokens: request.maxOutputTokens,
           abortSignal: requestSignal(request.signal)
         });
-        return { text: result.text, provider: aiConfig.provider, model: aiConfig.model };
+        return { text: sanitizeAIOutput(result.text), provider: aiConfig.provider, model: aiConfig.model };
       } catch (error) {
         request.signal?.throwIfAborted();
         primaryError = error;
@@ -69,7 +71,7 @@ export async function generateAIText(request: AITextRequest): Promise<{ text: st
         maxOutputTokens: request.maxOutputTokens,
         abortSignal: requestSignal(request.signal)
       });
-      return { text: result.text, provider: aiConfig.fallbackProvider, model: aiConfig.fallbackModel };
+      return { text: sanitizeAIOutput(result.text), provider: aiConfig.fallbackProvider, model: aiConfig.fallbackModel };
     }
 
     throw primaryError instanceof Error ? primaryError : new Error("AI generation failed");
