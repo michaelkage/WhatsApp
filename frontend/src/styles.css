@@ -1023,3 +1023,8 @@ button:active:not(:disabled) { transform:scale(.97); }
 .voice-waveform{touch-action:pan-y;cursor:pointer;}
 .voice-waveform:focus-visible,.media-filter-row button:focus-visible,.sticker-load-trigger:focus-visible{outline:2px solid var(--accent,#4bc58a);outline-offset:3px;}
 @media(max-width:640px){.media-filter-row{margin-inline:-2px;padding-bottom:9px;}.media-filter-row button{padding:7px 10px;}.media-gallery-item{min-width:0;}}
+
+/* Full-screen video browsing */
+.media-video-expand{display:inline-flex;align-items:center;gap:5px;margin-left:auto;padding:4px 7px;border:1px solid #ffffff24;border-radius:6px;background:#ffffff0b;color:#d8e8dc;font:inherit;font-size:10px;cursor:pointer}
+.media-video-expand:hover{background:#ffffff18}
+.media-viewer-stage>.media-viewer-video{display:block;width:min(100%,1400px);max-height:100%;object-fit:contain;background:#000;box-shadow:0 20px 80px #000b}
