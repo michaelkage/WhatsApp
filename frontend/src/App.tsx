@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { ChatsCircle, UsersThree, Sparkle } from "@phosphor-icons/react";
-import { api, clearConfig, savedConfig, saveConfig, getAccountProfiles, getActiveAccountId, addAccountProfile, switchAccountProfile, removeAccountProfile, renameAccountProfile, getCurrentSessionId, getSendRequestKey, clearSendRequestKey, type AccountProfile, type Activity, type Chat, type DailyDigest, type DeviceSession, type MessageRecord, type Output, type ReplyMode, type StatusWatcherContact, type WhatsAppStatus } from "./lib/api";
+import { api, apiFetch, clearConfig, savedConfig, saveConfig, getAccountProfiles, getActiveAccountId, addAccountProfile, switchAccountProfile, removeAccountProfile, renameAccountProfile, getCurrentSessionId, getSendRequestKey, clearSendRequestKey, type AccountProfile, type Activity, type Chat, type DailyDigest, type DeviceSession, type MessageRecord, type Output, type ReplyMode, type StatusWatcherContact, type WhatsAppStatus } from "./lib/api";
 import SetupGuide from "./components/SetupGuide";
 import SummaryContent from "./components/SummaryContent";
 import AutomationCenter from "./components/AutomationCenter";
@@ -590,9 +590,7 @@ export default function App() {
     if (mediaUrls[message.id] || mediaLoading[message.id]) return;
     setMediaLoading((current) => ({ ...current, [message.id]: true }));
     try {
-      const response = await fetch(`${backend.replace(/\/+$/, "")}/api/chats/${encodeURIComponent(selectedChatJid ?? "")}/messages/${encodeURIComponent(message.id)}/media`, {
-        headers: { Authorization: `Bearer ${key}` }
-      });
+      const response = await apiFetch(`/api/chats/${encodeURIComponent(selectedChatJid ?? "")}/messages/${encodeURIComponent(message.id)}/media`);
       if (!response.ok) {
         const result = await response.json().catch(() => ({})) as { error?: string };
         throw new Error(result.error || "Could not load this media.");
