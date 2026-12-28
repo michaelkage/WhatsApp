@@ -676,7 +676,7 @@ export default function App() {
       notify(scope === "me" ? "Message deleted for you." : "Delete request sent to WhatsApp.");
     });
   };
-  const mediaViewerItems = (selectedChatTab === "media" ? mediaGallery : selectedMessages).filter((item) => item.mediaType === "IMAGE" || item.mediaType === "STICKER");
+  const mediaViewerItems = (selectedChatTab === "media" ? mediaGallery : selectedMessages).filter((item) => item.mediaType === "IMAGE" || item.mediaType === "STICKER" || item.mediaType === "VIDEO");
   const loadViewerMedia = useCallback((message: ChatMessage) => { void loadMessageMedia(message); }, [loadMessageMedia]);
   if (connected && (!dashboardLoaded || workspaceLoadFailed)) return <main className="workspace-gate animate__animated animate__fadeIn" role="status" aria-live="polite">
     <div className="workspace-gate-card animate__animated animate__fadeInUp">
