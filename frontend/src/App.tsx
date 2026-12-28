@@ -13,7 +13,8 @@ import SummaryContent from "./components/SummaryContent";
 import AutomationCenter from "./components/AutomationCenter";
 
 type Tab = "drafts" | "summaries" | "digests" | "automations" | "chats" | "history" | "activity";
-type ChatMessage = { id: string; senderName: string; content: string; fromMe: boolean; readAt?: string | null; receiptStatus?: "RECEIVED" | "SENT" | "SERVER_ACK" | "DELIVERED" | "READ" | "PLAYED"; timestamp: string; mediaType?: string | null; mediaMimeType?: string | null; mediaThumbnail?: string | null; mediaDuration?: number | null; mediaFileName?: string | null };
+type MessageReaction = { messageId: string; reactorJid: string; reactorName: string; emoji: string; timestamp: string };
+type ChatMessage = { id: string; senderJid: string; senderName: string; content: string; fromMe: boolean; quotedMessageId?: string | null; quotedSenderName?: string | null; quotedContent?: string | null; quotedFromMe?: boolean | null; reactions?: MessageReaction[]; readAt?: string | null; receiptStatus?: "RECEIVED" | "SENT" | "SERVER_ACK" | "DELIVERED" | "READ" | "PLAYED"; timestamp: string; mediaType?: string | null; mediaMimeType?: string | null; mediaThumbnail?: string | null; mediaDuration?: number | null; mediaFileName?: string | null };
 type ChatRule = { id: number; name: string; triggerKeyword: string; responseText: string; enabled: boolean };
 type MediaPage = { items: ChatMessage[]; hasMore: boolean; nextCursor: { before: string; beforeId: string } | null };
 type GroupInsights = { days: number; totalMessages: number; unsummarizedMessages: number; participants: Array<{ name: string; messageCount: number; lastSeen: string }>; dailyActivity: Array<{ day: string; message_count: number }> };
@@ -30,6 +31,38 @@ type TimeFormat = "12h" | "24h";
 const fmt = (value: string) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: localStorage.getItem(TIME_FORMAT_KEY) !== "24h" }).format(new Date(value));
 const busyDescription = (id: string) => id.startsWith("sum-") ? "Summarising group messages…" : id === "send-message" ? "Sending your message…" : id.startsWith("generate-") ? "Writing a reply with conversation context…" : id.startsWith("history-") ? "Requesting older messages…" : id.startsWith("recent-") ? "Fetching the latest saved messages…" : id.startsWith("draft-") ? "Updating reply suggestion…" : id === "pair" ? "Preparing WhatsApp pairing code…" : id === "ai-test" ? "Checking AI connection…" : id === "logout" ? "Logging out of WhatsApp…" : id.startsWith("cleanup-") ? "Cleaning this chat from the local database…" : "Saving your changes…";
 const mediaTitle = (message: ChatMessage) => message.mediaType === "IMAGE" ? "Picture" : message.mediaType === "VOICE_NOTE" ? "Voice note" + (message.mediaDuration ? " · " + message.mediaDuration + " seconds" : "") : message.mediaType === "STICKER" ? "Sticker" : message.mediaType === "VIDEO" ? "Video" + (message.mediaDuration ? " · " + message.mediaDuration + " seconds" : "") : message.mediaType === "DOCUMENT" ? "Document" + (message.mediaFileName ? " · " + message.mediaFileName : "") : message.mediaType === "AUDIO" ? "Audio" : "";
+const localDayKey = (value: string) => {
+  const date = new Date(value);
+  return date.getFullYear() + "-" + date.getMonth() + "-" + date.getDate();
+};
+const dateDividerLabel = (value: string) => {
+  const date = new Date(value);
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (localDayKey(value) === localDayKey(today.toISOString())) return "Today";
+  if (localDayKey(value) === localDayKey(yesterday.toISOString())) return "Yesterday";
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: "long", month: "long", day: "numeric",
+    year: date.getFullYear() === today.getFullYear() ? undefined : "numeric"
+  }).format(date);
+};
+const sameMessageGroup = (a: ChatMessage | undefined, b: ChatMessage) => Boolean(
+  a && a.fromMe === b.fromMe && (b.fromMe || a.senderJid === b.senderJid) &&
+  localDayKey(a.timestamp) === localDayKey(b.timestamp) &&
+  Math.abs(new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()) <= 5 * 60_000
+);
+const groupedReactions = (reactions: MessageReaction[]) => {
+  const grouped = new Map<string, { count: number; names: string[]; own: boolean }>();
+  for (const reaction of reactions) {
+    const item = grouped.get(reaction.emoji) ?? { count: 0, names: [], own: false };
+    item.count++;
+    item.names.push(reaction.reactorName);
+    item.own ||= reaction.reactorName === "You";
+    grouped.set(reaction.emoji, item);
+  }
+  return [...grouped.entries()].map(([emoji, item]) => ({ emoji, ...item }));
+};
 const modeLabel: Record<ReplyMode, string> = { DRAFT_ONLY: "Draft", AUTO_REPLY: "Auto", IGNORE: "Ignore" };
 export default function App() {
   const [config, setConfig] = useState(savedConfig);
@@ -567,8 +600,13 @@ export default function App() {
   const reactToMessage = async (message: ChatMessage, emoji: string) => {
     setMessageMenuId(null);
     try {
-      await api("/api/chats/" + encodeURIComponent(selectedChatJid ?? "") + "/messages/" + encodeURIComponent(message.id) + "/reaction", { method: "POST", body: JSON.stringify({ emoji }) });
-      notify("Reaction sent.");
+      const result = await api<{ reaction: MessageReaction | null }>("/api/chats/" + encodeURIComponent(selectedChatJid ?? "") + "/messages/" + encodeURIComponent(message.id) + "/reaction", { method: "POST", body: JSON.stringify({ emoji }) });
+      setSelectedMessages((current) => current.map((item) => {
+        if (item.id !== message.id) return item;
+        const reactions = (item.reactions ?? []).filter((reaction) => reaction.reactorName !== "You");
+        return { ...item, reactions: result.reaction ? [...reactions, result.reaction] : reactions };
+      }));
+      notify(emoji ? "Reaction sent." : "Reaction removed.");
     } catch (e) { setError(e instanceof Error ? e.message : "Could not send reaction"); }
   };
   const generateMessageReply = (message: ChatMessage) => {
@@ -742,8 +780,16 @@ export default function App() {
                   <button className="quiet-btn small-btn" disabled={!!busy || !isOnline} onClick={() => void run(`recent-${selectedChat.jid}`, () => fetchRecentMessages(selectedChat.jid))}><RefreshCw size={14}/> Fetch recent messages</button>
                   <button className="quiet-btn small-btn" disabled={!!busy} onClick={() => void run(`history-${selectedChat.jid}`, async () => { const result = await api<{requested:number}>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/history`, {method:"POST",body:JSON.stringify({count:50})}); notify(`Asked WhatsApp for up to ${result.requested} older messages.`); window.setTimeout(() => { if (selectedChatJid === selectedChat.jid) void api<ChatMessage[]>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/messages?limit=200`).then(setSelectedMessages); }, 4500); })}><HistoryIcon size={14}/> Load older</button>
                 </div>
-                {selectedMessages.length ? <div className="conversation-messages">{selectedMessages.slice().reverse().map((message) =>
-                  <article className={message.fromMe ? "conversation-bubble mine" : "conversation-bubble"} key={message.id}
+                {selectedMessages.length ? <div className="conversation-messages">{selectedMessages.slice().reverse().map((message, index, items) => {
+                  const previous = items[index - 1];
+                  const next = items[index + 1];
+                  const startsGroup = !sameMessageGroup(previous, message);
+                  const endsGroup = !sameMessageGroup(message, next);
+                  const showDate = !previous || localDayKey(previous.timestamp) !== localDayKey(message.timestamp);
+                  const reactions = groupedReactions(message.reactions ?? []);
+                  return <div className="message-timeline-entry" key={message.id}>
+                  {showDate && <div className="conversation-date-separator"><span>{dateDividerLabel(message.timestamp)}</span></div>}
+                  <article className={["conversation-bubble", message.fromMe ? "mine" : "", startsGroup ? "group-start" : "group-middle", endsGroup ? "group-end" : ""].filter(Boolean).join(" ")}
                   onContextMenu={(event) => { event.preventDefault(); setMessageMenuId(message.id); }}
                   onTouchStart={(event) => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); const touch = event.touches[0]; messageSwipeStart.current = { id: message.id, x: touch.clientX, y: touch.clientY }; messageMenuTimer.current = window.setTimeout(() => setMessageMenuId(message.id), 520); }}
                   onTouchEnd={(event) => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); const start = messageSwipeStart.current; const touch = event.changedTouches[0]; messageSwipeStart.current = null; if (start?.id === message.id && touch.clientX - start.x > 58 && Math.abs(touch.clientY - start.y) < 42 && selectedChat.canSend) { setReplyTarget(message); setQuoteReplyEnabled(true); setMessageMenuId(null); } }}
@@ -754,11 +800,13 @@ export default function App() {
                     {selectedChat.canSend && <button type="button" title="Reply" aria-label="Reply to message" onClick={() => { setReplyTarget(message); setQuoteReplyEnabled(true); setMessageMenuId(null); }}><Reply size={14}/></button>}
                     <button type="button" title="More message actions" aria-label="More message actions" onClick={() => setMessageMenuId((current) => current === message.id ? null : message.id)}><MoreHorizontalIcon/></button>
                   </div>
-                  <small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small>
-                  {message.fromMe && <span className={"message-receipt " + (["READ", "PLAYED"].includes(message.receiptStatus ?? "") ? "read" : "")} aria-label={"Message " + (message.receiptStatus ?? "sent").toLowerCase()} title={"WhatsApp status: " + (message.receiptStatus ?? "sent").toLowerCase()}>{["READ", "PLAYED"].includes(message.receiptStatus ?? "") || message.receiptStatus === "DELIVERED" ? "✓✓" : "✓"}</span>}
+                  {selectedChat.isGroup && startsGroup && !message.fromMe && <div className="message-sender">{message.senderName}</div>}
+                  {message.quotedMessageId && <div className={"quoted-message-preview " + (message.quotedFromMe ? "quoted-mine" : "")}><strong>{message.quotedSenderName || "Original message"}</strong><span>{message.quotedContent || "Message"}</span></div>}
                   {!message.fromMe && message.readAt && <span className="message-viewed">Viewed</span>}
                   {message.mediaType && <MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)}/>}
                   {message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}
+                  <div className="message-footer"><time>{fmt(message.timestamp)}</time>{message.fromMe && <span className={"message-receipt " + (["READ", "PLAYED"].includes(message.receiptStatus ?? "") ? "read" : "")} aria-label={"Message " + (message.receiptStatus ?? "sent").toLowerCase()}>{["READ", "PLAYED"].includes(message.receiptStatus ?? "") || message.receiptStatus === "DELIVERED" ? "✓✓" : "✓"}</span>}</div>
+                  {reactions.length > 0 && <div className="message-reactions" aria-label="Message reactions">{reactions.map((reaction) => <span key={reaction.emoji} className={reaction.own ? "message-reaction-chip own" : "message-reaction-chip"} title={reaction.names.join(", ")}><span>{reaction.emoji}</span>{reaction.count > 1 && <small>{reaction.count}</small>}</span>)}</div>}
                   {messageMenuId === message.id && <div className="message-actions-menu" onClick={(event) => event.stopPropagation()}>
                     <div className="message-action-buttons">
                       {selectedChat.canSend && <button onClick={() => { setReplyTarget(message); setQuoteReplyEnabled(true); setMessageMenuId(null); }}><Reply size={13}/> Reply</button>}
@@ -771,8 +819,8 @@ export default function App() {
                       {message.fromMe && <button className="danger-action" onClick={() => deleteChatMessage(message, "everyone")}><Trash2 size={13}/> Delete for everyone</button>}
                     </div>
                   </div>}
-                </article>
-                )}</div> : <Empty icon={<MessageCircle/>} title={messageSearch ? "No matching messages" : "No messages in this chat yet"} body={messageSearch ? "Try another word or phrase." : "Messages from this conversation will appear here."}/>}
+                </article></div>;
+                })}</div> : <Empty icon={<MessageCircle/>} title={messageSearch ? "No matching messages" : "No messages in this chat yet"} body={messageSearch ? "Try another word or phrase." : "Messages from this conversation will appear here."}/>}
                 {!selectedChat.isGroup && selectedOutputs.some((item) => item.type === "DRAFT" && item.status === "PENDING") && <button className="secondary full" onClick={() => setSelectedChatTab("replies")}>View suggested replies ({selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").length})</button>}
                 {selectedChat.isGroup && !selectedChat.canSend && <div className="send-restricted-note">{permissionLoading ? "Checking group permissions…" : "Only group admins can send messages in this group. You can still read its messages and summaries."}</div>}
                 {selectedChat.canSend && <div className="composer-wrap">
