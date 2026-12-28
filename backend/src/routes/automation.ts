@@ -29,7 +29,7 @@ export async function registerAutomationRoutes(app: FastifyInstance): Promise<vo
     }).parse(request.query);
     return db.select({
       id: scheduledMessages.id, chatJid: scheduledMessages.chatJid, chatName: chats.name,
-      content: scheduledMessages.content, sendAt: scheduledMessages.sendAt, recurrence: scheduledMessages.recurrence, status: scheduledMessages.status,
+      content: scheduledMessages.content, sendAt: scheduledMessages.sendAt, recurrence: scheduledMessages.recurrence, recurrenceDay: scheduledMessages.recurrenceDay, status: scheduledMessages.status,
       sentAt: scheduledMessages.sentAt, lastError: scheduledMessages.lastError, createdAt: scheduledMessages.createdAt
     }).from(scheduledMessages).innerJoin(chats, eq(scheduledMessages.chatJid, chats.jid))
       .where(query.chatJid ? eq(scheduledMessages.chatJid, query.chatJid) : undefined)
@@ -58,7 +58,8 @@ export async function registerAutomationRoutes(app: FastifyInstance): Promise<vo
     if (!decision.allowed) return reply.code(decision.status).send({ error: decision.reason });
     const [created] = await db.insert(scheduledMessages).values({
       chatJid: chat.jid, content: body.data.content, sendAt,
-      recurrence: body.data.recurrence === "NONE" ? null : body.data.recurrence
+      recurrence: body.data.recurrence === "NONE" ? null : body.data.recurrence,
+      recurrenceDay: body.data.recurrence === "NONE" ? null : sendAt.getUTCDate()
     }).returning({ id: scheduledMessages.id });
     return { success: true, id: created?.id };
   });
@@ -78,6 +79,8 @@ export async function registerAutomationRoutes(app: FastifyInstance): Promise<vo
       ...(body.data.content !== undefined ? { content: body.data.content } : {}),
       ...(sendAt ? { sendAt } : {}),
       ...(body.data.recurrence !== undefined ? { recurrence: body.data.recurrence === "NONE" ? null : body.data.recurrence } : {}),
+      ...(body.data.sendAt ? { recurrenceDay: body.data.recurrence === "NONE" ? null : sendAt!.getUTCDate() } : {}),
+      ...(body.data.recurrence === "NONE" ? { recurrenceDay: null } : {}),
       lastError: null
     };
     const [updated] = await db.update(scheduledMessages).set(update)
