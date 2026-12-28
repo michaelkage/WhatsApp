@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, date, index, integer, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, check, date, index, integer, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 export const apiSessions = pgTable("api_sessions", {
   id: text("id").primaryKey(),
   tokenHash: text("token_hash").notNull().unique(),
@@ -63,6 +63,10 @@ export const messages = pgTable("messages", {
   content: text("content").notNull(), fromMe: boolean("from_me").notNull().default(false),
   mediaType: text("media_type"), mediaMimeType: text("media_mime_type"), mediaThumbnail: text("media_thumbnail"), mediaDuration: integer("media_duration"), mediaFileName: text("media_file_name"), mediaPayload: text("media_payload"),
   isSummarized: boolean("is_summarized").notNull().default(false),
+  quotedMessageId: text("quoted_message_id"),
+  quotedSenderName: text("quoted_sender_name"),
+  quotedContent: text("quoted_content"),
+  quotedFromMe: boolean("quoted_from_me"),
   readAt: timestamp("read_at", { withTimezone: true }),
   receiptStatus: text("receipt_status").notNull().default("SENT"),
   receiptUpdatedAt: timestamp("receipt_updated_at", { withTimezone: true }),
@@ -72,6 +76,18 @@ export const messages = pgTable("messages", {
   index("messages_chat_cursor_idx").on(t.chatJid, t.timestamp, t.id),
   index("messages_global_cursor_idx").on(t.timestamp, t.id),
   index("messages_unsummarized_idx").on(t.chatJid, t.isSummarized, t.timestamp)
+]);
+export const messageReactions = pgTable("message_reactions", {
+  id: serial("id").primaryKey(),
+  chatJid: text("chat_jid").notNull().references(() => chats.jid, { onDelete: "cascade" }),
+  messageId: text("message_id").notNull(),
+  reactorJid: text("reactor_jid").notNull(),
+  reactorName: text("reactor_name").notNull(),
+  emoji: text("emoji").notNull(),
+  timestamp: timestamp("timestamp", { withTimezone: true }).defaultNow().notNull()
+}, (t) => [
+  uniqueIndex("message_reactions_message_reactor_idx").on(t.messageId, t.reactorJid),
+  index("message_reactions_chat_message_idx").on(t.chatJid, t.messageId)
 ]);
 export const aiOutputs = pgTable("ai_outputs", {
   id: serial("id").primaryKey(),
