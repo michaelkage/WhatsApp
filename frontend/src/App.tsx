@@ -676,6 +676,8 @@ export default function App() {
       notify(scope === "me" ? "Message deleted for you." : "Delete request sent to WhatsApp.");
     });
   };
+  const mediaViewerItems = (selectedChatTab === "media" ? mediaGallery : selectedMessages).filter((item) => item.mediaType === "IMAGE" || item.mediaType === "STICKER");
+  const loadViewerMedia = useCallback((message: ChatMessage) => { void loadMessageMedia(message); }, [loadMessageMedia]);
   if (connected && (!dashboardLoaded || workspaceLoadFailed)) return <main className="workspace-gate animate__animated animate__fadeIn" role="status" aria-live="polite">
     <div className="workspace-gate-card animate__animated animate__fadeInUp">
       <div className="workspace-gate-mark"><MessageCircle size={28}/><span className="workspace-gate-pulse"/></div>
@@ -857,7 +859,7 @@ export default function App() {
                   {selectedChat.isGroup && startsGroup && !message.fromMe && <div className="message-sender">{message.senderName}</div>}
                   {message.quotedMessageId && <button type="button" className={"quoted-message-preview " + (message.quotedFromMe ? "quoted-mine" : "")} onClick={() => void openQuotedMessage(message)} aria-label={"Open quoted message from " + (message.quotedSenderName || "original sender")}><strong>{message.quotedSenderName || "Original message"}</strong><span>{message.quotedContent || "Message"}</span><small>Tap to view original <span aria-hidden="true">↗</span></small></button>}
                   {!message.fromMe && message.readAt && <span className="message-viewed">Viewed</span>}
-                  {message.mediaType && <MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)}/>}
+                  {message.mediaType && <MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)} viewerItems={mediaViewerItems} viewerUrls={mediaUrls} viewerLoading={mediaLoading} onLoadViewerItem={loadViewerMedia}/>}
                   {message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}
                   <div className="message-footer"><time>{fmt(message.timestamp)}</time>{message.fromMe && <span className={"message-receipt " + (["READ", "PLAYED"].includes(message.receiptStatus ?? "") ? "read" : "")} aria-label={"Message " + (message.receiptStatus ?? "sent").toLowerCase()}>{["READ", "PLAYED"].includes(message.receiptStatus ?? "") || message.receiptStatus === "DELIVERED" ? "✓✓" : "✓"}</span>}</div>
                   {reactions.length > 0 && <div className="message-reactions" aria-label="Message reactions">{reactions.map((reaction) => <span key={reaction.emoji} className={reaction.own ? "message-reaction-chip own" : "message-reaction-chip"} title={reaction.names.join(", ")}><span>{reaction.emoji}</span>{reaction.count > 1 && <small>{reaction.count}</small>}</span>)}</div>}
@@ -887,7 +889,7 @@ export default function App() {
                 </div>}
 
               </div>}
-              {selectedChatTab === "media" && <div className="conversation-results media-gallery"><div className="media-filter-row" role="group" aria-label="Filter shared media">{([{value:"ALL",label:"All"},{value:"IMAGE",label:"Photos"},{value:"VIDEO",label:"Videos"},{value:"VOICE_NOTE",label:"Voice notes"},{value:"STICKER",label:"Stickers"},{value:"AUDIO",label:"Audio"},{value:"DOCUMENT",label:"Files"}] as const).map((filter) => <button type="button" key={filter.value} className={mediaFilter === filter.value ? "active" : ""} aria-pressed={mediaFilter === filter.value} onClick={() => setMediaFilter(filter.value)}>{filter.label}<span>{filter.value === "ALL" ? mediaGallery.length : mediaGallery.filter((item) => item.mediaType === filter.value).length}</span></button>)}</div>{mediaGallery.filter((message) => mediaFilter === "ALL" || message.mediaType === mediaFilter).length ? <>{mediaGallery.filter((message) => mediaFilter === "ALL" || message.mediaType === mediaFilter).map((message) => <article className={"media-gallery-item " + (message.mediaType === "STICKER" ? "media-gallery-sticker" : "")} key={message.id}><small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small><MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)}/>{message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}</article>)}{mediaGalleryHasMore && <button className="secondary full" disabled={savedOlderLoading} onClick={() => void loadOlderMedia()}>{savedOlderLoading ? "Loading older media…" : "Load older media"}</button>}</> : <Empty icon={<Images/>} title={mediaGallery.length ? "Nothing in this filter" : "No media in this chat"} body={mediaGallery.length ? "Choose another media type to see the rest of this conversation." : "Photos, stickers, videos, voice notes and documents will appear here when available."}/>}</div>}
+              {selectedChatTab === "media" && <div className="conversation-results media-gallery"><div className="media-filter-row" role="group" aria-label="Filter shared media">{([{value:"ALL",label:"All"},{value:"IMAGE",label:"Photos"},{value:"VIDEO",label:"Videos"},{value:"VOICE_NOTE",label:"Voice notes"},{value:"STICKER",label:"Stickers"},{value:"AUDIO",label:"Audio"},{value:"DOCUMENT",label:"Files"}] as const).map((filter) => <button type="button" key={filter.value} className={mediaFilter === filter.value ? "active" : ""} aria-pressed={mediaFilter === filter.value} onClick={() => setMediaFilter(filter.value)}>{filter.label}<span>{filter.value === "ALL" ? mediaGallery.length : mediaGallery.filter((item) => item.mediaType === filter.value).length}</span></button>)}</div>{mediaGallery.filter((message) => mediaFilter === "ALL" || message.mediaType === mediaFilter).length ? <>{mediaGallery.filter((message) => mediaFilter === "ALL" || message.mediaType === mediaFilter).map((message) => <article className={"media-gallery-item " + (message.mediaType === "STICKER" ? "media-gallery-sticker" : "")} key={message.id}><small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small><MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)} viewerItems={mediaViewerItems} viewerUrls={mediaUrls} viewerLoading={mediaLoading} onLoadViewerItem={loadViewerMedia}/>{message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}</article>)}{mediaGalleryHasMore && <button className="secondary full" disabled={savedOlderLoading} onClick={() => void loadOlderMedia()}>{savedOlderLoading ? "Loading older media…" : "Load older media"}</button>}</> : <Empty icon={<Images/>} title={mediaGallery.length ? "Nothing in this filter" : "No media in this chat"} body={mediaGallery.length ? "Choose another media type to see the rest of this conversation." : "Photos, stickers, videos, voice notes and documents will appear here when available."}/>}</div>}
               {selectedChatTab === "replies" && !selectedChat.isGroup && (selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").length ?
                 <div className="conversation-results">{selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").map((item) =>
                   <DraftCard key={item.id} item={item} busy={busy === `draft-${item.id}`}
@@ -1028,20 +1030,36 @@ function VoiceNotePlayer({ src, duration, autoPlay = false }: { src: string; dur
     <button type="button" className="voice-speed" onClick={() => setSpeed((value) => value === 1 ? 1.5 : value === 1.5 ? 2 : 1)} aria-label={"Playback speed " + speed + " times"}>{speed}×</button>
   </div>;
 }
-function MediaPreview({ message, url, loading, onLoad }: { message: ChatMessage; url?: string; loading: boolean; onLoad: () => void }) {
+function MediaPreview({ message, url, loading, onLoad, viewerItems, viewerUrls, viewerLoading, onLoadViewerItem }: { message: ChatMessage; url?: string; loading: boolean; onLoad: () => void; viewerItems: ChatMessage[]; viewerUrls: Record<string, string>; viewerLoading: Record<string, boolean>; onLoadViewerItem: (message: ChatMessage) => void }) {
   const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerIndex, setViewerIndex] = useState(0);
   const [autoPlayRequested, setAutoPlayRequested] = useState(false);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
   const type = message.mediaType ?? "";
   const isImage = type === "IMAGE" || type === "STICKER";
   const label = type === "STICKER" ? "View sticker" : type === "IMAGE" ? "View photo" : type === "VIDEO" ? "Load video" : type === "DOCUMENT" ? "Open document" : "Play audio";
+  const currentViewerItem = viewerItems[viewerIndex] ?? message;
+  const currentViewerUrl = viewerUrls[currentViewerItem.id];
+  const currentViewerType = currentViewerItem.mediaType ?? "";
+  const moveViewer = (direction: -1 | 1) => {
+    if (viewerItems.length < 2) return;
+    setViewerIndex((index) => (index + direction + viewerItems.length) % viewerItems.length);
+  };
   useEffect(() => {
     if (!viewerOpen) return;
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setViewerOpen(false); };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [viewerOpen]);
+    const handleKeys = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setViewerOpen(false);
+      else if (event.key === "ArrowLeft") { event.preventDefault(); moveViewer(-1); }
+      else if (event.key === "ArrowRight") { event.preventDefault(); moveViewer(1); }
+    };
+    window.addEventListener("keydown", handleKeys);
+    return () => window.removeEventListener("keydown", handleKeys);
+  }, [viewerOpen, viewerItems.length]);
+  useEffect(() => {
+    if (viewerOpen && !currentViewerUrl && !viewerLoading[currentViewerItem.id]) onLoadViewerItem(currentViewerItem);
+  }, [viewerOpen, currentViewerItem.id, currentViewerUrl, viewerLoading, onLoadViewerItem]);
   return <div className={"media-preview " + (type === "VOICE_NOTE" ? "voice-note-preview" : "")}>
-    {url && isImage && <button type="button" className="image-view-trigger" onClick={() => setViewerOpen(true)} aria-label="Open image viewer">
+    {url && isImage && <button type="button" className="image-view-trigger" onClick={() => { setViewerIndex(Math.max(0, viewerItems.findIndex((item) => item.id === message.id))); setViewerOpen(true); }} aria-label="Open image viewer">
       <img className={type === "STICKER" ? "sticker-media" : "image-media"} src={url} alt={type === "STICKER" ? "WhatsApp sticker" : "Shared image"} loading="lazy"/>
       <span className="image-view-hint"><Maximize2 size={14}/> View</span>
     </button>}
@@ -1057,10 +1075,25 @@ function MediaPreview({ message, url, loading, onLoad }: { message: ChatMessage;
     {!url && !(message.mediaThumbnail && (type === "IMAGE" || type === "VIDEO")) && type !== "STICKER" && <button type="button" className="media-load-button" onClick={() => { if (type === "VOICE_NOTE") setAutoPlayRequested(true); onLoad(); }} disabled={loading}>{loading ? <><LoaderCircle className="spin" size={14}/> Loading media…</> : <>{type === "VOICE_NOTE" ? <Play size={14}/> : type === "AUDIO" ? <Volume2 size={14}/> : type === "DOCUMENT" ? <FileText size={14}/> : <Download size={14}/>} {type === "VOICE_NOTE" ? "Load and play voice note" : label}</>}</button>}
     {url && <a className="media-download-link" href={url} download={message.mediaFileName || (type === "STICKER" ? "whatsapp-sticker.webp" : "whatsapp-media")}><Download size={12}/> Save file</a>}
     <span className="media-caption">{mediaTitle(message)}</span>
-    {viewerOpen && url && isImage && <div className="media-lightbox" role="dialog" aria-modal="true" aria-label="Image viewer" onClick={() => setViewerOpen(false)}>
-      <div className="media-lightbox-toolbar"><span>{message.mediaFileName || (type === "STICKER" ? "WhatsApp sticker" : "Photo")}</span><a href={url} download={message.mediaFileName || "whatsapp-image"} onClick={(event) => event.stopPropagation()}><Download size={16}/> Save</a><button type="button" onClick={() => setViewerOpen(false)} aria-label="Close image viewer"><X size={20}/></button></div>
-      <img src={url} alt={type === "STICKER" ? "WhatsApp sticker enlarged" : "Shared image enlarged"} onClick={(event) => event.stopPropagation()}/>
-      <span className="media-lightbox-help">Tap outside the image or press Esc to close</span>
+    {viewerOpen && <div className="media-lightbox" role="dialog" aria-modal="true" aria-label="Shared media viewer" onClick={() => setViewerOpen(false)} onTouchStart={(event) => { touchStart.current = { x: event.touches[0].clientX, y: event.touches[0].clientY }; }} onTouchEnd={(event) => {
+      if (!touchStart.current) return;
+      const dx = event.changedTouches[0].clientX - touchStart.current.x;
+      const dy = event.changedTouches[0].clientY - touchStart.current.y;
+      touchStart.current = null;
+      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.25) moveViewer(dx < 0 ? 1 : -1);
+      else if (dy > 100 && Math.abs(dy) > Math.abs(dx) * 1.4) setViewerOpen(false);
+    }}>
+      <div className="media-lightbox-toolbar" onClick={(event) => event.stopPropagation()}>
+        <span>{currentViewerItem.mediaFileName || (currentViewerType === "STICKER" ? "WhatsApp sticker" : "Photo")} · {viewerIndex + 1} of {viewerItems.length}</span>
+        {currentViewerUrl && <a href={currentViewerUrl} download={currentViewerItem.mediaFileName || (currentViewerType === "STICKER" ? "whatsapp-sticker.webp" : "whatsapp-image")}><Download size={16}/> Save</a>}
+        <button type="button" onClick={() => setViewerOpen(false)} aria-label="Close media viewer"><X size={20}/></button>
+      </div>
+      <button type="button" className="media-viewer-nav previous" onClick={(event) => { event.stopPropagation(); moveViewer(-1); }} disabled={viewerItems.length < 2} aria-label="Previous media"><ArrowLeft size={22}/></button>
+      <div className="media-viewer-stage" onClick={(event) => event.stopPropagation()}>
+        {currentViewerUrl ? <img key={currentViewerItem.id} src={currentViewerUrl} alt={currentViewerType === "STICKER" ? "WhatsApp sticker enlarged" : "Shared image enlarged"}/> : <div className="media-viewer-loading">{viewerLoading[currentViewerItem.id] ? <LoaderCircle className="spin" size={28}/> : <Images size={26}/>}<span>{viewerLoading[currentViewerItem.id] ? "Loading media…" : "Preparing media…"}</span></div>}
+      </div>
+      <button type="button" className="media-viewer-nav next" onClick={(event) => { event.stopPropagation(); moveViewer(1); }} disabled={viewerItems.length < 2} aria-label="Next media"><ArrowLeft size={22}/></button>
+      <span className="media-lightbox-help">Swipe or use ← → to browse · swipe down or press Esc to close</span>
     </div>}
   </div>;
 }
