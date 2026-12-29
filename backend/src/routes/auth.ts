@@ -56,7 +56,7 @@ export async function authenticateApiRequest(request: FastifyRequest, reply: Fas
   const authFailure = inactiveSession?.revokedAt
     ? "revoked_device_session"
     : inactiveSession ? "expired_device_session" : "unknown_or_invalid_token";
-  request.log.warn({ route: request.routeOptions.url, method: request.method, authFailure }, "API request rejected");
+  request.log.warn({ routeHint: safeRouteHint(request.routeOptions.url ?? request.url), method: request.method, authFailure }, "API request rejected");
   await reply.code(401).send({ error: "Unauthorized" });
 }
 
