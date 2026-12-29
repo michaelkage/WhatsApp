@@ -25,7 +25,7 @@ function unwrapMediaMessage(message: WAMessage["message"]): Record<string, unkno
   return content;
 }
 
-function extractMediaDetails(message: WAMessage["message"]): MediaDetails {
+export function extractMediaDetails(message: WAMessage["message"]): MediaDetails {
   const content = unwrapMediaMessage(message);
   if (!content) return { type: null, mimeType: null, thumbnail: null, duration: null, fileName: null, payload: null };
   const candidates: Array<{ type: string; value: Record<string, unknown> | null }> = [
