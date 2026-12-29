@@ -36,4 +36,21 @@ describe("extractMediaDetails", () => {
     expect(extractMediaDetails({ audioMessage: { mimetype: "audio/ogg", ptt: true, seconds: 8 } } as never).type).toBe("VOICE_NOTE");
     expect(extractMediaDetails({ audioMessage: { mimetype: "audio/mpeg", ptt: false } } as never).type).toBe("AUDIO");
   });
+
+  it("extracts image and video envelopes with bounded metadata", () => {
+    const image = extractMediaDetails({ imageMessage: {
+      mimetype: "image/jpeg", fileLength: 2048, jpegThumbnail: Buffer.from([1, 2])
+    } } as never);
+    expect(image.type).toBe("IMAGE");
+    expect(image.mimeType).toBe("image/jpeg");
+    expect(image.thumbnail).toBe(Buffer.from([1, 2]).toString("base64"));
+
+    const video = extractMediaDetails({ videoMessage: {
+      mimetype: "video/mp4", seconds: 17, fileName: "clip.mp4", fileLength: 4096
+    } } as never);
+    expect(video.type).toBe("VIDEO");
+    expect(video.duration).toBe(17);
+    expect(video.fileName).toBe("clip.mp4");
+    expect(video.payload).toBeTruthy();
+  });
 });
