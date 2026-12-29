@@ -272,7 +272,10 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
       eq(messages.chatJid, params.data.jid), eq(messages.id, params.data.messageId)
     )).limit(1);
     if (!message) return reply.code(404).send({ error: "Message not found." });
-    if (!message.mediaPayload || !message.mediaType) {\n      request.log.warn({ mediaType: message.mediaType ?? "unknown", payloadPresent: Boolean(message.mediaPayload), stage: "payload_missing" }, "WhatsApp media is unavailable");\n      return reply.code(410).send({ error: "WhatsApp did not provide enough saved information to retrieve this media. New media messages will use the improved parser." });\n    }
+    if (!message.mediaPayload || !message.mediaType) {
+      request.log.warn({ mediaType: message.mediaType ?? "unknown", payloadPresent: Boolean(message.mediaPayload), stage: "payload_missing" }, "WhatsApp media is unavailable");
+      return reply.code(410).send({ error: "WhatsApp did not provide enough saved information to retrieve this media. New media messages will use the improved parser." });
+    }
     const mediaKind = ({ IMAGE: "image", VIDEO: "video", DOCUMENT: "document", AUDIO: "audio", VOICE_NOTE: "audio", STICKER: "sticker" } as Record<string, string>)[message.mediaType];
     if (!mediaKind) return reply.code(415).send({ error: "Unsupported media type." });
     if (activeMediaDownloads >= MAX_CONCURRENT_MEDIA_DOWNLOADS) {
@@ -316,7 +319,8 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         .header("Content-Disposition", `${disposition}; filename="${safeName}"`)
         .send(Buffer.concat(chunks, totalBytes));
     } catch (error) {
-      const mediaError = error instanceof Error ? error : new Error("Unknown media retrieval failure");\n      request.log.warn({ mediaType: message.mediaType, errorName: mediaError.name, errorCode: "code" in mediaError ? String(mediaError.code) : undefined, stage: "whatsapp_download" }, "WhatsApp media download failed");
+      const mediaError = error instanceof Error ? error : new Error("Unknown media retrieval failure");
+      request.log.warn({ mediaType: message.mediaType, errorName: mediaError.name, errorCode: "code" in mediaError ? String(mediaError.code) : undefined, stage: "whatsapp_download" }, "WhatsApp media download failed");
       return reply.code(502).send({ error: "WhatsApp could not retrieve this media. It may have expired." });
     } finally {
       activeMediaDownloads = Math.max(0, activeMediaDownloads - 1);
