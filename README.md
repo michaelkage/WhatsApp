@@ -332,7 +332,7 @@ The dashboard includes persistent **Dark**, **OLED black**, and **Light** themes
 
 ### Media retrieval and authorization follow-up
 
-- Public liveness and readiness probes are explicitly excluded from dashboard-device authentication. Health checks therefore report service state rather than producing misleading missing-session warnings.
+- Device authentication is enforced only on `/api/*` routes; health checks, root probes and static assets never enter the API session guard. Public liveness and readiness probes therefore report service state rather than producing misleading missing-session warnings.
 - Authentication rejection logs use only a route category and coarse failure reason; credentials, session hashes, chat identifiers and message identifiers are never written to logs.
 - WhatsApp media parsing unwraps ephemeral, view-once (including V2), document-caption and edited-message envelopes before extracting image, video, audio, document or sticker metadata. This improves retrieval for media sent inside those message wrappers.
 - Media retrieval failures now distinguish missing saved media metadata, malformed saved metadata and failures while downloading from WhatsApp. Logs contain only media type, failure stage and a coarse error code/name.
