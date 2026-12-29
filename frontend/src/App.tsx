@@ -834,11 +834,12 @@ export default function App() {
         <div className={mobileConversationOpen ? "chat-workspace conversation-open" : "chat-workspace"}>
           <div className="chat-list chat-list-pane">
             {!filteredChats.length ? <Empty icon={<MessageCircle/>} title="No chats here" body="Try another folder or search."/> : filteredChats.map((chat) => <button type="button" title="Hold a chat to summarise it" className={["chat-list-item", selectedChatJid === chat.jid ? "selected-chat" : "", chat.unreadCount > 0 ? "unread-chat" : ""].filter(Boolean).join(" ")} key={chat.jid}
-              onContextMenu={(event) => { event.preventDefault(); void summarizeFromInbox(chat); }}
+              onContextMenu={(event) => { event.preventDefault(); if (!suppressChatClick.current) void summarizeFromInbox(chat); }}
               onTouchStart={() => { if (chatLongPressTimer.current) window.clearTimeout(chatLongPressTimer.current); suppressChatClick.current = false; chatLongPressTimer.current = window.setTimeout(() => { suppressChatClick.current = true; void summarizeFromInbox(chat); }, 620); }}
               onTouchEnd={() => { if (chatLongPressTimer.current) window.clearTimeout(chatLongPressTimer.current); }}
               onTouchMove={() => { if (chatLongPressTimer.current) window.clearTimeout(chatLongPressTimer.current); }}
               onTouchCancel={() => { if (chatLongPressTimer.current) window.clearTimeout(chatLongPressTimer.current); }}
+              onDragStart={(event) => event.preventDefault()}>
               onClick={() => { if (suppressChatClick.current) { suppressChatClick.current = false; return; } setSelectedChatJid(chat.jid); setSelectedChatTab("messages"); setMessageSearch(""); setComposer(""); conversationScrollPending.current = true; setSelectedMessages([]); setSelectedOutputs([]); setSelectedActivity([]); setSelectedRules([]); setConversationLoading(true); setReplyTarget(null); setQuoteReplyEnabled(true); setMessageMenuId(null); setPromptDraft(chat.customPrompt ?? ""); setThresholdDraft(String(chat.autoSummaryThreshold)); setMobileConversationOpen(true); }}>
               <span className={chat.isGroup ? "chat-avatar group" : "chat-avatar"}>{avatarUrls[chat.jid] ? <img src={avatarUrls[chat.jid]} alt=""/> : chat.isGroup ? <UsersThree size={19} weight="duotone"/> : <ChatsCircle size={19} weight="duotone"/>}</span>
               <span className="chat-list-copy"><strong>{chat.name}</strong><small>{chat.lastMessageFromMe ? "You: " : chat.isGroup && chat.lastMessageSenderName ? `${chat.lastMessageSenderName}: ` : ""}{chat.lastMessagePreview || (chat.isGroup ? "Group conversation" : "No messages yet")}</small></span>
