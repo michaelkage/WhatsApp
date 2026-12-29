@@ -282,13 +282,16 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
       return reply.code(429).send({ error: "Two media files are already being prepared. Try again shortly." });
     }
     activeMediaDownloads++;
+    let mediaStage = "payload_decode";
     try {
       const stored = JSON.parse(message.mediaPayload, BufferJSON.reviver) as { type?: string; content?: unknown };
       if (stored.type !== message.mediaType || !stored.content) {
         request.log.warn({ mediaType: message.mediaType, payloadType: stored.type ?? "unknown", stage: "payload_invalid" }, "WhatsApp media metadata is incomplete");
         return reply.code(410).send({ error: "The saved WhatsApp media details are incomplete. Try refreshing this message after WhatsApp syncs it again." });
       }
+      mediaStage = "whatsapp_download_start";
       const stream = await downloadContentFromMessage(stored.content as never, mediaKind as never);
+      mediaStage = "whatsapp_stream_read";
       const limits: Record<string, number> = {
         STICKER: 1.5 * 1024 * 1024, IMAGE: 10 * 1024 * 1024,
         VIDEO: 20 * 1024 * 1024, AUDIO: 16 * 1024 * 1024,
@@ -306,6 +309,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         chunks.push(part);
       }
       if (!totalBytes) return reply.code(410).send({ error: "WhatsApp returned an empty media file." });
+      mediaStage = "response_build";
       const candidateMime = (message.mediaMimeType || "").split(";")[0]?.trim().toLowerCase() || "";
       const mime = message.mediaType === "STICKER" ? "image/webp" :
         message.mediaType === "IMAGE" && /^image\/(jpeg|png|webp|gif)$/.test(candidateMime) ? candidateMime :
@@ -315,6 +319,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         "application/octet-stream";
       const safeName = (message.mediaFileName || "whatsapp-media").replaceAll("\r", "_").replaceAll("\n", "_").replaceAll('"', "_").slice(0, 120);
       const disposition = message.mediaType === "DOCUMENT" ? "attachment" : "inline";
+      mediaStage = "response_send";
       return reply.type(mime)
         .header("Cache-Control", "private, no-store")
         .header("X-Content-Type-Options", "nosniff")
@@ -323,7 +328,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         .send(Buffer.concat(chunks, totalBytes));
     } catch (error) {
       const mediaError = error instanceof Error ? error : new Error("Unknown media retrieval failure");
-      request.log.warn({ mediaType: message.mediaType, errorName: mediaError.name, errorCode: "code" in mediaError ? String(mediaError.code) : undefined, stage: "whatsapp_download" }, "WhatsApp media download failed");
+      request.log.warn({ mediaType: message.mediaType, errorName: mediaError.name, errorCode: "code" in mediaError ? String(mediaError.code) : undefined, stage: mediaStage }, "WhatsApp media download failed");
       return reply.code(502).send({ error: "WhatsApp could not retrieve this media. It may have expired." });
     } finally {
       activeMediaDownloads = Math.max(0, activeMediaDownloads - 1);
