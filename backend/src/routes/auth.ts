@@ -13,12 +13,22 @@ export function safeEqual(a: string, b: string): boolean {
 }
 
 const hashSessionToken = (token: string) => createHash("sha256").update(token).digest("hex");
+function safeRouteHint(url: string): string {
+  const pathname = url.split("?")[0] ?? "";
+  if (/^\/api\/chats\/[^/]+\/messages\/[^/]+\/media$/.test(pathname)) return "chat_message_media";
+  if (/^\/api\/chats\/[^/]+\/messages\/?$/.test(pathname)) return "chat_messages";
+  if (/^\/api\/chats\/[^/]+/.test(pathname)) return "chat_route";
+  if (pathname.startsWith("/api/auth/")) return "auth_route";
+  if (pathname.startsWith("/api/")) return "api_route";
+  return "non_api_route";
+}
+
 
 export async function authenticateApiRequest(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   const authorization = request.headers.authorization ?? "";
   const token = authorization.toLowerCase().startsWith("bearer ") ? authorization.slice(7).trim() : "";
   if (!token) {
-    request.log.warn({ route: request.routeOptions.url, method: request.method, authFailure: "missing_bearer_token" }, "API request rejected");
+    request.log.warn({ routeHint: safeRouteHint(request.url), method: request.method, authFailure: "missing_bearer_token" }, "API request rejected");
     await reply.code(401).send({ error: "Unauthorized" });
     return;
   }
