@@ -1200,3 +1200,29 @@ html[data-theme="light"] .chat-composer textarea { background:#f7faf7!important;
 @media(prefers-reduced-motion:reduce) {
   .chat-conversation-pane,.chat-list-pane,.main,.conversation-bubble,.chat-list-item,.media-preview { transition:none!important; }
 }
+
+
+/* Personality controls stay compact and use the workspace theme tokens. */
+.ai-personality-settings { display:grid; gap:13px; }
+.ai-personality-heading { display:flex; align-items:center; gap:12px; }
+.ai-personality-heading > div:nth-child(2) { flex:1; min-width:0; }
+.ai-personality-heading h3,.ai-personality-heading p { margin:0; }
+.ai-personality-heading p { margin-top:4px; color:var(--muted,#8d9f94); font-size:11px; line-height:1.5; }
+.settings-saved-icon { color:#79c99a; }
+.ai-personality-toggle,.ai-personality-field { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:10px 0; border-top:1px solid var(--line,#29382f); }
+.ai-personality-toggle span,.ai-personality-field span { display:grid; gap:3px; min-width:0; }
+.ai-personality-toggle strong,.ai-personality-field strong { font-size:12px; }
+.ai-personality-toggle small,.ai-personality-field small { color:var(--muted,#8d9f94); font-size:10px; line-height:1.45; }
+.ai-personality-toggle input { width:18px; height:18px; flex:0 0 auto; accent-color:#74c995; }
+.ai-personality-field select,.conversation-settings .settings-panel select { width:min(180px,45%); min-height:36px; padding:7px 9px; border:1px solid var(--line,#34473a); border-radius:8px; background:var(--surface,#111a14); color:var(--text,#e6efe8); font:inherit; font-size:11px; }
+.settings-inline-error { margin:0; color:#e68b82; font-size:11px; }
+.conversation-settings .settings-panel > label { display:block; margin:12px 0 6px; color:var(--muted,#9aac9f); font-size:10px; }
+.conversation-settings .settings-panel > select { display:block; width:100%; max-width:260px; }
+.conversation-settings .settings-panel > small { display:block; margin-top:8px; color:var(--muted,#8d9f94); font-size:10px; }
+.message-hover-actions { display:none !important; }
+.message-viewed { display:none !important; }
+@media(max-width:650px) {
+  .ai-personality-heading .settings-panel-icon { width:36px; height:36px; }
+  .ai-personality-field { align-items:flex-start; flex-direction:column; }
+  .ai-personality-field select,.conversation-settings .settings-panel select { width:100%; max-width:none; }
+}
