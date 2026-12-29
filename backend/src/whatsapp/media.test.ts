@@ -53,4 +53,13 @@ describe("extractMediaDetails", () => {
     expect(video.fileName).toBe("clip.mp4");
     expect(video.payload).toBeTruthy();
   });
+  it("drops unrelated context metadata so the encrypted media envelope stays compact", () => {
+    const result = extractMediaDetails({ imageMessage: {
+      mimetype: "image/jpeg", mediaKey: Buffer.from([1, 2, 3]),
+      url: "https://mmg.whatsapp.net/image", directPath: "/v/image",
+      contextInfo: { quotedMessage: { conversation: "x".repeat(20_000) } }
+    } } as never);
+    expect(result.payload).toBeTruthy();
+    expect(result.payload).not.toContain("quotedMessage");
+  });
 });
