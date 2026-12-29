@@ -29,6 +29,34 @@ interface InstallPromptEvent extends Event {
 }
 const TIME_FORMAT_KEY = "wa-assistant-time-format";
 type TimeFormat = "12h" | "24h";
+const MEDIA_CACHE_LIMIT = 24 * 1024 * 1024;
+const mediaObjectUrlCache = new Map<string, { url: string; bytes: number }>();
+let mediaObjectUrlBytes = 0;
+function getCachedMediaUrl(key: string): string | undefined {
+  const cached = mediaObjectUrlCache.get(key);
+  if (!cached) return undefined;
+  mediaObjectUrlCache.delete(key);
+  mediaObjectUrlCache.set(key, cached);
+  return cached.url;
+}
+function cacheMediaObjectUrl(key: string, blob: Blob): string {
+  const existing = mediaObjectUrlCache.get(key);
+  if (existing) return existing.url;
+  const url = URL.createObjectURL(blob);
+  mediaObjectUrlCache.set(key, { url, bytes: blob.size });
+  mediaObjectUrlBytes += blob.size;
+  while (mediaObjectUrlBytes > MEDIA_CACHE_LIMIT && mediaObjectUrlCache.size > 1) {
+    const oldestKey = mediaObjectUrlCache.keys().next().value as string | undefined;
+    if (!oldestKey) break;
+    const oldest = mediaObjectUrlCache.get(oldestKey);
+    if (!oldest) break;
+    URL.revokeObjectURL(oldest.url);
+    mediaObjectUrlBytes -= oldest.bytes;
+    mediaObjectUrlCache.delete(oldestKey);
+  }
+  return url;
+}
+
 const fmt = (value: string) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: localStorage.getItem(TIME_FORMAT_KEY) !== "24h" }).format(new Date(value));
 const busyDescription = (id: string) => id.startsWith("sum-") ? "Summarising group messages…" : id === "send-message" ? "Sending your message…" : id.startsWith("generate-") ? "Writing a reply with conversation context…" : id.startsWith("history-") ? "Requesting older messages…" : id.startsWith("recent-") ? "Fetching the latest saved messages…" : id.startsWith("draft-") ? "Updating reply suggestion…" : id === "pair" ? "Preparing WhatsApp pairing code…" : id === "ai-test" ? "Checking AI connection…" : id === "logout" ? "Logging out of WhatsApp…" : id.startsWith("cleanup-") ? "Cleaning this chat from the local database…" : "Saving your changes…";
 const mediaTitle = (message: ChatMessage) => message.mediaType === "IMAGE" ? "Picture" : message.mediaType === "VOICE_NOTE" ? "Voice note" + (message.mediaDuration ? " · " + message.mediaDuration + " seconds" : "") : message.mediaType === "STICKER" ? "Sticker" : message.mediaType === "VIDEO" ? "Video" + (message.mediaDuration ? " · " + message.mediaDuration + " seconds" : "") : message.mediaType === "DOCUMENT" ? "Document" + (message.mediaFileName ? " · " + message.mediaFileName : "") : message.mediaType === "AUDIO" ? "Audio" : "";
@@ -220,9 +248,14 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
-    setMediaUrls((current) => { Object.values(current).forEach((url) => URL.revokeObjectURL(url)); return {}; });
+    setMediaUrls({});
     setMediaLoading({});
   }, [selectedChatJid, activeAccountId]);
+  useEffect(() => () => {
+    for (const cached of mediaObjectUrlCache.values()) URL.revokeObjectURL(cached.url);
+    mediaObjectUrlCache.clear();
+    mediaObjectUrlBytes = 0;
+  }, []);
   useEffect(() => {
     if (!conversationScrollPending.current || !selectedMessages.length) return;
     const frame = window.requestAnimationFrame(() => {
@@ -634,19 +667,28 @@ export default function App() {
     finally { setSavedOlderLoading(false); }
   };
   const loadMessageMedia = async (message: ChatMessage) => {
+    const cacheKey = [activeAccountId ?? "default", selectedChatJid ?? "", message.id].join(":");
+    const cachedUrl = getCachedMediaUrl(cacheKey);
+    if (cachedUrl) {
+      setMediaUrls((current) => current[message.id] ? current : ({ ...current, [message.id]: cachedUrl }));
+      return;
+    }
     if (mediaUrls[message.id] || mediaLoading[message.id]) return;
     setMediaLoading((current) => ({ ...current, [message.id]: true }));
     try {
       const response = await apiFetch(`/api/chats/${encodeURIComponent(selectedChatJid ?? "")}/messages/${encodeURIComponent(message.id)}/media`);
       if (!response.ok) {
         const result = await response.json().catch(() => ({})) as { error?: string };
-        throw new Error(result.error || "Could not load this media.");
+        if (response.status === 401) throw new Error("Your dashboard session was rejected while loading this sticker. Reconnect this account in Settings, then try again.");
+        if (response.status === 403) throw new Error("This device is not allowed to open this media. Check its access in Settings → Devices.");
+        throw new Error(result.error || `Could not load this media (HTTP ${response.status}).`);
       }
       const length = Number(response.headers.get("content-length") || 0);
       if (length > 20 * 1024 * 1024) throw new Error("This file is larger than the 20 MB preview limit.");
       const blob = await response.blob();
       if (blob.size > 20 * 1024 * 1024) throw new Error("This file is larger than the 20 MB preview limit.");
-      setMediaUrls((current) => ({ ...current, [message.id]: URL.createObjectURL(blob) }));
+      const url = cacheMediaObjectUrl(cacheKey, blob);
+      setMediaUrls((current) => ({ ...current, [message.id]: url }));
     } catch (e) {
       notify(e instanceof Error ? e.message : "Could not load media.");
     } finally {
