@@ -22,7 +22,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.get("/health", readiness);
   app.get("/health/ready", readiness);
   app.addHook("preHandler", async (request, reply) => {
-    if (request.url === "/health" || request.url === "/health/live" || request.url === "/health/ready" || request.url === "/api/auth/session" || request.url === "/api/cron/daily-digest" || request.url === "/api/cron/dispatch") return;
+    const pathname = request.url.split("?")[0] ?? "";
+    if (pathname === "/health" || pathname === "/health/live" || pathname === "/health/ready" || pathname === "/api/auth/session" || pathname === "/api/cron/daily-digest" || pathname === "/api/cron/dispatch") return;
     await authenticateApiRequest(request, reply);
   });
   await registerAuthRoutes(app);
