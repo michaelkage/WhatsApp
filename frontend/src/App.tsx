@@ -92,6 +92,15 @@ export default function App() {
   const [key, setKey] = useState(config.key);
   const [connected, setConnected] = useState(Boolean(config.backend && config.key));
   const [tab, setTab] = useState<Tab>("chats");
+  const [theme, setTheme] = useState<"dark" | "oled" | "light">(() => {
+    const stored = localStorage.getItem("wa-dashboard-theme");
+    return stored === "oled" || stored === "light" ? stored : "dark";
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("wa-dashboard-theme", theme);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f5f7f5" : theme === "oled" ? "#000000" : "#090d0b");
+  }, [theme]);
   const [status, setStatus] = useState<WhatsAppStatus | null>(null);
   const [drafts] = useState<Output[]>([]);
   const [summaries, setSummaries] = useState<Output[]>([]);
@@ -733,6 +742,7 @@ export default function App() {
         <button className={tab === "chats" ? "nav-item active" : "nav-item"} onClick={() => setTab("chats")}><MessageCircle size={17} /> WhatsApp chats <b>{chats.filter((c) => !c.isArchived && !c.isMuted).length}</b></button>
         <button className={tab === "digests" ? "nav-item active" : "nav-item"} onClick={() => setTab("digests")}><FileText size={17} /> Daily digests <b>{dailyDigests.length}</b></button>
         <button className={tab === "automations" ? "nav-item active" : "nav-item"} onClick={() => setTab("automations")}><Settings2 size={17} /> Automations</button>
+        <button className={tab === "history" ? "nav-item active" : "nav-item"} onClick={() => setTab("history")}><HistoryIcon size={17} /> History</button>
       </nav>
       <div className="sidebar-bottom"><div className="privacy-note"><ShieldCheck size={17} /><span>Replies stay drafts until you approve them. Auto-reply is per chat.</span></div><button className="nav-item" onClick={() => { clearConfig(); setKey(""); setConfig(savedConfig()); setConnected(false); }}><LogOut size={16} /> Disconnect dashboard</button></div>
     </aside>
@@ -740,6 +750,11 @@ export default function App() {
       <header className="topbar">
         <div><div className="eyebrow">WHATSAPP / CONTROL ROOM</div><h1>{({ drafts: "Draft queue", summaries: "Conversation summaries", digests: "Daily digests", automations: "Automations", chats: "WhatsApp", history: "Message history", activity: "Activity" } as const)[tab]}</h1></div>
         <div className="top-actions">
+          <div className="theme-switcher" role="group" aria-label="Colour theme">
+            <button type="button" aria-label="Dark theme" title="Dark theme" aria-pressed={theme === "dark"} className={theme === "dark" ? "active" : ""} onClick={() => setTheme("dark")}><MoonIcon/></button>
+            <button type="button" aria-label="OLED black theme" title="OLED black theme" aria-pressed={theme === "oled"} className={theme === "oled" ? "active" : ""} onClick={() => setTheme("oled")}><ContrastIcon/></button>
+            <button type="button" aria-label="Light theme" title="Light theme" aria-pressed={theme === "light"} className={theme === "light" ? "active" : ""} onClick={() => setTheme("light")}><SunIcon/></button>
+          </div>
           {installPrompt && <button className="secondary install-btn" onClick={() => void installApp()}><Download size={14}/> Install</button>}
           <span className={status?.state === "connected" ? "connection good" : "connection"}><span className="status-dot"/> {status?.state ?? "loading"}</span>
           <div className="profile-menu-wrap" ref={profileMenuRef}>
@@ -881,7 +896,8 @@ export default function App() {
                   {showDate && <div className="conversation-date-separator"><span>{dateDividerLabel(message.timestamp)}</span></div>}
                   <article id={"message-" + message.id} className={["conversation-bubble", message.fromMe ? "mine" : "", startsGroup ? "group-start" : "group-middle", endsGroup ? "group-end" : "", highlightedMessageId === message.id ? "message-highlighted" : ""].filter(Boolean).join(" ")}
                   onContextMenu={(event) => { event.preventDefault(); setMessageMenuId(message.id); }}
-                  onTouchStart={(event) => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); const touch = event.touches[0]; messageSwipeStart.current = { id: message.id, x: touch.clientX, y: touch.clientY }; messageMenuTimer.current = window.setTimeout(() => setMessageMenuId(message.id), 520); }}
+                  onTouchStart={(event) => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); const touch = event.touches[0]; messageSwipeStart.current = { id: message.id, x: touch.clientX, y: touch.clientY }; messageMenuTimer.current = window.setTimeout(() => { setMessageMenuId(message.id); }, 520); }}
+                  onDragStart={(event) => event.preventDefault()}
                   onTouchEnd={(event) => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); const start = messageSwipeStart.current; const touch = event.changedTouches[0]; messageSwipeStart.current = null; if (start?.id === message.id && touch.clientX - start.x > 58 && Math.abs(touch.clientY - start.y) < 42 && selectedChat.canSend) { setReplyTarget(message); setQuoteReplyEnabled(true); setMessageMenuId(null); } }}
                   onTouchMove={(event) => { const start = messageSwipeStart.current; const touch = event.touches[0]; if (start && (Math.abs(touch.clientX - start.x) > 12 || Math.abs(touch.clientY - start.y) > 12) && messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); }}
                   onTouchCancel={() => { if (messageMenuTimer.current) window.clearTimeout(messageMenuTimer.current); messageSwipeStart.current = null; }}>
