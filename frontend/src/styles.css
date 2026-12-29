@@ -1030,3 +1030,50 @@ button:active:not(:disabled) { transform:scale(.97); }
 .media-video-expand{display:inline-flex;align-items:center;gap:5px;margin-left:auto;padding:4px 7px;border:1px solid #ffffff24;border-radius:6px;background:#ffffff0b;color:#d8e8dc;font:inherit;font-size:10px;cursor:pointer}
 .media-video-expand:hover{background:#ffffff18}
 .media-viewer-stage>.media-viewer-video{display:block;width:min(100%,1400px);max-height:100%;object-fit:contain;background:#000;box-shadow:0 20px 80px #000b}
+
+
+/* Interaction polish: controls should never enter browser text-selection mode. */
+button,
+[role="button"],
+.chat-list-item,
+.chat-list-item *,
+.icon-btn,
+.primary,
+.secondary,
+.tab-button,
+.chat-filter-row button,
+.message-actions,
+.message-reaction,
+.reaction-picker,
+.sticker-load-trigger,
+.media-video-expand {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.chat-list-item {
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+[role="button"] {
+  -webkit-tap-highlight-color: transparent;
+}
+button:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid var(--accent, #4bc58a);
+  outline-offset: 2px;
+}
+.chat-list-item:active {
+  transform: scale(.995);
+}
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  .chat-list-item,
+  .message-bubble,
+  .chat-conversation-pane {
+    transition-property: background-color, border-color, color, opacity, transform, box-shadow;
+    transition-duration: 140ms;
+    transition-timing-function: ease-out;
+  }
+}
