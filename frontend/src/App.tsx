@@ -931,8 +931,8 @@ export default function App() {
                   <button className="quiet-btn small-btn" disabled={!!busy} onClick={() => void run(`history-${selectedChat.jid}`, async () => { const result = await api<{requested:number}>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/history`, {method:"POST",body:JSON.stringify({count:50})}); notify(`Asked WhatsApp for up to ${result.requested} older messages.`); window.setTimeout(() => { if (selectedChatJid === selectedChat.jid) void api<ChatMessage[]>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/messages?limit=200`).then(setSelectedMessages); }, 4500); })}><HistoryIcon size={14}/> Load older</button>
                 </div>
                 {selectedMessages.length ? <Virtuoso key={selectedChatJid ?? "empty-chat"} ref={messageListRef} className="conversation-messages" style={{ height: "100%", width: "100%" }} data={timelineMessages} increaseViewportBy={{ top: 650, bottom: 900 }} initialTopMostItemIndex={Math.max(0, timelineMessages.length - 1)} followOutput="smooth" atBottomThreshold={120} itemContent={(index, message) => {
-                  const previous = items[index - 1];
-                  const next = items[index + 1];
+                  const previous = timelineMessages[index - 1];
+                  const next = timelineMessages[index + 1];
                   const startsGroup = !sameMessageGroup(previous, message);
                   const endsGroup = !sameMessageGroup(message, next);
                   const showDate = !previous || localDayKey(previous.timestamp) !== localDayKey(message.timestamp);
