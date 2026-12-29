@@ -1226,3 +1226,18 @@ html[data-theme="light"] .chat-composer textarea { background:#f7faf7!important;
   .ai-personality-field { align-items:flex-start; flex-direction:column; }
   .ai-personality-field select,.conversation-settings .settings-panel select { width:100%; max-width:none; }
 }
+
+
+/* Mobile chat index: let the document own vertical scrolling. The bottom bar stays fixed. */
+@media (max-width: 900px) {
+  html, body, #root { min-height:100%; height:auto; overflow-y:auto; }
+  body { overscroll-behavior-y:auto; }
+  .app-shell { min-height:100dvh; height:auto; overflow:visible; }
+  .main { min-height:0; overflow:visible; padding-bottom:calc(88px + env(safe-area-inset-bottom)); }
+  .chat-content, .chat-workspace { height:auto !important; min-height:0 !important; overflow:visible; }
+  .chat-workspace { display:block; }
+  .chat-list-pane {
+    display:grid; height:auto !important; max-height:none !important; min-height:0;
+    overflow:visible !important; align-content:start;
+  }
+}
