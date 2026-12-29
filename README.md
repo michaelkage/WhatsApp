@@ -327,5 +327,5 @@ The dashboard includes persistent **Dark**, **OLED black**, and **Light** themes
 
 ### Media authorization diagnostics
 
-- Rejected API requests now emit a warning with the request path and a coarse reason (missing bearer token, expired device session, revoked device session, or unknown token). Bearer values and token hashes are never logged.
+- Rejected API requests now emit a warning with the route template and a coarse reason (missing bearer token, expired device session, revoked device session, or unknown token). Bearer values and token hashes are never logged.
 - A 401 during a sticker/media request now gives a media-specific explanation. It does not retry with a revoked credential or weaken device-session checks.
