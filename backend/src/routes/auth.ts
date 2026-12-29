@@ -14,7 +14,7 @@ export function safeEqual(a: string, b: string): boolean {
 
 const hashSessionToken = (token: string) => createHash("sha256").update(token).digest("hex");
 function safeRouteHint(url: string): string {
-  const pathname = url.split("?")[0] ?? "";
+  const pathname = (url.split("?")[0] ?? "").replace(/\/+$/, "") || "/";
   if (pathname === "/health/live") return "health_liveness";
   if (pathname === "/health" || pathname === "/health/ready") return "health_readiness";
   if (/^\/api\/chats\/[^/]+\/messages\/[^/]+\/media$/.test(pathname)) return "chat_message_media";
