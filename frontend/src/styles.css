@@ -1149,3 +1149,22 @@ html[data-theme="light"] .theme-switcher button.active { background:#dcefe2; col
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after { scroll-behavior:auto!important; animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; }
 }
+
+/* Large conversation rendering and restrained navigation motion. */
+.conversation-messages { contain:layout style; }
+.message-timeline-entry { content-visibility:auto; contain-intrinsic-size:auto 112px; }
+.conversation-bubble,.chat-list-item,.nav-item,.conversation-tabs button,.media-preview {
+  transition:background-color 150ms ease,border-color 150ms ease,color 150ms ease,opacity 150ms ease,transform 150ms ease;
+}
+.chat-conversation-pane,.chat-list-pane,.main { transition:opacity 140ms ease; }
+html[data-theme="oled"] .conversation-date-separator span { background:#080808; color:#c5c5c5; border-color:#303030; }
+html[data-theme="light"] .conversation-date-separator span { background:#f7faf7; color:#405247; border-color:#d6e1d8; }
+html[data-theme="light"] .message-reaction-chip { color:#273b2e; background:#f8fbf8; border-color:#cbd9cf; }
+html[data-theme="light"] .quoted-message-preview { color:#263a2c; background:#e3ece5; border-color:#9bb9a3; }
+html[data-theme="light"] .message-actions-menu,html[data-theme="light"] .message-reaction-picker { color:#26372c; background:#fff; border-color:#cbd8ce; }
+@media(max-width:650px) {
+  .conversation-messages { padding-bottom:calc(12px + env(safe-area-inset-bottom)); }
+  .message-timeline-entry { contain-intrinsic-size:auto 104px; }
+  .conversation-bubble { max-width:min(90%,520px); overflow-wrap:anywhere; }
+  .media-lightbox { padding-bottom:env(safe-area-inset-bottom); }
+}
