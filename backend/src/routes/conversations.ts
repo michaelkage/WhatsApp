@@ -71,20 +71,26 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
       .where(where ? and(where, eq(chats.isMuted, false)) : eq(chats.isMuted, false))
       .orderBy(...ordering).limit(query.limit);
   });
-  app.get("/api/chats", async () => db.select({
-    jid: chats.jid, name: chats.name, isGroup: chats.isGroup, canSend: chats.canSend, replyMode: chats.replyMode,
-    lastMessagePreview: sql<string | null>`(select ${messages.content} from messages where ${messages.chatJid} = ${chats.jid} order by ${messages.timestamp} desc limit 1)`,
-    lastMessageSenderName: sql<string | null>`(select ${messages.senderName} from messages where ${messages.chatJid} = ${chats.jid} order by ${messages.timestamp} desc limit 1)`,
-    lastMessageFromMe: sql<boolean | null>`(select ${messages.fromMe} from messages where ${messages.chatJid} = ${chats.jid} order by ${messages.timestamp} desc limit 1)`,
-    autoSummaryThreshold: chats.autoSummaryThreshold, customPrompt: chats.customPrompt,
-    summaryPersonalityEnabled: chats.summaryPersonalityEnabled, replyPersonalityEnabled: chats.replyPersonalityEnabled,
-    summaryTone: chats.summaryTone, replyTone: chats.replyTone,
-    lastMessageAt: chats.lastMessageAt, lastReadAt: chats.lastReadAt,
-    isArchived: chats.isArchived, isMuted: chats.isMuted, digestEnabled: chats.digestEnabled,
-    unreadCount: sql<number>`count(*) filter (where ${messages.fromMe} = false and ${messages.timestamp} > coalesce(${chats.lastReadAt}, 'epoch'::timestamptz))::int`,
-    unsummarizedCount: sql<number>`count(*) filter (where ${messages.isSummarized} = false)::int`
-  }).from(chats).leftJoin(messages, eq(messages.chatJid, chats.jid))
-    .groupBy(chats.jid).orderBy(desc(chats.lastMessageAt)));
+  app.get("/api/chats", async () => {
+    const rows = await db.select({
+      jid: chats.jid, name: chats.name, isGroup: chats.isGroup, canSend: chats.canSend, replyMode: chats.replyMode,
+      lastMessagePreview: sql<string | null>`(select ${messages.content} from messages where ${messages.chatJid} = ${chats.jid} order by ${messages.timestamp} desc limit 1)`,
+      lastMessageSenderName: sql<string | null>`(select ${messages.senderName} from messages where ${messages.chatJid} = ${chats.jid} order by ${messages.timestamp} desc limit 1)`,
+      lastMessageFromMe: sql<boolean | null>`(select ${messages.fromMe} from messages where ${messages.chatJid} = ${chats.jid} order by ${messages.timestamp} desc limit 1)`,
+      autoSummaryThreshold: chats.autoSummaryThreshold, customPrompt: chats.customPrompt,
+      summaryPersonalityEnabled: chats.summaryPersonalityEnabled, replyPersonalityEnabled: chats.replyPersonalityEnabled,
+      summaryTone: chats.summaryTone, replyTone: chats.replyTone,
+      lastMessageAt: chats.lastMessageAt, lastReadAt: chats.lastReadAt,
+      isArchived: chats.isArchived, isMuted: chats.isMuted, digestEnabled: chats.digestEnabled,
+      unreadCount: sql<number>`count(*) filter (where ${messages.fromMe} = false and ${messages.timestamp} > coalesce(${chats.lastReadAt}, 'epoch'::timestamptz))::int`,
+      unsummarizedCount: sql<number>`count(*) filter (where ${messages.isSummarized} = false)::int`
+    }).from(chats).leftJoin(messages, eq(messages.chatJid, chats.jid))
+      .groupBy(chats.jid).orderBy(desc(chats.lastMessageAt));
+    const user = getSocket()?.user as unknown as Record<string, unknown> | undefined;
+    const normalizeJid = (value: unknown) => String(value ?? "").trim().toLowerCase().replace(/:\d+@/, "@");
+    const ownJids = new Set([user?.id, user?.lid, user?.phoneNumber].filter(Boolean).map(normalizeJid));
+    return ownJids.size ? rows.filter((chat) => !ownJids.has(normalizeJid(chat.jid))) : rows;
+  });
   app.patch("/api/chats/:jid", async (request, reply) => {
     const params = jidParams.safeParse(request.params);
     const body = z.object({
