@@ -17,7 +17,11 @@ const hashSessionToken = (token: string) => createHash("sha256").update(token).d
 export async function authenticateApiRequest(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   const authorization = request.headers.authorization ?? "";
   const token = authorization.toLowerCase().startsWith("bearer ") ? authorization.slice(7).trim() : "";
-  if (!token) { await reply.code(401).send({ error: "Unauthorized" }); return; }
+  if (!token) {
+    request.log.warn({ path: request.url, authFailure: "missing_bearer_token" }, "API request rejected");
+    await reply.code(401).send({ error: "Unauthorized" });
+    return;
+  }
   const [session] = await db.select({ id: apiSessions.id, lastSeenAt: apiSessions.lastSeenAt })
     .from(apiSessions).where(and(
       eq(apiSessions.tokenHash, hashSessionToken(token)),
@@ -33,7 +37,18 @@ export async function authenticateApiRequest(request: FastifyRequest, reply: Fas
     return;
   }
   // Temporary compatibility path for clients that have not yet exchanged APP_API_KEY.
-  if (!safeEqual(token, process.env.APP_API_KEY ?? "")) await reply.code(401).send({ error: "Unauthorized" });
+  if (safeEqual(token, process.env.APP_API_KEY ?? "")) return;
+
+  // Diagnose stale/revoked device sessions without ever logging the bearer token or its hash.
+  const [inactiveSession] = await db.select({
+    expiresAt: apiSessions.expiresAt,
+    revokedAt: apiSessions.revokedAt
+  }).from(apiSessions).where(eq(apiSessions.tokenHash, hashSessionToken(token))).limit(1);
+  const authFailure = inactiveSession?.revokedAt
+    ? "revoked_device_session"
+    : inactiveSession ? "expired_device_session" : "unknown_or_invalid_token";
+  request.log.warn({ path: request.url, authFailure }, "API request rejected");
+  await reply.code(401).send({ error: "Unauthorized" });
 }
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
