@@ -68,6 +68,34 @@ export async function registerConnectionRoutes(app: FastifyInstance): Promise<vo
     setReadReceiptsEnabled(next.readReceiptsEnabled);
     return next;
   });
+  app.get("/api/ai/preferences", async () => {
+    const [settings] = await db.select().from(accountSettings).limit(1);
+    return {
+      summaryPersonalityEnabled: settings?.summaryPersonalityEnabled ?? true,
+      replyPersonalityEnabled: settings?.replyPersonalityEnabled ?? true,
+      summaryTone: settings?.summaryTone ?? "CASUAL",
+      replyTone: settings?.replyTone ?? "FRIENDLY"
+    };
+  });
+  app.patch("/api/ai/preferences", async (request, reply) => {
+    const body = z.object({
+      summaryPersonalityEnabled: z.boolean().optional(),
+      replyPersonalityEnabled: z.boolean().optional(),
+      summaryTone: z.enum(["CASUAL", "NEUTRAL", "PROFESSIONAL", "CONCISE", "PLAYFUL"]).optional(),
+      replyTone: z.enum(["FRIENDLY", "WARM", "PROFESSIONAL", "CONCISE", "PLAYFUL"]).optional()
+    }).strict().refine((value) => Object.keys(value).length > 0).safeParse(request.body);
+    if (!body.success) return reply.code(400).send({ error: "Choose at least one valid AI personality setting." });
+    const [current] = await db.select().from(accountSettings).limit(1);
+    const next = {
+      summaryPersonalityEnabled: body.data.summaryPersonalityEnabled ?? current?.summaryPersonalityEnabled ?? true,
+      replyPersonalityEnabled: body.data.replyPersonalityEnabled ?? current?.replyPersonalityEnabled ?? true,
+      summaryTone: body.data.summaryTone ?? current?.summaryTone ?? "CASUAL",
+      replyTone: body.data.replyTone ?? current?.replyTone ?? "FRIENDLY"
+    };
+    await db.insert(accountSettings).values({ id: "default", ...next })
+      .onConflictDoUpdate({ target: accountSettings.id, set: { ...next, updatedAt: new Date() } });
+    return next;
+  });
   app.get("/api/status-watchers", async () => db.select({
     jid: chats.jid, name: chats.name,
     enabled: sql<boolean>`(${statusWatchers.jid} is not null)`
