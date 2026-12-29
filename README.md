@@ -315,3 +315,11 @@ The System status panel reports scheduled-message states and highlights processi
 ## Dashboard themes and mobile interaction polish
 
 The dashboard includes persistent **Dark**, **OLED black**, and **Light** themes. The selected theme is saved locally on the device and applied across the workspace. Chat bubbles, message spacing, controls, reaction pickers, and navigation use more consistent sizing and touch feedback. Mobile navigation remains fixed to the bottom with safe-area spacing; conversation scrolling is contained, the composer stays reachable above the keyboard, and message swipe-right continues to reply while a long press opens message actions.
+
+
+## Conversation performance and media access
+
+- Long message timelines use variable-height list virtualization. Only the visible window plus an overscan buffer is mounted, while message grouping, date separators, reactions and quoted replies are calculated against the complete loaded timeline. The virtualized list follows new messages and preserves the existing older-message pagination flow.
+- Media previews use a bounded in-memory object-URL cache (24 MiB) shared across chat switches in the same browser session. Least-recently-used entries are evicted and their object URLs are revoked; media still loads only after a user opens or plays it. The cache is not persisted to disk.
+- Sticker media requests use the same authenticated device session as the rest of the dashboard. If the backend returns an authorization failure, the viewer now explains that the device session must be reconnected instead of presenting an ambiguous media error. This does not bypass session authentication.
+- Offscreen message rows use browser content-visibility as an additional rendering optimization. Navigation and message surfaces use short transitions, with reduced-motion preferences still respected.
