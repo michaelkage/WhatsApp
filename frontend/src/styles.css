@@ -1175,7 +1175,7 @@ html[data-theme="light"] .message-actions-menu,html[data-theme="light"] .message
 html,body,#root { min-height:100%; }
 body { background:var(--wa-bg,#090d0b); color:var(--wa-text,#e9f0eb); }
 .conversation-messages { overscroll-behavior:contain; }
-.message-timeline-entry { contain:layout paint style; }
+.message-timeline-entry { contain:layout style; }
 .media-preview img { max-width:100%; }
 .media-viewer-stage img,.media-viewer-stage video { max-width:100%; max-height:calc(100dvh - 116px); object-fit:contain; }
 html[data-theme="oled"] .sidebar { background:#000!important; border-color:#242424!important; }
