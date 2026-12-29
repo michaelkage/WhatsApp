@@ -272,7 +272,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
       eq(messages.chatJid, params.data.jid), eq(messages.id, params.data.messageId)
     )).limit(1);
     if (!message) return reply.code(404).send({ error: "Message not found." });
-    if (!message.mediaPayload || !message.mediaType) return reply.code(410).send({ error: "This media is no longer available from WhatsApp." });
+    if (!message.mediaPayload || !message.mediaType) {\n      request.log.warn({ mediaType: message.mediaType ?? "unknown", payloadPresent: Boolean(message.mediaPayload), stage: "payload_missing" }, "WhatsApp media is unavailable");\n      return reply.code(410).send({ error: "WhatsApp did not provide enough saved information to retrieve this media. New media messages will use the improved parser." });\n    }
     const mediaKind = ({ IMAGE: "image", VIDEO: "video", DOCUMENT: "document", AUDIO: "audio", VOICE_NOTE: "audio", STICKER: "sticker" } as Record<string, string>)[message.mediaType];
     if (!mediaKind) return reply.code(415).send({ error: "Unsupported media type." });
     if (activeMediaDownloads >= MAX_CONCURRENT_MEDIA_DOWNLOADS) {
@@ -281,7 +281,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
     activeMediaDownloads++;
     try {
       const stored = JSON.parse(message.mediaPayload, BufferJSON.reviver) as { type?: string; content?: unknown };
-      if (stored.type !== message.mediaType || !stored.content) return reply.code(410).send({ error: "Media information is incomplete." });
+      if (stored.type !== message.mediaType || !stored.content) {\n        request.log.warn({ mediaType: message.mediaType, payloadType: stored.type ?? "unknown", stage: "payload_invalid" }, "WhatsApp media metadata is incomplete");\n        return reply.code(410).send({ error: "The saved WhatsApp media details are incomplete. Try refreshing this message after WhatsApp syncs it again." });\n      }
       const stream = await downloadContentFromMessage(stored.content as never, mediaKind as never);
       const limits: Record<string, number> = {
         STICKER: 1.5 * 1024 * 1024, IMAGE: 10 * 1024 * 1024,
@@ -316,7 +316,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         .header("Content-Disposition", `${disposition}; filename="${safeName}"`)
         .send(Buffer.concat(chunks, totalBytes));
     } catch (error) {
-      request.log.warn({ err: error }, "WhatsApp media download failed");
+      const mediaError = error instanceof Error ? error : new Error("Unknown media retrieval failure");\n      request.log.warn({ mediaType: message.mediaType, errorName: mediaError.name, errorCode: "code" in mediaError ? String(mediaError.code) : undefined, stage: "whatsapp_download" }, "WhatsApp media download failed");
       return reply.code(502).send({ error: "WhatsApp could not retrieve this media. It may have expired." });
     } finally {
       activeMediaDownloads = Math.max(0, activeMediaDownloads - 1);
