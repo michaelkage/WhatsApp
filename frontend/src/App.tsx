@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import {
   Activity as ActivityIcon, ArrowLeft, Check, CircleHelp, FileText, History as HistoryIcon,
   LogOut, MessageCircle, MessageSquareText, RefreshCw, Search, Send, Images, ArrowDown, Wrench,
-  Settings2, ShieldCheck, Smartphone, Sparkles, Wifi, X, LoaderCircle, Download, Reply, Trash2, Copy
+  Settings2, ShieldCheck, Smartphone, Sparkles, Wifi, X, LoaderCircle, Download, Reply, Trash2, Copy,
+  Moon as MoonIcon, Contrast as ContrastIcon, Sun as SunIcon
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { ChatsCircle, UsersThree, Sparkle } from "@phosphor-icons/react";
