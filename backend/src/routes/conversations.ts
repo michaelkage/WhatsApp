@@ -313,7 +313,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         ["AUDIO", "VOICE_NOTE"].includes(message.mediaType) && /^audio\/(ogg|mpeg|mp4|webm|wav)$/.test(candidateMime) ? candidateMime :
         message.mediaType === "DOCUMENT" && /^(application\/pdf|text\/plain|application\/msword|application\/vnd\.(openxmlformats-officedocument|ms-excel|ms-powerpoint)|application\/zip)$/.test(candidateMime) ? candidateMime :
         "application/octet-stream";
-      const safeName = (message.mediaFileName || "whatsapp-media").replace(/[\\r\\n"]/g, "_").slice(0, 120);
+      const safeName = (message.mediaFileName || "whatsapp-media").replaceAll("\r", "_").replaceAll("\n", "_").replaceAll('"', "_").slice(0, 120);
       const disposition = message.mediaType === "DOCUMENT" ? "attachment" : "inline";
       return reply.type(mime)
         .header("Cache-Control", "private, no-store")
