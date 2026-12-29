@@ -117,7 +117,7 @@ export function MediaPreview({ message, url, loading, onLoad, viewerItems, viewe
   }, [viewerOpen, currentViewerItem.id, currentViewerUrl, viewerLoading, onLoadViewerItem]);
   return <div className={"media-preview " + (type === "VOICE_NOTE" ? "voice-note-preview" : "")}>
     {url && isImage && <button type="button" className="image-view-trigger" onClick={openViewer} aria-label="Open image viewer">
-      <img className={type === "STICKER" ? "sticker-media" : "image-media"} src={url} alt={type === "STICKER" ? "WhatsApp sticker" : "Shared image"} loading="lazy"/>
+      <img className={type === "STICKER" ? "sticker-media" : "image-media"} src={url} alt={type === "STICKER" ? "WhatsApp sticker" : "Shared image"} loading="lazy" decoding="async"/>
       <span className="image-view-hint"><Maximize2 size={14}/> View</span>
     </button>}
     {url && type === "VIDEO" && <div className="video-media-card"><video className="video-media" src={url} controls preload="metadata" playsInline/><div className="media-file-meta"><Play size={13}/><span>Video{message.mediaDuration ? " · " + formatMediaTime(message.mediaDuration) : ""}</span><button type="button" className="media-video-expand" onClick={openViewer}><Maximize2 size={13}/> Full screen</button></div></div>}
@@ -125,7 +125,7 @@ export function MediaPreview({ message, url, loading, onLoad, viewerItems, viewe
     {url && type === "AUDIO" && <div className="audio-file-card"><Volume2 size={18}/><div><strong>{message.mediaFileName || "Audio message"}</strong><small>{message.mediaDuration ? formatMediaTime(message.mediaDuration) : "Audio file"}</small></div><audio src={url} controls preload="none"/></div>}
     {url && type === "DOCUMENT" && <a className="document-media-link document-media-card" href={url} target="_blank" rel="noreferrer"><FileText size={21}/><span><strong>{message.mediaFileName || "Shared document"}</strong><small>Open document in a new tab</small></span><Download size={15}/></a>}
     {!url && message.mediaThumbnail && (type === "IMAGE" || type === "VIDEO") && <button type="button" className="media-thumb-trigger" onClick={openViewer} disabled={loading} aria-label={label}>
-      <img className="image-media media-thumb-preview" src={"data:image/jpeg;base64," + message.mediaThumbnail} alt="Shared media preview" loading="lazy"/>
+      <img className="image-media media-thumb-preview" src={"data:image/jpeg;base64," + message.mediaThumbnail} alt="Shared media preview" loading="lazy" decoding="async"/>
       <span className="media-thumb-overlay">{loading ? <LoaderCircle className="spin" size={20}/> : type === "VIDEO" ? <Play size={22} fill="currentColor"/> : <Maximize2 size={18}/>}</span>
     </button>}
     {!url && type === "STICKER" && <button type="button" className="sticker-load-trigger" onClick={openViewer} disabled={loading}>{loading ? <LoaderCircle className="spin" size={18}/> : <Images size={20}/>}<span>{loading ? "Opening sticker…" : "Tap to view sticker"}</span></button>}
@@ -147,7 +147,7 @@ export function MediaPreview({ message, url, loading, onLoad, viewerItems, viewe
       </div>
       <button type="button" className="media-viewer-nav previous" onClick={(event) => { event.stopPropagation(); moveViewer(-1); }} disabled={viewerItems.length < 2} aria-label="Previous media"><ArrowLeft size={22}/></button>
       <div className="media-viewer-stage" onClick={(event) => event.stopPropagation()}>
-        {currentViewerUrl && currentViewerType === "VIDEO" ? <video key={currentViewerItem.id} className="media-viewer-video" src={currentViewerUrl} controls playsInline preload="metadata"/> : currentViewerUrl ? <img key={currentViewerItem.id} src={currentViewerUrl} alt={currentViewerType === "STICKER" ? "WhatsApp sticker enlarged" : "Shared image enlarged"}/> : <div className="media-viewer-loading">{viewerLoading[currentViewerItem.id] ? <LoaderCircle className="spin" size={28}/> : <Images size={26}/>}<span>{viewerLoading[currentViewerItem.id] ? "Loading media…" : "Preparing media…"}</span></div>}
+        {currentViewerUrl && currentViewerType === "VIDEO" ? <video key={currentViewerItem.id} className="media-viewer-video" src={currentViewerUrl} controls playsInline preload="metadata"/> : currentViewerUrl ? <img key={currentViewerItem.id} src={currentViewerUrl} alt={currentViewerType === "STICKER" ? "WhatsApp sticker enlarged" : "Shared image enlarged"} decoding="async"/> : <div className="media-viewer-loading">{viewerLoading[currentViewerItem.id] ? <LoaderCircle className="spin" size={28}/> : <Images size={26}/>}<span>{viewerLoading[currentViewerItem.id] ? "Loading media…" : "Preparing media…"}</span></div>}
       </div>
       <button type="button" className="media-viewer-nav next" onClick={(event) => { event.stopPropagation(); moveViewer(1); }} disabled={viewerItems.length < 2} aria-label="Next media"><ArrowLeft size={22}/></button>
       <span className="media-lightbox-help">Swipe or use ← → to browse · swipe down or press Esc to close</span>
