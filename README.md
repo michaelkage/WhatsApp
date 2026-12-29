@@ -260,7 +260,7 @@ After saving the secret, allow the next scheduled run to execute. The dispatcher
 
 - Messages authored by the linked account are consistently labelled **You**. Group participant names are resolved from WhatsApp group metadata before falling back to a push name, avoiding the account profile name being shown as another participant.
 - The conversation quick-action bar sits below the scrolling message area, so chat actions remain available without scrolling through the history.
-- Read state is synchronized from WhatsApp chat unread-count updates. When WhatsApp reports a chat as read on the primary phone or a linked device, incoming messages in that chat are marked **Viewed** here. Opening a conversation in this dashboard also records its read state when automatic read receipts are enabled.
+- Read state is synchronized from WhatsApp chat unread-count updates. When WhatsApp reports a chat as read on the primary phone or a linked device, incoming messages in that chat are marked read locally. Opening a conversation in this dashboard also records its read state. The privacy setting controls only whether a WhatsApp read receipt is sent.
 - Outgoing messages show delivery/read ticks when WhatsApp provides message status or receipt updates. Group and privacy settings can limit the detail WhatsApp reports, so the dashboard only shows states actually received.
 
 
@@ -312,6 +312,14 @@ Message-retention cleanup runs transactionally across the message and its messag
 
 The System status panel reports scheduled-message states and highlights processing jobs whose leases have become stale, alongside existing queue and outbound-delivery diagnostics. Archive search results are rendered directly from the database's ranked results, with a quick clear-search action.
 
+
+## AI personality and conversation density
+
+AI personality is enabled by default but can be switched off independently for summaries and automatic replies. Summary tones are **Casual** (default), **Neutral**, **Professional**, **Concise**, and **Playful**. Reply tones are **Friendly** (default), **Warm**, **Professional**, **Short & direct**, and **Playful**. These preferences are stored per WhatsApp backend/account in Neon and apply to manual summaries, threshold summaries, daily digests, AI reply suggestions and automatic replies.
+
+Each chat can override the global summary tone, reply tone, and whether personality is enabled for either feature. Leave a chat on **Use account default** to inherit the account preference. Chat-specific custom instructions remain available alongside these settings. The casual summary voice connects the conversation into a readable catch-up, attributes statements to saved participant names and uses restrained humour. It must not invent flirting, motives, decisions, attendance requests, deadlines or other events; uncertain interpretations must be clearly framed as uncertain. Disabling personality restores a neutral reporting/reply voice.
+
+Message reaction controls are revealed through the existing hold/right-click message action menu rather than a permanent floating emoji toolbar. Incoming messages no longer carry a separate "Viewed" label; outgoing delivery state uses compact WhatsApp-style single/double ticks, with read ticks highlighted only when WhatsApp reports them.
 
 ## Dashboard themes and mobile interaction polish
 
