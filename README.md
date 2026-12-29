@@ -323,3 +323,9 @@ The dashboard includes persistent **Dark**, **OLED black**, and **Light** themes
 - Media previews use a bounded in-memory object-URL cache (24 MiB) shared across chat switches in the same browser session. Least-recently-used entries are evicted and their object URLs are revoked; media still loads only after a user opens or plays it. The cache is not persisted to disk.
 - Sticker media requests use the same authenticated device session as the rest of the dashboard. If the backend returns an authorization failure, the viewer now explains that the device session must be reconnected instead of presenting an ambiguous media error. This does not bypass session authentication.
 - Offscreen message rows use browser content-visibility as an additional rendering optimization. Navigation and message surfaces use short transitions, with reduced-motion preferences still respected.
+
+
+### Media authorization diagnostics
+
+- Rejected API requests now emit a warning with the request path and a coarse reason (missing bearer token, expired device session, revoked device session, or unknown token). Bearer values and token hashes are never logged.
+- A 401 during a sticker/media request now gives a media-specific explanation. It does not retry with a revoked credential or weaken device-session checks.
