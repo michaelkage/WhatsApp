@@ -1151,7 +1151,8 @@ html[data-theme="light"] .theme-switcher button.active { background:#dcefe2; col
 }
 
 /* Large conversation rendering and restrained navigation motion. */
-.conversation-messages { contain:layout style; }
+.conversation-content { display:flex; flex-direction:column; }
+.conversation-messages { display:block; flex:1 1 auto; min-height:0; contain:layout style; }
 .message-timeline-entry { content-visibility:auto; contain-intrinsic-size:auto 112px; }
 .conversation-bubble,.chat-list-item,.nav-item,.conversation-tabs button,.media-preview {
   transition:background-color 150ms ease,border-color 150ms ease,color 150ms ease,opacity 150ms ease,transform 150ms ease;
