@@ -223,7 +223,10 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     localStorage.removeItem(tokenStorageKey(accountId));
     localStorage.removeItem(sessionIdStorageKey(accountId));
     window.dispatchEvent(new Event("wa-auth-expired"));
-    throw new Error("This device session is no longer valid. Reconnect this account with its backend API key.");
+    const isMediaRequest = /\/messages\/[^/]+\/media(?:\?|$)/.test(path);
+    throw new Error(isMediaRequest
+      ? "Sticker or media access was rejected because this dashboard device session is no longer valid. Reconnect this account in Settings."
+      : "This device session is no longer valid. Reconnect this account with its backend API key.");
   }
   return response;
 }
