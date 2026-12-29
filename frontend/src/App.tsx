@@ -839,7 +839,7 @@ export default function App() {
               onTouchEnd={() => { if (chatLongPressTimer.current) window.clearTimeout(chatLongPressTimer.current); }}
               onTouchMove={() => { if (chatLongPressTimer.current) window.clearTimeout(chatLongPressTimer.current); }}
               onTouchCancel={() => { if (chatLongPressTimer.current) window.clearTimeout(chatLongPressTimer.current); }}
-              onDragStart={(event) => event.preventDefault()}>
+              onDragStart={(event) => event.preventDefault()}
               onClick={() => { if (suppressChatClick.current) { suppressChatClick.current = false; return; } setSelectedChatJid(chat.jid); setSelectedChatTab("messages"); setMessageSearch(""); setComposer(""); conversationScrollPending.current = true; setSelectedMessages([]); setSelectedOutputs([]); setSelectedActivity([]); setSelectedRules([]); setConversationLoading(true); setReplyTarget(null); setQuoteReplyEnabled(true); setMessageMenuId(null); setPromptDraft(chat.customPrompt ?? ""); setThresholdDraft(String(chat.autoSummaryThreshold)); setMobileConversationOpen(true); }}>
               <span className={chat.isGroup ? "chat-avatar group" : "chat-avatar"}>{avatarUrls[chat.jid] ? <img src={avatarUrls[chat.jid]} alt=""/> : chat.isGroup ? <UsersThree size={19} weight="duotone"/> : <ChatsCircle size={19} weight="duotone"/>}</span>
               <span className="chat-list-copy"><strong>{chat.name}</strong><small>{chat.lastMessageFromMe ? "You: " : chat.isGroup && chat.lastMessageSenderName ? `${chat.lastMessageSenderName}: ` : ""}{chat.lastMessagePreview || (chat.isGroup ? "Group conversation" : "No messages yet")}</small></span>
