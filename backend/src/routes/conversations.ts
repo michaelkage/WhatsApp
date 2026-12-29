@@ -284,7 +284,10 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
     activeMediaDownloads++;
     try {
       const stored = JSON.parse(message.mediaPayload, BufferJSON.reviver) as { type?: string; content?: unknown };
-      if (stored.type !== message.mediaType || !stored.content) {\n        request.log.warn({ mediaType: message.mediaType, payloadType: stored.type ?? "unknown", stage: "payload_invalid" }, "WhatsApp media metadata is incomplete");\n        return reply.code(410).send({ error: "The saved WhatsApp media details are incomplete. Try refreshing this message after WhatsApp syncs it again." });\n      }
+      if (stored.type !== message.mediaType || !stored.content) {
+        request.log.warn({ mediaType: message.mediaType, payloadType: stored.type ?? "unknown", stage: "payload_invalid" }, "WhatsApp media metadata is incomplete");
+        return reply.code(410).send({ error: "The saved WhatsApp media details are incomplete. Try refreshing this message after WhatsApp syncs it again." });
+      }
       const stream = await downloadContentFromMessage(stored.content as never, mediaKind as never);
       const limits: Record<string, number> = {
         STICKER: 1.5 * 1024 * 1024, IMAGE: 10 * 1024 * 1024,
@@ -310,7 +313,8 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         ["AUDIO", "VOICE_NOTE"].includes(message.mediaType) && /^audio\/(ogg|mpeg|mp4|webm|wav)$/.test(candidateMime) ? candidateMime :
         message.mediaType === "DOCUMENT" && /^(application\/pdf|text\/plain|application\/msword|application\/vnd\.(openxmlformats-officedocument|ms-excel|ms-powerpoint)|application\/zip)$/.test(candidateMime) ? candidateMime :
         "application/octet-stream";
-      const safeName = (message.mediaFileName || "whatsapp-media").replace(/[\\r\\n"]/g, "_").slice(0, 120);
+      const safeName = (message.mediaFileName || "whatsapp-media").replace(/[\\r\
+"]/g, "_").slice(0, 120);
       const disposition = message.mediaType === "DOCUMENT" ? "attachment" : "inline";
       return reply.type(mime)
         .header("Cache-Control", "private, no-store")
