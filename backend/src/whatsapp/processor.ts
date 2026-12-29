@@ -21,6 +21,16 @@ const pendingEnqueueWrites = new Set<Promise<void>>();
 const WORKER_CONCURRENCY = 3;
 const MAX_JOB_PAYLOAD_BYTES = 512 * 1024;
 const MAX_JOB_ATTEMPTS = 5;
+function isOwnDirectChat(jid: string): boolean {
+  if (jid.endsWith("@g.us") || jid === "status@broadcast") return false;
+  const user = getSocket()?.user as unknown as Record<string, unknown> | undefined;
+  if (!user) return false;
+  const normalize = (value: unknown) => String(value ?? "").trim().toLowerCase().replace(/:\d+@/, "@");
+  const ownJids = [user.id, user.lid, user.phoneNumber].filter(Boolean).map(normalize);
+  return ownJids.includes(normalize(jid));
+}
+
+
 let lastInboundTelemetryWriteAt = 0;
 
 function recordLiveInboundMessage(): void {
@@ -197,7 +207,7 @@ async function resolveGroupInfo(jid: string, forceRefresh = false): Promise<Grou
 export async function processIncomingMessage(message: WAMessage): Promise<void> {
   const jid = message.key.remoteJid;
   const id = message.key.id;
-  if (!jid || !id || jid === "status@broadcast") return;
+  if (!jid || !id || jid === "status@broadcast" || isOwnDirectChat(jid)) return;
   const isGroup = jid.endsWith("@g.us");
   const reaction = message.message?.reactionMessage;
   if (reaction?.key?.id) {
@@ -454,7 +464,7 @@ export async function persistHistoryBatch(
   const chatNames = new Map<string, string>();
   for (const chat of historyChats) {
     const jid = chat.id;
-    if (!jid || jid === "status@broadcast") continue;
+    if (!jid || jid === "status@broadcast" || isOwnDirectChat(jid)) continue;
     const isGroup = jid.endsWith("@g.us");
     if (!isGroup && !jid.endsWith("@s.whatsapp.net") && !jid.endsWith("@lid")) continue;
     const knownName = chat.name?.trim() || contactNames.get(jid);
@@ -483,7 +493,7 @@ export async function persistHistoryBatch(
   for (const message of historyMessages) {
     const jid = message.key.remoteJid;
     const id = message.key.id;
-    if (!jid || !id || jid === "status@broadcast") {
+    if (!jid || !id || jid === "status@broadcast" || isOwnDirectChat(jid)) {
       skipReasons.missingIdentity++;
       continue;
     }
