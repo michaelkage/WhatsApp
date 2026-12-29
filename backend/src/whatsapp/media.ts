@@ -47,6 +47,7 @@ export function extractMediaDetails(message: WAMessage["message"]): MediaDetails
   // Keep only WhatsApp's encrypted media envelope. Never persist the binary itself.
   const mediaContent = { ...media };
   delete mediaContent.jpegThumbnail;
+  delete mediaContent.contextInfo;
   const mediaPayload = JSON.stringify({ type, content: mediaContent }, BufferJSON.replacer);
   const seconds = media.seconds;
   return {
