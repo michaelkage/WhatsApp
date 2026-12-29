@@ -6,7 +6,9 @@ export type Output = {
 };
 export type Chat = {
   jid: string; name: string; isGroup: boolean; canSend: boolean; replyMode: ReplyMode;
-  autoSummaryThreshold: number; customPrompt: string | null; lastMessageAt: string | null;
+  autoSummaryThreshold: number; customPrompt: string | null;
+  summaryPersonalityEnabled: boolean | null; replyPersonalityEnabled: boolean | null;
+  summaryTone: string | null; replyTone: string | null; lastMessageAt: string | null;
   lastMessagePreview: string | null; lastMessageFromMe: boolean | null; lastMessageSenderName: string | null;
   isArchived: boolean; isMuted: boolean; digestEnabled: boolean;
   unreadCount: number; unsummarizedCount: number;
