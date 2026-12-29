@@ -40,6 +40,9 @@ function getCachedMediaUrl(key: string): string | undefined {
   mediaObjectUrlCache.set(key, cached);
   return cached.url;
 }
+function isCachedMediaUrl(key: string, url: string | undefined): url is string {
+  return Boolean(url && mediaObjectUrlCache.get(key)?.url === url);
+}
 function cacheMediaObjectUrl(key: string, blob: Blob): string {
   const existing = mediaObjectUrlCache.get(key);
   if (existing) return existing.url;
@@ -780,7 +783,16 @@ export default function App() {
     });
   };
   const timelineMessages = useMemo(() => selectedMessages.slice().reverse(), [selectedMessages]);
-  const mediaViewerItems = (selectedChatTab === "media" ? mediaGallery : selectedMessages).filter((item) => item.mediaType === "IMAGE" || item.mediaType === "STICKER" || item.mediaType === "VIDEO");
+  const mediaViewerItems = useMemo(() => (selectedChatTab === "media" ? mediaGallery : selectedMessages).filter((item) => item.mediaType === "IMAGE" || item.mediaType === "STICKER" || item.mediaType === "VIDEO"), [selectedChatTab, mediaGallery, selectedMessages]);
+  const cachedMediaUrls = useMemo(() => {
+    const urls: Record<string, string> = {};
+    for (const message of [...selectedMessages, ...mediaGallery]) {
+      const url = mediaUrls[message.id];
+      const cacheKey = [activeAccountId ?? "default", selectedChatJid ?? "", message.id].join(":");
+      if (isCachedMediaUrl(cacheKey, url)) urls[message.id] = url;
+    }
+    return urls;
+  }, [selectedMessages, mediaGallery, mediaUrls, activeAccountId, selectedChatJid]);
   const loadViewerMedia = useCallback((message: ChatMessage) => { void loadMessageMedia(message); }, [loadMessageMedia]);
   if (connected && (!dashboardLoaded || workspaceLoadFailed)) return <main className="workspace-gate animate__animated animate__fadeIn" role="status" aria-live="polite">
     <div className="workspace-gate-card animate__animated animate__fadeInUp">
@@ -971,7 +983,7 @@ export default function App() {
                   {selectedChat.isGroup && startsGroup && !message.fromMe && <div className="message-sender">{message.senderName}</div>}
                   {message.quotedMessageId && <button type="button" className={"quoted-message-preview " + (message.quotedFromMe ? "quoted-mine" : "")} onClick={() => void openQuotedMessage(message)} aria-label={"Open quoted message from " + (message.quotedSenderName || "original sender")}><strong>{message.quotedSenderName || "Original message"}</strong><span>{message.quotedContent || "Message"}</span><small>Tap to view original <span aria-hidden="true">↗</span></small></button>}
                   {!message.fromMe && message.readAt && <span className="message-viewed">Viewed</span>}
-                  {message.mediaType && <MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)} viewerItems={mediaViewerItems} viewerUrls={mediaUrls} viewerLoading={mediaLoading} onLoadViewerItem={loadViewerMedia}/>}
+                  {message.mediaType && <MediaPreview message={message} url={cachedMediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)} viewerItems={mediaViewerItems} viewerUrls={cachedMediaUrls} viewerLoading={mediaLoading} onLoadViewerItem={loadViewerMedia}/>}
                   {message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}
                   <div className="message-footer"><time>{fmt(message.timestamp)}</time>{message.fromMe && <span className={"message-receipt " + (["READ", "PLAYED"].includes(message.receiptStatus ?? "") ? "read" : "")} aria-label={"Message " + (message.receiptStatus ?? "sent").toLowerCase()}>{["READ", "PLAYED"].includes(message.receiptStatus ?? "") || message.receiptStatus === "DELIVERED" ? "✓✓" : "✓"}</span>}</div>
                   {reactions.length > 0 && <div className="message-reactions" aria-label="Message reactions">{reactions.map((reaction) => <span key={reaction.emoji} className={reaction.own ? "message-reaction-chip own" : "message-reaction-chip"} title={reaction.names.join(", ")}><span>{reaction.emoji}</span>{reaction.count > 1 && <small>{reaction.count}</small>}</span>)}</div>}
@@ -1001,7 +1013,7 @@ export default function App() {
                 </div>}
 
               </div>}
-              {selectedChatTab === "media" && <div className="conversation-results media-gallery"><div className="media-filter-row" role="group" aria-label="Filter shared media">{([{value:"ALL",label:"All"},{value:"IMAGE",label:"Photos"},{value:"VIDEO",label:"Videos"},{value:"VOICE_NOTE",label:"Voice notes"},{value:"STICKER",label:"Stickers"},{value:"AUDIO",label:"Audio"},{value:"DOCUMENT",label:"Files"}] as const).map((filter) => <button type="button" key={filter.value} className={mediaFilter === filter.value ? "active" : ""} aria-pressed={mediaFilter === filter.value} onClick={() => setMediaFilter(filter.value)}>{filter.label}<span>{filter.value === "ALL" ? mediaGallery.length : mediaGallery.filter((item) => item.mediaType === filter.value).length}</span></button>)}</div>{mediaGallery.filter((message) => mediaFilter === "ALL" || message.mediaType === mediaFilter).length ? <>{mediaGallery.filter((message) => mediaFilter === "ALL" || message.mediaType === mediaFilter).map((message) => <article className={"media-gallery-item " + (message.mediaType === "STICKER" ? "media-gallery-sticker" : "")} key={message.id}><small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small><MediaPreview message={message} url={mediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)} viewerItems={mediaViewerItems} viewerUrls={mediaUrls} viewerLoading={mediaLoading} onLoadViewerItem={loadViewerMedia}/>{message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}</article>)}{mediaGalleryHasMore && <button className="secondary full" disabled={savedOlderLoading} onClick={() => void loadOlderMedia()}>{savedOlderLoading ? "Loading older media…" : "Load older media"}</button>}</> : <Empty icon={<Images/>} title={mediaGallery.length ? "Nothing in this filter" : "No media in this chat"} body={mediaGallery.length ? "Choose another media type to see the rest of this conversation." : "Photos, stickers, videos, voice notes and documents will appear here when available."}/>}</div>}
+              {selectedChatTab === "media" && <div className="conversation-results media-gallery"><div className="media-filter-row" role="group" aria-label="Filter shared media">{([{value:"ALL",label:"All"},{value:"IMAGE",label:"Photos"},{value:"VIDEO",label:"Videos"},{value:"VOICE_NOTE",label:"Voice notes"},{value:"STICKER",label:"Stickers"},{value:"AUDIO",label:"Audio"},{value:"DOCUMENT",label:"Files"}] as const).map((filter) => <button type="button" key={filter.value} className={mediaFilter === filter.value ? "active" : ""} aria-pressed={mediaFilter === filter.value} onClick={() => setMediaFilter(filter.value)}>{filter.label}<span>{filter.value === "ALL" ? mediaGallery.length : mediaGallery.filter((item) => item.mediaType === filter.value).length}</span></button>)}</div>{mediaGallery.filter((message) => mediaFilter === "ALL" || message.mediaType === mediaFilter).length ? <>{mediaGallery.filter((message) => mediaFilter === "ALL" || message.mediaType === mediaFilter).map((message) => <article className={"media-gallery-item " + (message.mediaType === "STICKER" ? "media-gallery-sticker" : "")} key={message.id}><small>{message.fromMe ? "You" : message.senderName} · {fmt(message.timestamp)}</small><MediaPreview message={message} url={cachedMediaUrls[message.id]} loading={!!mediaLoading[message.id]} onLoad={() => void loadMessageMedia(message)} viewerItems={mediaViewerItems} viewerUrls={cachedMediaUrls} viewerLoading={mediaLoading} onLoadViewerItem={loadViewerMedia}/>{message.content && !/^\[(Picture|Voice note|Sticker|Video|Document|Audio)/i.test(message.content) && <p>{message.content}</p>}</article>)}{mediaGalleryHasMore && <button className="secondary full" disabled={savedOlderLoading} onClick={() => void loadOlderMedia()}>{savedOlderLoading ? "Loading older media…" : "Load older media"}</button>}</> : <Empty icon={<Images/>} title={mediaGallery.length ? "Nothing in this filter" : "No media in this chat"} body={mediaGallery.length ? "Choose another media type to see the rest of this conversation." : "Photos, stickers, videos, voice notes and documents will appear here when available."}/>}</div>}
               {selectedChatTab === "replies" && !selectedChat.isGroup && (selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").length ?
                 <div className="conversation-results">{selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").map((item) =>
                   <DraftCard key={item.id} item={item} busy={busy === `draft-${item.id}`}
