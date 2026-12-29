@@ -166,6 +166,8 @@ export default function App() {
   const [groupInsights, setGroupInsights] = useState<GroupInsights | null>(null);
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
   const [mediaLoading, setMediaLoading] = useState<Record<string, boolean>>({});
+  const mediaContextRef = useRef({ chatJid: selectedChatJid, accountId: activeAccountId });
+  mediaContextRef.current = { chatJid: selectedChatJid, accountId: activeAccountId };
   const conversationContentRef = useRef<HTMLDivElement | null>(null);
   const messageListRef = useRef<VirtuosoHandle | null>(null);
   const conversationScrollPending = useRef(false);
@@ -668,16 +670,22 @@ export default function App() {
     finally { setSavedOlderLoading(false); }
   };
   const loadMessageMedia = async (message: ChatMessage) => {
-    const cacheKey = [activeAccountId ?? "default", selectedChatJid ?? "", message.id].join(":");
+    const requestContext = { ...mediaContextRef.current };
+    if (!requestContext.chatJid) return;
+    const cacheKey = [requestContext.accountId ?? "default", requestContext.chatJid, message.id].join(":");
     const cachedUrl = getCachedMediaUrl(cacheKey);
     if (cachedUrl) {
       setMediaUrls((current) => current[message.id] ? current : ({ ...current, [message.id]: cachedUrl }));
       return;
     }
-    if (mediaUrls[message.id] || mediaLoading[message.id]) return;
+    // A component can retain a revoked URL after LRU eviction; that must not block a fresh fetch.
+    if (mediaLoading[message.id]) return;
     setMediaLoading((current) => ({ ...current, [message.id]: true }));
+    const requestStillTargetsVisibleChat = () =>
+      mediaContextRef.current.chatJid === requestContext.chatJid &&
+      mediaContextRef.current.accountId === requestContext.accountId;
     try {
-      const response = await apiFetch(`/api/chats/${encodeURIComponent(selectedChatJid ?? "")}/messages/${encodeURIComponent(message.id)}/media`);
+      const response = await apiFetch(`/api/chats/${encodeURIComponent(requestContext.chatJid)}/messages/${encodeURIComponent(message.id)}/media`);
       if (!response.ok) {
         const result = await response.json().catch(() => ({})) as { error?: string };
         if (response.status === 401) throw new Error("Your dashboard session was rejected while loading this sticker. Reconnect this account in Settings, then try again.");
@@ -688,12 +696,13 @@ export default function App() {
       if (length > 20 * 1024 * 1024) throw new Error("This file is larger than the 20 MB preview limit.");
       const blob = await response.blob();
       if (blob.size > 20 * 1024 * 1024) throw new Error("This file is larger than the 20 MB preview limit.");
+      if (!requestStillTargetsVisibleChat()) return;
       const url = cacheMediaObjectUrl(cacheKey, blob);
       setMediaUrls((current) => ({ ...current, [message.id]: url }));
     } catch (e) {
-      notify(e instanceof Error ? e.message : "Could not load media.");
+      if (requestStillTargetsVisibleChat()) notify(e instanceof Error ? e.message : "Could not load media.");
     } finally {
-      setMediaLoading((current) => ({ ...current, [message.id]: false }));
+      if (requestStillTargetsVisibleChat()) setMediaLoading((current) => ({ ...current, [message.id]: false }));
     }
   };
   const reactToMessage = async (message: ChatMessage, emoji: string) => {
