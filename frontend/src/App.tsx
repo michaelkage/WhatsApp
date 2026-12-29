@@ -1075,7 +1075,6 @@ export default function App() {
   </div>;
 }
 
-function MoreHorizontalIcon() { return <span className="message-more-glyph" aria-hidden="true">···</span>; }
 function DraftCard({ item, busy, onSend, onRegenerate, onDismiss }: {
   item: Output & { triggerMessageContent?: string | null }; busy: boolean;
   onSend: (content: string) => void; onRegenerate: () => void; onDismiss: () => void;
