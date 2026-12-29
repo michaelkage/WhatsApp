@@ -310,3 +310,8 @@ Connected dashboard devices can be revoked individually or signed out in one act
 Message-retention cleanup runs transactionally across the message and its message-scoped reactions, AI outputs and activity records. This prevents related private content from lingering after its source message has expired.
 
 The System status panel reports scheduled-message states and highlights processing jobs whose leases have become stale, alongside existing queue and outbound-delivery diagnostics. Archive search results are rendered directly from the database's ranked results, with a quick clear-search action.
+
+
+## Dashboard themes and mobile interaction polish
+
+The dashboard includes persistent **Dark**, **OLED black**, and **Light** themes. The selected theme is saved locally on the device and applied across the workspace. Chat bubbles, message spacing, controls, reaction pickers, and navigation use more consistent sizing and touch feedback. Mobile navigation remains fixed to the bottom with safe-area spacing; conversation scrolling is contained, the composer stays reachable above the keyboard, and message swipe-right continues to reply while a long press opens message actions.
