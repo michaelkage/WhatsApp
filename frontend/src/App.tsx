@@ -7,6 +7,7 @@ import {
   Moon as MoonIcon, Contrast as ContrastIcon, Sun as SunIcon
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
+import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { ChatsCircle, UsersThree, Sparkle } from "@phosphor-icons/react";
 import { api, apiFetch, clearConfig, savedConfig, saveConfig, getAccountProfiles, getActiveAccountId, addAccountProfile, switchAccountProfile, removeAccountProfile, renameAccountProfile, getCurrentSessionId, getSendRequestKey, clearSendRequestKey, type AccountProfile, type Activity, type Chat, type DailyDigest, type DeviceSession, type MessageRecord, type Output, type ReplyMode, type StatusWatcherContact, type WhatsAppStatus } from "./lib/api";
 import SetupGuide from "./components/SetupGuide";
@@ -166,6 +167,7 @@ export default function App() {
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
   const [mediaLoading, setMediaLoading] = useState<Record<string, boolean>>({});
   const conversationContentRef = useRef<HTMLDivElement | null>(null);
+  const messageListRef = useRef<VirtuosoHandle | null>(null);
   const conversationScrollPending = useRef(false);
   const messageSearchRef = useRef<HTMLInputElement | null>(null);
   const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null);
@@ -259,8 +261,7 @@ export default function App() {
   useEffect(() => {
     if (!conversationScrollPending.current || !selectedMessages.length) return;
     const frame = window.requestAnimationFrame(() => {
-      const panel = conversationContentRef.current;
-      if (panel) panel.scrollTo({ top: panel.scrollHeight, behavior: "smooth" });
+      messageListRef.current?.scrollToIndex({ index: selectedMessages.length - 1, align: "end", behavior: "smooth" });
       conversationScrollPending.current = false;
     });
     return () => window.cancelAnimationFrame(frame);
@@ -769,6 +770,7 @@ export default function App() {
       notify(scope === "me" ? "Message deleted for you." : "Delete request sent to WhatsApp.");
     });
   };
+  const timelineMessages = useMemo(() => selectedMessages.slice().reverse(), [selectedMessages]);
   const mediaViewerItems = (selectedChatTab === "media" ? mediaGallery : selectedMessages).filter((item) => item.mediaType === "IMAGE" || item.mediaType === "STICKER" || item.mediaType === "VIDEO");
   const loadViewerMedia = useCallback((message: ChatMessage) => { void loadMessageMedia(message); }, [loadMessageMedia]);
   if (connected && (!dashboardLoaded || workspaceLoadFailed)) return <main className="workspace-gate animate__animated animate__fadeIn" role="status" aria-live="polite">
@@ -928,7 +930,7 @@ export default function App() {
                   <button className="quiet-btn small-btn" disabled={!!busy || !isOnline} onClick={() => void run(`recent-${selectedChat.jid}`, () => fetchRecentMessages(selectedChat.jid))}><RefreshCw size={14}/> Fetch recent messages</button>
                   <button className="quiet-btn small-btn" disabled={!!busy} onClick={() => void run(`history-${selectedChat.jid}`, async () => { const result = await api<{requested:number}>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/history`, {method:"POST",body:JSON.stringify({count:50})}); notify(`Asked WhatsApp for up to ${result.requested} older messages.`); window.setTimeout(() => { if (selectedChatJid === selectedChat.jid) void api<ChatMessage[]>(`/api/chats/${encodeURIComponent(selectedChat.jid)}/messages?limit=200`).then(setSelectedMessages); }, 4500); })}><HistoryIcon size={14}/> Load older</button>
                 </div>
-                {selectedMessages.length ? <div className="conversation-messages">{selectedMessages.slice().reverse().map((message, index, items) => {
+                {selectedMessages.length ? <Virtuoso key={selectedChatJid ?? "empty-chat"} ref={messageListRef} className="conversation-messages" style={{ height: "100%", width: "100%" }} data={timelineMessages} increaseViewportBy={{ top: 650, bottom: 900 }} initialTopMostItemIndex={Math.max(0, timelineMessages.length - 1)} followOutput="smooth" atBottomThreshold={120} itemContent={(index, message) => {
                   const previous = items[index - 1];
                   const next = items[index + 1];
                   const startsGroup = !sameMessageGroup(previous, message);
@@ -977,7 +979,7 @@ export default function App() {
                     </div>
                   </div>}
                 </article></div>;
-                })}</div> : <Empty icon={<MessageCircle/>} title={messageSearch ? "No matching messages" : "No messages in this chat yet"} body={messageSearch ? "Try another word or phrase." : "Messages from this conversation will appear here."}/>}
+                }} /> : <Empty icon={<MessageCircle/>} title={messageSearch ? "No matching messages" : "No messages in this chat yet"} body={messageSearch ? "Try another word or phrase." : "Messages from this conversation will appear here."}/>}
                 {!selectedChat.isGroup && selectedOutputs.some((item) => item.type === "DRAFT" && item.status === "PENDING") && <button className="secondary full" onClick={() => setSelectedChatTab("replies")}>View suggested replies ({selectedOutputs.filter((item) => item.type === "DRAFT" && item.status === "PENDING").length})</button>}
                 {selectedChat.isGroup && !selectedChat.canSend && <div className="send-restricted-note">{permissionLoading ? "Checking group permissions…" : "Only group admins can send messages in this group. You can still read its messages and summaries."}</div>}
                 {selectedChat.canSend && <div className="composer-wrap">
