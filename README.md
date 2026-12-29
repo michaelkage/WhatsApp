@@ -329,3 +329,12 @@ The dashboard includes persistent **Dark**, **OLED black**, and **Light** themes
 
 - Rejected API requests now emit a warning with a non-identifying route category and a coarse reason (missing bearer token, expired device session, revoked device session, or unknown token). Bearer values and token hashes are never logged.
 - A 401 during a sticker/media request now gives a media-specific explanation. It does not retry with a revoked credential or weaken device-session checks.
+
+### Media retrieval and authorization follow-up
+
+- Public liveness and readiness probes are explicitly excluded from dashboard-device authentication. Health checks therefore report service state rather than producing misleading missing-session warnings.
+- Authentication rejection logs use only a route category and coarse failure reason; credentials, session hashes, chat identifiers and message identifiers are never written to logs.
+- WhatsApp media parsing unwraps ephemeral, view-once (including V2), document-caption and edited-message envelopes before extracting image, video, audio, document or sticker metadata. This improves retrieval for media sent inside those message wrappers.
+- Media retrieval failures now distinguish missing saved media metadata, malformed saved metadata and failures while downloading from WhatsApp. Logs contain only media type, failure stage and a coarse error code/name.
+- Images and stickers use asynchronous browser decoding and lazy loading. The chat timeline uses a smaller virtualization buffer to reduce unnecessary mounted message rows on phones and lower-memory devices.
+- Sticker authorization remains protected by the same device-session check as every private API route. No unauthenticated media endpoint or session bypass was introduced.
