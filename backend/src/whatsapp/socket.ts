@@ -73,6 +73,18 @@ async function persistConnectionTelemetry(values: {
   });
 }
 
+async function recordHistoryInboundReceipts(batch: WAMessage[], source: "APPEND" | "HISTORY_SYNC"): Promise<void> {
+  const eligible = batch.filter((message) =>
+    Boolean(message.key.id && message.key.remoteJid && message.key.remoteJid !== "status@broadcast")
+  );
+  if (!eligible.length) return;
+  await pool.query(`
+    INSERT INTO inbound_message_receipts (chat_jid,message_id,source,status,handled_at)
+    SELECT incoming.chat_jid,incoming.message_id,$3,'HANDLED',now()
+    FROM unnest($1::text[],$2::text[]) AS incoming(chat_jid,message_id)
+    ON CONFLICT (chat_jid,message_id) DO NOTHING
+  `, [eligible.map((message) => message.key.remoteJid!), eligible.map((message) => message.key.id!), source]);
+}
 async function persistReceiptStatus(messageId: string, next: ReceiptStatus): Promise<void> {
   const rank = sql<number>`CASE ${messages.receiptStatus}
     WHEN 'SENT' THEN 1 WHEN 'SERVER_ACK' THEN 2 WHEN 'DELIVERED' THEN 3
@@ -323,6 +335,7 @@ async function startWhatsAppInternal(): Promise<void> {
     });
     sock.ev.on("messaging-history.set", ({ chats, contacts, messages, syncType }) => {
       void persistHistoryBatch(chats, messages, contacts).then(async (result) => {
+        await recordHistoryInboundReceipts(messages, "HISTORY_SYNC");
         await recordHistoryRecoveryProgress(result.insertedByChat);
         await pool.query(`
           INSERT INTO history_sync_batches (source, sync_type, received_count, eligible_count, inserted_count, skipped_count, skip_reasons)
@@ -416,6 +429,7 @@ async function startWhatsAppInternal(): Promise<void> {
       // them as conversation context only: never enqueue them for AI or rules.
       if (persistable.length > 0) {
         void persistHistoryBatch([], persistable, []).then(async (result) => {
+          await recordHistoryInboundReceipts(persistable, "APPEND");
           await recordHistoryRecoveryProgress(result.insertedByChat);
           await pool.query(`
             INSERT INTO history_sync_batches (source, sync_type, received_count, eligible_count, inserted_count, skipped_count, skip_reasons)
