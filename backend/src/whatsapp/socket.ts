@@ -1,6 +1,6 @@
 import makeWASocket, { Browsers, DisconnectReason, type WASocket, type WAMessage, type WAMessageKey } from "@whiskeysockets/baileys";
 import pino from "pino";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, gte, sql } from "drizzle-orm";
 import { db, pool } from "../db/index.js";
 import { accountSettings, statusWatchers, baileysAuth, messages, chats } from "../db/schema.js";
 import { useNeonAuthState } from "./dbAuthState.js";
