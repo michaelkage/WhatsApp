@@ -111,11 +111,19 @@ export async function registerRecoveryIntegrityRoutes(app: FastifyInstance): Pro
     const [chat, daily, gaps] = await Promise.all([
       pool.query("SELECT jid,name,is_group FROM chats WHERE jid=$1", [chatJid]),
       pool.query(`
-        SELECT date_trunc('day',timestamp) AS day, count(*)::int AS message_count,
-          min(timestamp) AS first_message_at, max(timestamp) AS last_message_at
-        FROM messages
-        WHERE chat_jid=$1 AND timestamp >= now()-($2::int * interval '1 day')
-        GROUP BY date_trunc('day',timestamp) ORDER BY day ASC
+        WITH daily AS (
+          SELECT date_trunc('day',timestamp) AS day, count(*)::int AS message_count
+          FROM messages
+          WHERE chat_jid=$1 AND timestamp >= now()-($2::int * interval '1 day')
+          GROUP BY date_trunc('day',timestamp)
+        )
+        SELECT calendar.day, coalesce(daily.message_count,0)::int AS message_count
+        FROM generate_series(
+          date_trunc('day',now()-($2::int * interval '1 day')),
+          date_trunc('day',now()), interval '1 day'
+        ) AS calendar(day)
+        LEFT JOIN daily ON daily.day=calendar.day
+        ORDER BY calendar.day ASC
       `, [chatJid,days]),
       pool.query(`
         WITH ordered AS (
