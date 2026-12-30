@@ -240,7 +240,7 @@ export default function App() {
     if (!connected) return;
     const poll = window.setInterval(() => {
       if (document.visibilityState === "visible" && navigator.onLine) void refresh();
-    }, 20_000);
+    }, 30_000);
     const onVisible = () => { if (document.visibilityState === "visible" && navigator.onLine) void refresh(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", onVisible);
