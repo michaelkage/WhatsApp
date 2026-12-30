@@ -144,7 +144,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         eq(messages.fromMe, false),
         lte(messages.timestamp, latestIncoming.timestamp)
       ));
-      await tx.update(chats).set({ lastReadAt: latestIncoming.timestamp }).where(eq(chats.jid, params.data.jid));
+      await tx.update(chats).set({ lastReadAt: sql<Date>`greatest(coalesce(${chats.lastReadAt}, 'epoch'::timestamptz), ${latestIncoming.timestamp})` }).where(eq(chats.jid, params.data.jid));
       return { latestIncoming, unread };
     });
 
