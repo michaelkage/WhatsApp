@@ -56,7 +56,7 @@ async function retrieveConversationEvidence(chatJids: string[], question: string
 
 function evidenceTranscript(rows: EvidenceMessage[]): string {
   return rows.map((message, index) =>
-    `[S${index + 1}] [${message.timestamp.toISOString()}] [message_id=${message.id}] [chat=${message.chatName}] ${message.fromMe ? "You" : message.senderName}: ${message.content.slice(0, 900)}`
+    `[S${index + 1}] [${message.timestamp.toISOString()}] [message_id=${message.id}] [chat=${message.chatName}] ${message.fromMe ? "You" : message.senderName}: ${message.content.slice(0, 700)}`
   ).join("\n");
 }
 
@@ -623,7 +623,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
     const chatJids = [...new Set(body.data.chatJids)];
     const selected = await db.select({ jid: chats.jid, name: chats.name }).from(chats).where(inArray(chats.jid, chatJids));
     if (selected.length !== chatJids.length) return reply.code(404).send({ error: "One or more selected conversations could not be found." });
-    const rows = await retrieveConversationEvidence(chatJids, "promised will do responsible responsibility task assigned deadline follow up pending unresolved waiting agreed");
+    const rows = await retrieveConversationEvidence(chatJids, "promised promise responsibility responsible assigned deadline follow pending unresolved agreed update handle finish send remind owed owe");
     if (!rows.length) return reply.code(409).send({ error: "There is not enough saved conversation history to build people intelligence yet." });
     const sources = rows.map((message, index) => ({
       ref: `S${index + 1}`, messageId: message.id, chatJid: message.chatJid,
