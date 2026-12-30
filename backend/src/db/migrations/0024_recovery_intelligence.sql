@@ -20,3 +20,11 @@ CREATE INDEX IF NOT EXISTS history_recovery_chat_requested_idx
 CREATE INDEX IF NOT EXISTS history_recovery_pending_idx
   ON history_recovery_attempts (status, requested_at)
   WHERE completed_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS history_recovery_preferences (
+  id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  automatic_recovery_enabled boolean NOT NULL DEFAULT false,
+  max_reconnect_chats integer NOT NULL DEFAULT 3 CHECK (max_reconnect_chats BETWEEN 1 AND 8),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO history_recovery_preferences (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
