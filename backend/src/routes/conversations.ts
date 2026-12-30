@@ -534,7 +534,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
     if (chat.isMuted) return reply.code(409).send({ error: "This chat is muted. Unmute it to generate a summary." });
     try {
       const result = await summarizeChat(params.data.jid, "manual", 1);
-      if (!result) return reply.code(409).send({ error: "No unsummarized messages are available" });
+      if (!result) return reply.code(409).send({ error: "No saved messages are available in this conversation yet." });
       return { id: result.id, processedChats: 1, processedMessages: result.processedMessages };
     } catch (error) { request.log.error(error); return reply.code(502).send({ error: "Summary generation failed" }); }
   });
