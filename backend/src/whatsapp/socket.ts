@@ -82,7 +82,11 @@ async function recordHistoryInboundReceipts(batch: WAMessage[], source: "APPEND"
     INSERT INTO inbound_message_receipts (chat_jid,message_id,source,status,handled_at)
     SELECT incoming.chat_jid,incoming.message_id,$3,'HANDLED',now()
     FROM unnest($1::text[],$2::text[]) AS incoming(chat_jid,message_id)
-    ON CONFLICT (chat_jid,message_id) DO NOTHING
+    ON CONFLICT (chat_jid,message_id) DO UPDATE SET
+      status=CASE WHEN inbound_message_receipts.status IN ('FAILED','REJECTED')
+        THEN 'HANDLED' ELSE inbound_message_receipts.status END,
+      handled_at=CASE WHEN inbound_message_receipts.status IN ('FAILED','REJECTED')
+        THEN now() ELSE inbound_message_receipts.handled_at END
   `, [eligible.map((message) => message.key.remoteJid!), eligible.map((message) => message.key.id!), source]);
 }
 async function persistReceiptStatus(messageId: string, next: ReceiptStatus): Promise<void> {
