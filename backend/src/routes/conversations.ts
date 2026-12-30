@@ -29,7 +29,7 @@ type EvidenceMessage = {
 /** Search matching messages across the full saved archive, plus recent context per selected chat. */
 async function retrieveConversationEvidence(chatJids: string[], question: string): Promise<EvidenceMessage[]> {
   const stopWords = new Set(["the","and","for","that","with","from","this","what","when","where","who","does","did","about","have","has","were","was","are","you","your","they","them","their","into","will","would","could","should"]);
-  const terms = [...new Set((question.toLowerCase().match(/[\\p{L}\\p{N}]{3,}/gu) ?? []).filter((term) => !stopWords.has(term)))].slice(0, 10);
+  const terms = [...new Set((question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((term) => !stopWords.has(term)))].slice(0, 10);
   const patterns = terms.map((term) => `%${term}%`);
   const perChat = await Promise.all(chatJids.map(async (jid) => {
     const result = await pool.query<EvidenceMessage>(`
