@@ -74,7 +74,7 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
     const outcomes: Array<{ jid: string; status: string; requestId?: string; error?: string }> = [];
     for (const jid of body.data.chatJids) {
       try {
-        const [chat] = await pool.query("SELECT jid FROM chats WHERE jid = $1", [jid]);
+        const chat = await pool.query("SELECT jid FROM chats WHERE jid = $1", [jid]);
         if (!chat.rowCount) throw new Error("Conversation no longer exists.");
         const requestId = await requestOlderHistory(jid, body.data.count);
         await pool.query(`INSERT INTO history_recovery_attempts (chat_jid, status, requested_count, requested_at, request_id)
