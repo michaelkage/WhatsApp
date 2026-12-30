@@ -4,7 +4,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { accountSettings, statusWatchers, baileysAuth, messages, chats } from "../db/schema.js";
 import { useNeonAuthState } from "./dbAuthState.js";
-import { enqueueIncomingMessage, persistHistoryBatch } from "./processor.js";
+import { enqueueIncomingMessage, persistHistoryBatch, recordHistoryRecoveryProgress } from "./processor.js";
 import { env } from "../config/env.js";
 export type WhatsAppState = "disconnected" | "connecting" | "qr_ready" | "connected";
 let socket: WASocket | null = null;
@@ -198,6 +198,7 @@ async function startWhatsAppInternal(): Promise<void> {
     });
     sock.ev.on("messaging-history.set", ({ chats, contacts, messages, syncType }) => {
       void persistHistoryBatch(chats, messages, contacts).then(async (result) => {
+        await recordHistoryRecoveryProgress(result.insertedByChat);
         await persistConnectionTelemetry({
           lastHistorySyncAt: new Date(),
           lastHistorySyncCount: result.eligible,
@@ -210,6 +211,7 @@ async function startWhatsAppInternal(): Promise<void> {
             chats: chats.length,
             received: result.received,
             eligible: result.eligible,
+            newlySaved: result.inserted,
             skipped: result.skipped,
             skipReasons: result.skipReasons
           });
@@ -279,6 +281,7 @@ async function startWhatsAppInternal(): Promise<void> {
       // them as conversation context only: never enqueue them for AI or rules.
       if (persistable.length > 0) {
         void persistHistoryBatch([], persistable, []).then(async (result) => {
+          await recordHistoryRecoveryProgress(result.insertedByChat);
           await persistConnectionTelemetry({
             lastHistorySyncAt: new Date(),
             lastHistorySyncCount: result.eligible,
