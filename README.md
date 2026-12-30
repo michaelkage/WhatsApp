@@ -347,3 +347,8 @@ The dashboard includes persistent **Dark**, **OLED black**, and **Light** themes
 - Media retrieval failures now distinguish missing saved media metadata, malformed saved metadata and failures while downloading from WhatsApp. Logs contain only media type, failure stage and a coarse error code/name.
 - Images and stickers use asynchronous browser decoding and lazy loading. The chat timeline uses a smaller virtualization buffer to reduce unnecessary mounted message rows on phones and lower-memory devices.
 - Sticker authorization remains protected by the same device-session check as every private API route. No unauthenticated media endpoint or session bypass was introduced.
+
+
+## Missing-message recovery centre
+
+The **Recover messages** workspace scans saved conversation timelines for unusually large gaps (three days or more), shows the largest gap and previous recovery request state, and lets you request older history for up to eight selected conversations at once. Each request is recorded in PostgreSQL; the backend enforces the existing per-chat cooldown and processes batches sequentially. Gap detection is heuristic: quiet conversations can naturally have long pauses, and a successful request does not guarantee WhatsApp will return older messages. Recovery requests only ask WhatsApp for history; they do not trigger AI replies or automations.
