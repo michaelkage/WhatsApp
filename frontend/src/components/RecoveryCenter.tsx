@@ -196,7 +196,7 @@ export default function RecoveryCenter() {
     </div>
     <div className="recovery-integrity-detail">
       <div className="eyebrow">TARGETED HISTORY RECOVERY</div><h3>Recover a specific period</h3>
-      <p className="recovery-footnote">Dates guide the history anchor; WhatsApp decides what it can return. This is not an exact date-bounded export.</p>
+      <p className="recovery-footnote">The end date anchors the request. The start date is recorded for tracking, but WhatsApp decides what older messages it can return; this is not an exact date-bounded export.</p>
       <div className="recovery-range-controls">
         <select aria-label="Conversation for date-range recovery" value={rangeChatJid} onChange={e=>setRangeChatJid(e.target.value)}>
           <option value="">Choose a conversation…</option>{items.map(item=><option key={item.jid} value={item.jid}>{item.name}</option>)}
