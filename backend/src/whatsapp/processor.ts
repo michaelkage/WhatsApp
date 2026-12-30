@@ -49,26 +49,59 @@ function recordLiveInboundMessage(): void {
 
 export function enqueueIncomingMessage(message: WAMessage): void {
   const id = message.key.id;
-  if (!id || !message.key.remoteJid || message.key.remoteJid === "status@broadcast") return;
+  const chatJid = message.key.remoteJid;
+  if (!id || !chatJid || chatJid === "status@broadcast") return;
   if (message.key.fromMe !== true) recordLiveInboundMessage();
   const payload = JSON.stringify(message, BufferJSON.replacer);
-  if (Buffer.byteLength(payload, "utf8") > MAX_JOB_PAYLOAD_BYTES) {
-    console.error("Incoming WhatsApp event exceeded the durable queue payload limit", { messageId: id });
-    return;
-  }
+  const payloadBytes = Buffer.byteLength(payload, "utf8");
   const write = (async () => {
+    if (payloadBytes > MAX_JOB_PAYLOAD_BYTES) {
+      await pool.query(`
+        INSERT INTO inbound_message_receipts
+          (chat_jid,message_id,source,status,payload_bytes,last_error)
+        VALUES ($1,$2,'NOTIFY','REJECTED',$3,'Payload exceeded the durable queue size limit.')
+        ON CONFLICT (chat_jid,message_id) DO UPDATE SET
+          status='REJECTED', payload_bytes=EXCLUDED.payload_bytes,
+          last_error=EXCLUDED.last_error
+      `, [chatJid,id,payloadBytes]);
+      console.error("Incoming WhatsApp event rejected by the durable queue size limit", { payloadBytes });
+      return;
+    }
     for (let attempt = 0; attempt <= MESSAGE_JOB_ENQUEUE_RETRY_DELAYS_MS.length; attempt++) {
+      const client = await pool.connect();
       try {
-        await db.insert(messageJobs).values({ id, payload }).onConflictDoNothing();
+        await client.query("BEGIN");
+        await client.query(`
+          INSERT INTO inbound_message_receipts (chat_jid,message_id,source,status,payload_bytes)
+          VALUES ($1,$2,'NOTIFY','CAPTURED',$3)
+          ON CONFLICT (chat_jid,message_id) DO NOTHING
+        `, [chatJid,id,payloadBytes]);
+        const queued = await client.query(`
+          INSERT INTO message_jobs (id,payload,status,attempts,available_at,created_at,updated_at)
+          VALUES ($1,$2,'PENDING',0,now(),now(),now())
+          ON CONFLICT (id) DO NOTHING
+          RETURNING id
+        `, [id,payload]);
+        if (queued.rowCount) {
+          await client.query(`
+            UPDATE inbound_message_receipts
+            SET status='QUEUED', queued_at=now(), attempts=0, last_error=NULL
+            WHERE chat_jid=$1 AND message_id=$2
+          `, [chatJid,id]);
+        }
+        await client.query("COMMIT");
         return;
       } catch (error) {
+        await client.query("ROLLBACK").catch(() => undefined);
         if (attempt === MESSAGE_JOB_ENQUEUE_RETRY_DELAYS_MS.length) {
           console.error("Could not persist incoming WhatsApp event after retries", {
-            messageId: id, attempts: attempt + 1, error
+            attempts: attempt + 1, error
           });
           return;
         }
         await new Promise((resolve) => setTimeout(resolve, MESSAGE_JOB_ENQUEUE_RETRY_DELAYS_MS[attempt]));
+      } finally {
+        client.release();
       }
     }
   })();
@@ -108,6 +141,11 @@ async function processMessageJob(job: { id: string; payload: string; attempts: n
     await db.update(messageJobs).set({
       status: "COMPLETED", lockedAt: null, lastError: null, updatedAt: new Date()
     }).where(eq(messageJobs.id, job.id));
+    await pool.query(`
+      UPDATE inbound_message_receipts
+      SET status='HANDLED', handled_at=now(), attempts=$3, last_error=NULL
+      WHERE chat_jid=$1 AND message_id=$2
+    `, [message.key.remoteJid, job.id, job.attempts]);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown processing error";
     const terminal = job.attempts >= MAX_JOB_ATTEMPTS;
@@ -119,7 +157,12 @@ async function processMessageJob(job: { id: string; payload: string; attempts: n
           locked_at = NULL, last_error = $4, updated_at = now()
       WHERE id = $1
     `, [job.id, terminal ? "FAILED" : "PENDING", delayMs, message.slice(0, 1000)]);
-    console.error("Durable WhatsApp message job failed", { messageId: job.id, attempt: job.attempts, terminal, error });
+    await pool.query(`
+      UPDATE inbound_message_receipts
+      SET status=$3, attempts=$4, last_error=$5
+      WHERE message_id=$1
+    `, [job.id, terminal ? "FAILED" : "QUEUED", terminal ? "FAILED" : "QUEUED", job.attempts, message.slice(0, 500)]).catch(() => undefined);
+    console.error("Durable WhatsApp message job failed", { attempt: job.attempts, terminal, error });
   } finally {
     clearInterval(lease);
   }
