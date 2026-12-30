@@ -80,14 +80,86 @@ export async function registerRecoveryIntegrityRoutes(app: FastifyInstance): Pro
       limit: z.coerce.number().int().min(1).max(100).default(60)
     }).parse(request.query);
     const result = await pool.query(`
-      SELECT a.id, a.chat_jid, c.name AS chat_name, a.status, a.outcome, a.source,
-        a.requested_count, a.received_count, a.new_message_count, a.error,
-        a.requested_at AS occurred_at, a.completed_at
-      FROM history_recovery_attempts a LEFT JOIN chats c ON c.jid=a.chat_jid
-      WHERE ($1::text IS NULL OR a.chat_jid=$1)
-      ORDER BY a.requested_at DESC LIMIT $2
+      SELECT * FROM (
+        SELECT a.id::text AS id, a.chat_jid, c.name AS chat_name, a.status,
+          coalesce(a.outcome,a.status) AS outcome, a.source, a.requested_count,
+          a.received_count, a.new_message_count, a.error, a.requested_at AS occurred_at,
+          a.completed_at, 'ATTEMPT'::text AS record_type
+        FROM history_recovery_attempts a LEFT JOIN chats c ON c.jid=a.chat_jid
+        WHERE ($1::text IS NULL OR a.chat_jid=$1)
+        UNION ALL
+        SELECT ('event-' || e.id)::text AS id, e.chat_jid, c.name AS chat_name,
+          e.event_type AS status, e.event_type AS outcome, e.source, 0 AS requested_count,
+          e.message_count AS received_count, e.message_count AS new_message_count,
+          e.detail AS error, e.occurred_at, NULL::timestamptz AS completed_at,
+          'EVENT'::text AS record_type
+        FROM history_recovery_events e LEFT JOIN chats c ON c.jid=e.chat_jid
+        WHERE ($1::text IS NULL OR e.chat_jid=$1)
+      ) history
+      ORDER BY occurred_at DESC LIMIT $2
     `, [query.chatJid ?? null, query.limit]);
     return result.rows;
+  });
+
+  app.get("/api/recovery/conversation-timeline", async (request, reply) => {
+    const query = z.object({
+      chatJid: z.string().min(3).max(180),
+      days: z.coerce.number().int().min(7).max(180).default(90)
+    }).safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ error: "Choose a valid conversation and timeline range." });
+    const { chatJid, days } = query.data;
+    const [chat, daily, gaps] = await Promise.all([
+      pool.query("SELECT jid,name,is_group FROM chats WHERE jid=$1", [chatJid]),
+      pool.query(`
+        SELECT date_trunc('day',timestamp) AS day, count(*)::int AS message_count,
+          min(timestamp) AS first_message_at, max(timestamp) AS last_message_at
+        FROM messages
+        WHERE chat_jid=$1 AND timestamp >= now()-($2::int * interval '1 day')
+        GROUP BY date_trunc('day',timestamp) ORDER BY day ASC
+      `, [chatJid,days]),
+      pool.query(`
+        WITH ordered AS (
+          SELECT timestamp, lag(timestamp) OVER (ORDER BY timestamp) AS previous_at
+          FROM messages
+          WHERE chat_jid=$1 AND timestamp >= now()-($2::int * interval '1 day')
+        )
+        SELECT previous_at AS gap_start, timestamp AS gap_end,
+          extract(epoch FROM (timestamp-previous_at))::bigint AS gap_seconds
+        FROM ordered
+        WHERE previous_at IS NOT NULL AND timestamp-previous_at >= interval '3 days'
+        ORDER BY gap_seconds DESC LIMIT 40
+      `, [chatJid,days])
+    ]);
+    if (!chat.rowCount) return reply.code(404).send({ error: "Conversation not found." });
+    return { chat: chat.rows[0], days, daily: daily.rows, gaps: gaps.rows };
+  });
+
+  app.get("/api/recovery/inbound-health", async () => {
+    const [counts, failures, queue] = await Promise.all([
+      pool.query(`
+        SELECT count(*)::int AS observed,
+          count(*) FILTER (WHERE status='QUEUED')::int AS queued,
+          count(*) FILTER (WHERE status='HANDLED')::int AS handled,
+          count(*) FILTER (WHERE status='FAILED')::int AS failed,
+          count(*) FILTER (WHERE status='REJECTED')::int AS rejected,
+          count(*) FILTER (WHERE received_at >= now()-interval '24 hours')::int AS observed_24h
+        FROM inbound_message_receipts
+      `),
+      pool.query(`
+        SELECT chat_jid,status,source,received_at,last_error
+        FROM inbound_message_receipts
+        WHERE status IN ('FAILED','REJECTED')
+        ORDER BY received_at DESC LIMIT 20
+      `),
+      pool.query(`
+        SELECT count(*) FILTER (WHERE status='PENDING')::int AS pending,
+          count(*) FILTER (WHERE status='PROCESSING')::int AS processing,
+          count(*) FILTER (WHERE status='FAILED')::int AS terminal_failed,
+          min(created_at) FILTER (WHERE status='PENDING') AS oldest_pending_at
+        FROM message_jobs
+      `)
+    ]);
+    return { receipts: counts.rows[0] ?? {}, queue: queue.rows[0] ?? {}, failures: failures.rows };
   });
 
   app.get("/api/recovery/analytics", async () => {
