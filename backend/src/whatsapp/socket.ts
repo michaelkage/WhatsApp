@@ -1,7 +1,7 @@
 import makeWASocket, { Browsers, DisconnectReason, type WASocket, type WAMessage, type WAMessageKey } from "@whiskeysockets/baileys";
 import pino from "pino";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { db } from "../db/index.js";
+import { db, pool } from "../db/index.js";
 import { accountSettings, statusWatchers, baileysAuth, messages, chats } from "../db/schema.js";
 import { useNeonAuthState } from "./dbAuthState.js";
 import { enqueueIncomingMessage, persistHistoryBatch, recordHistoryRecoveryProgress } from "./processor.js";
@@ -127,6 +127,48 @@ export async function requestOlderHistory(jid: string, count = 50): Promise<stri
     throw error;
   }
 }
+async function scheduleReconnectHistoryRecovery(): Promise<void> {
+  const preferences = await pool.query<{ automatic_recovery_enabled: boolean; max_reconnect_chats: number }>(
+    "SELECT automatic_recovery_enabled, max_reconnect_chats FROM history_recovery_preferences WHERE id = 1"
+  );
+  const preference = preferences.rows[0];
+  if (!preference?.automatic_recovery_enabled) return;
+  const connection = await pool.query<{ last_disconnected_at: Date | null }>(
+    "SELECT last_disconnected_at FROM account_settings WHERE id = 'default'"
+  );
+  const disconnectedAt = connection.rows[0]?.last_disconnected_at;
+  if (!disconnectedAt || Date.now() - new Date(disconnectedAt).getTime() < 2 * 60_000) return;
+  const candidates = await pool.query<{ jid: string; message_count: number; latest_at: Date }>(`
+    SELECT c.jid, count(m.id)::int AS message_count, max(m.timestamp) AS latest_at
+    FROM chats c JOIN messages m ON m.chat_jid = c.jid
+    WHERE m.timestamp >= $1::timestamptz - interval '14 days'
+      AND m.timestamp <= $1::timestamptz
+      AND NOT EXISTS (
+        SELECT 1 FROM history_recovery_attempts a
+        WHERE a.chat_jid = c.jid AND a.requested_at > now() - interval '6 hours'
+      )
+    GROUP BY c.jid
+    HAVING count(m.id) >= 5
+    ORDER BY max(m.timestamp) DESC
+    LIMIT $2
+  `, [disconnectedAt, preference.max_reconnect_chats]);
+  for (const chat of candidates.rows) {
+    try {
+      const requestId = await requestOlderHistory(chat.jid, 30);
+      await pool.query(`
+        INSERT INTO history_recovery_attempts
+          (chat_jid, status, requested_count, requested_at, request_id, baseline_message_count, baseline_latest_at, source, priority)
+        VALUES ($1, 'REQUESTED', 30, now(), $2, $3, $4, 'RECONNECT', 100)
+      `, [chat.jid, requestId, chat.message_count, chat.latest_at]);
+      console.info("Reconnect recovery requested", { priority: 100, requestedMessages: 30 });
+    } catch (error) {
+      console.warn("Reconnect recovery skipped", {
+        reason: error instanceof Error ? error.message.slice(0, 160) : "Unknown error"
+      });
+    }
+  }
+}
+
 export function getWhatsAppStatus() {
   const user = socket?.user;
   const userId = user?.id;
@@ -305,6 +347,12 @@ async function startWhatsAppInternal(): Promise<void> {
         void persistConnectionTelemetry({ lastConnectedAt: new Date() }).catch((error) =>
           console.error("Could not record WhatsApp connection time:", error)
         );
+        const recoveryTimer = setTimeout(() => {
+          if (socket === sock && state === "connected") void scheduleReconnectHistoryRecovery().catch((error) =>
+            console.warn("Reconnect history recovery scheduler failed:", error)
+          );
+        }, 8_000);
+        recoveryTimer.unref();
         // Refresh chat-state patches for sessions that were linked before history
         // persistence existed. This avoids forcing an unlink/re-pair to sync metadata.
         if (Date.now() - lastChatResyncAt > 6 * 60 * 60 * 1000) {
