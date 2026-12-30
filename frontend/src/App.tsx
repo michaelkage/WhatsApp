@@ -768,6 +768,7 @@ export default function App() {
     } catch (e) { setError(e instanceof Error ? e.message : "Could not send reaction"); }
   };
   const openEvidenceSource = (source: { chatJid: string; messageId: string }) => {
+    if (source.chatJid !== selectedChatJid) setConversationLoading(true);
     setTab("chats");
     setSelectedChatJid(source.chatJid);
     setSelectedChatTab("messages");
