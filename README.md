@@ -352,3 +352,8 @@ The dashboard includes persistent **Dark**, **OLED black**, and **Light** themes
 ## Missing-message recovery centre
 
 The **Recover messages** workspace scans saved conversation timelines for unusually large gaps (three days or more), shows the largest gap and previous recovery request state, and lets you request older history for up to eight selected conversations at once. Each request is recorded in PostgreSQL; the backend enforces the existing per-chat cooldown and processes batches sequentially. Gap detection is heuristic: quiet conversations can naturally have long pauses, and a successful request does not guarantee WhatsApp will return older messages. Recovery requests only ask WhatsApp for history; they do not trigger AI replies or automations.
+
+
+## Recovery intelligence
+
+The Recovery Centre compares saved history-sync batches with the message IDs already stored, so progress reflects genuinely new messages rather than a successful request acknowledgement. The dashboard refreshes recovery outcomes and message-integrity metrics periodically. Automatic reconnect recovery is opt-in and disabled by default; when enabled, it prioritises a small set of recently active conversations after a sustained disconnection, avoids chats attempted in the previous six hours, and records each attempt as reconnect-originated. Recovery requests are sequential, bounded, and never enter the live auto-reply/automation queue. A two-minute quiet window is used to classify an attempt as recovered or no-new-messages; this is an estimate of the returned batch, not proof that WhatsApp's full remote history is complete.
