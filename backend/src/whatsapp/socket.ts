@@ -11,6 +11,7 @@ let socket: WASocket | null = null;
 let state: WhatsAppState = "disconnected";
 let qr: string | null = null;
 let reconnectTimer: NodeJS.Timeout | null = null;
+let recoveryScheduleTimer: NodeJS.Timeout | null = null;
 let reconnectAttempts = 0;
 let reconnectAt = 0;
 let lastDisconnectCode: number | null = null;
@@ -399,6 +400,13 @@ async function startWhatsAppInternal(): Promise<void> {
           );
         }, 8_000);
         recoveryTimer.unref();
+        if (recoveryScheduleTimer) clearInterval(recoveryScheduleTimer);
+        recoveryScheduleTimer = setInterval(() => {
+          if (socket === sock && state === "connected") void scheduleHighPriorityGapRecovery().catch((error) =>
+            console.warn("Scheduled gap recovery failed:", error)
+          );
+        }, 30 * 60_000);
+        recoveryScheduleTimer.unref();
         // Refresh chat-state patches for sessions that were linked before history
         // persistence existed. This avoids forcing an unlink/re-pair to sync metadata.
         if (Date.now() - lastChatResyncAt > 6 * 60 * 60 * 1000) {
@@ -415,6 +423,8 @@ async function startWhatsAppInternal(): Promise<void> {
       if (update.connection === "close") {
         const code = (update.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
         socket = null; qr = null; state = "disconnected"; pairingRequestedAt = 0; pairingRequest = null; lastDisconnectCode = code ?? null;
+        if (recoveryScheduleTimer) clearInterval(recoveryScheduleTimer);
+        recoveryScheduleTimer = null;
         void persistConnectionTelemetry({ lastDisconnectedAt: new Date() }).catch((error) =>
           console.error("Could not record WhatsApp disconnection time:", error)
         );
