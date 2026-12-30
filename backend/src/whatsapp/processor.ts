@@ -68,8 +68,9 @@ export function enqueueIncomingMessage(message: WAMessage): void {
       return;
     }
     for (let attempt = 0; attempt <= MESSAGE_JOB_ENQUEUE_RETRY_DELAYS_MS.length; attempt++) {
-      const client = await pool.connect();
+      let client: import("pg").PoolClient | null = null;
       try {
+        client = await pool.connect();
         await client.query("BEGIN");
         await client.query(`
           INSERT INTO inbound_message_receipts (chat_jid,message_id,source,status,payload_bytes)
@@ -92,7 +93,7 @@ export function enqueueIncomingMessage(message: WAMessage): void {
         await client.query("COMMIT");
         return;
       } catch (error) {
-        await client.query("ROLLBACK").catch(() => undefined);
+        if (client) await client.query("ROLLBACK").catch(() => undefined);
         if (attempt === MESSAGE_JOB_ENQUEUE_RETRY_DELAYS_MS.length) {
           console.error("Could not persist incoming WhatsApp event after retries", {
             attempts: attempt + 1, error
@@ -101,10 +102,12 @@ export function enqueueIncomingMessage(message: WAMessage): void {
         }
         await new Promise((resolve) => setTimeout(resolve, MESSAGE_JOB_ENQUEUE_RETRY_DELAYS_MS[attempt]));
       } finally {
-        client.release();
+        client?.release();
       }
     }
-  })();
+  })().catch((error) => {
+    console.error("Inbound receipt persistence failed unexpectedly", { error });
+  });
   pendingEnqueueWrites.add(write);
   void write.finally(() => pendingEnqueueWrites.delete(write));
 }
