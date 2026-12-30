@@ -127,6 +127,52 @@ export async function requestOlderHistory(jid: string, count = 50): Promise<stri
     throw error;
   }
 }
+async function scheduleHighPriorityGapRecovery(): Promise<void> {
+  const preferences = await pool.query<{ automatic_recovery_enabled: boolean; max_reconnect_chats: number }>(
+    "SELECT automatic_recovery_enabled, max_reconnect_chats FROM history_recovery_preferences WHERE id = 1"
+  );
+  const preference = preferences.rows[0];
+  if (!preference?.automatic_recovery_enabled) return;
+  const candidates = await pool.query<{ jid: string; message_count: number; latest_at: Date; largest_gap_seconds: number }>(`
+    WITH gaps AS (
+      SELECT chat_jid, timestamp,
+        EXTRACT(EPOCH FROM (timestamp - lag(timestamp) OVER (PARTITION BY chat_jid ORDER BY timestamp)))::int AS gap_seconds
+      FROM messages WHERE timestamp >= now() - interval '90 days'
+    ), summary AS (
+      SELECT chat_jid, max(gap_seconds) AS largest_gap_seconds
+      FROM gaps GROUP BY chat_jid
+    )
+    SELECT c.jid, count(m.id)::int AS message_count, max(m.timestamp) AS latest_at,
+      summary.largest_gap_seconds
+    FROM chats c JOIN messages m ON m.chat_jid = c.jid
+    JOIN summary ON summary.chat_jid = c.jid
+    WHERE m.timestamp >= now() - interval '30 days'
+      AND summary.largest_gap_seconds >= 604800
+      AND NOT EXISTS (
+        SELECT 1 FROM history_recovery_attempts a
+        WHERE a.chat_jid = c.jid AND a.requested_at > now() - interval '24 hours'
+      )
+    GROUP BY c.jid, summary.largest_gap_seconds
+    HAVING count(m.id) >= 8
+    ORDER BY summary.largest_gap_seconds DESC, max(m.timestamp) DESC
+    LIMIT least($1, 2)
+  `, [preference.max_reconnect_chats]);
+  for (const chat of candidates.rows) {
+    try {
+      const requestId = await requestOlderHistory(chat.jid, 30);
+      await pool.query(`
+        INSERT INTO history_recovery_attempts
+          (chat_jid, status, requested_count, requested_at, request_id, baseline_message_count, baseline_latest_at, source, priority)
+        VALUES ($1, 'REQUESTED', 30, now(), $2, $3, $4, 'SCHEDULED', $5)
+      `, [chat.jid, requestId, chat.message_count, chat.latest_at, Math.min(100, Math.floor(chat.largest_gap_seconds / 86400))]);
+    } catch (error) {
+      console.warn("Scheduled gap recovery skipped", {
+        reason: error instanceof Error ? error.message.slice(0, 160) : "Unknown error"
+      });
+    }
+  }
+}
+
 async function scheduleReconnectHistoryRecovery(): Promise<void> {
   const preferences = await pool.query<{ automatic_recovery_enabled: boolean; max_reconnect_chats: number }>(
     "SELECT automatic_recovery_enabled, max_reconnect_chats FROM history_recovery_preferences WHERE id = 1"
