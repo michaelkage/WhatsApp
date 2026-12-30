@@ -40,7 +40,7 @@ export default function RecoveryCenter() {
   const [integrityDetails, setIntegrityDetails] = useState<Array<{jid:string;name:string;status:string;explanation:string;messageCount:number;largestGapSeconds:number;lastOutcome:string|null}>>([]);
   const [timeline, setTimeline] = useState<Array<{id:string;chat_name:string|null;status:string;outcome:string|null;source:string;requested_count:number;new_message_count:number;error:string|null;occurred_at:string;record_type?:string}>>([]);
   const [analytics, setAnalytics] = useState<{summary:Record<string,number>;repeatLoss:Array<{jid:string;name:string;unsuccessful_attempts:number;successful_attempts:number;recovered_messages:number}>}|null>(null);
-  const [inboundHealth, setInboundHealth] = useState<{receipts:Record<string,number>;queue:Record<string,number>;failures:Array<{chat_jid:string;status:string;source:string;received_at:string;last_error:string}>}|null>(null);
+  const [inboundHealth, setInboundHealth] = useState<{receipts:Record<string,number>;queue:Record<string,number>;failures:Array<{chat_jid:string;status:string;source:string;received_at:string;last_error:string}>;sync:Array<{source:string;sync_type:string;received_count:number;eligible_count:number;inserted_count:number;skipped_count:number;occurred_at:string}>;connection:Record<string,string|number|null>}|null>(null);
   const [selectedTimelineJid, setSelectedTimelineJid] = useState("");
   const [conversationTimeline, setConversationTimeline] = useState<{chat:{name:string};days:number;daily:Array<{day:string;message_count:number}>;gaps:Array<{gap_start:string;gap_end:string;gap_seconds:number}>}|null>(null);
   const load = useCallback(async (showLoading = true) => {
@@ -52,7 +52,7 @@ export default function RecoveryCenter() {
         api<RecoveryPreferences>("/api/recovery/preferences"),
         api<Array<{jid:string;name:string;status:string;explanation:string;messageCount:number;largestGapSeconds:number;lastOutcome:string|null}>>("/api/recovery/integrity/details"),
         api<Array<{id:number;chat_name:string|null;status:string;outcome:string|null;source:string;requested_count:number;new_message_count:number;error:string|null;occurred_at:string}>>("/api/recovery/timeline?limit=40"),
-        api<{summary:Record<string,number>;repeatLoss:Array<{jid:string;name:string;unsuccessful_attempts:number;successful_attempts:number;recovered_messages:number}>}>("/api/recovery/analytics"),\n        api<{receipts:Record<string,number>;queue:Record<string,number>;failures:Array<{chat_jid:string;status:string;source:string;received_at:string;last_error:string}>}>("/api/recovery/inbound-health")
+        api<{summary:Record<string,number>;repeatLoss:Array<{jid:string;name:string;unsuccessful_attempts:number;successful_attempts:number;recovered_messages:number}>}>("/api/recovery/analytics"),\n        api<{receipts:Record<string,number>;queue:Record<string,number>;failures:Array<{chat_jid:string;status:string;source:string;received_at:string;last_error:string}>;sync:Array<{source:string;sync_type:string;received_count:number;eligible_count:number;inserted_count:number;skipped_count:number;occurred_at:string}>;connection:Record<string,string|number|null>}>("/api/recovery/inbound-health")
       ]);
       setItems(chats); setIntegrity(stats); setPreferences(prefs); setIntegrityDetails(details); setTimeline(events); setAnalytics(metrics); setInboundHealth(inbound);
     }
@@ -149,6 +149,7 @@ export default function RecoveryCenter() {
       </div>
       <div className="recovery-queue-line">Queue: {inboundHealth.queue.pending ?? 0} pending · {inboundHealth.queue.processing ?? 0} processing · {inboundHealth.queue.terminal_failed ?? 0} terminal failures</div>
       {inboundHealth.failures.length > 0 && <div className="recovery-failure-list">{inboundHealth.failures.slice(0,5).map((failure,index) => <div key={`${failure.chat_jid}-${failure.received_at}-${index}`}><strong>{failure.status}</strong><span>{failure.last_error || "No error detail"}</span><small>{new Date(failure.received_at).toLocaleString()}</small></div>)}</div>}
+      {inboundHealth.sync.length > 0 && <div className="recovery-sync-list"><strong>Latest WhatsApp history batches</strong>{inboundHealth.sync.slice(0,3).map((batch,index) => <div key={`${batch.source}-${batch.occurred_at}-${index}`}><span>{batch.source} · {batch.sync_type || "unknown"}</span><strong>{batch.inserted_count}/{batch.received_count} saved · {batch.skipped_count} skipped</strong></div>)}</div>}
       <p className="recovery-footnote">This ledger proves which messages reached the backend and whether they entered its durable queue. It cannot record messages WhatsApp never delivered while the backend was offline; those are estimated from reconnect and history-sync evidence.</p>
     </div>}
     <div className="recovery-conversation-timeline">
@@ -160,7 +161,7 @@ export default function RecoveryCenter() {
       {conversationTimeline && <>
         <div className="recovery-timeline-title"><strong>{conversationTimeline.chat.name}</strong><small>{conversationTimeline.daily.length} active days · {conversationTimeline.gaps.length} gaps of 3+ days</small></div>
         <div className="recovery-day-bars">
-          {conversationTimeline.daily.slice(-45).map((day) => {
+          {conversationTimeline.daily.map((day) => {
             const maximum = Math.max(1,...conversationTimeline.daily.map((entry) => entry.message_count));
             return <div className="recovery-day-bar" key={day.day} title={`${new Date(day.day).toLocaleDateString()}: ${day.message_count} messages`}>
               <span style={{height:`${Math.max(3,day.message_count/maximum*100)}%`}}/>
