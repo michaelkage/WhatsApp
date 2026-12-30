@@ -495,6 +495,7 @@ export async function persistHistoryBatch(
   }
 
   const rows: Array<typeof messages.$inferInsert> = [];
+  const missingChats = new Map<string, typeof chats.$inferInsert>();
   const latestByChat = new Map<string, Date>();
   const skipReasons = {
     missingIdentity: 0,
@@ -533,7 +534,10 @@ export async function persistHistoryBatch(
     const chatName = chatNames.get(jid) || contactNames.get(jid) ||
       (isGroup ? `Group · ${jid.split("@")[0]}` : jid.split("@")[0] || "Unknown");
 
-    await db.insert(chats).values({ jid, name: chatName, isGroup }).onConflictDoNothing();
+    // Some history chunks contain messages without a matching chat metadata
+    // record. Collect those chats and insert them in batches below instead of
+    // issuing one database round-trip per message.
+    if (!chatNames.has(jid)) missingChats.set(jid, { jid, name: chatName, isGroup, canSend: !isGroup });
     rows.push({
       id, chatJid: jid, senderJid, senderName, content,
       fromMe, timestamp, readAt: null, receiptStatus: fromMe ? "SENT" : "RECEIVED",
@@ -542,6 +546,11 @@ export async function persistHistoryBatch(
     });
     const previous = latestByChat.get(jid);
     if (!previous || timestamp > previous) latestByChat.set(jid, timestamp);
+  }
+
+  const missingChatRows = [...missingChats.values()];
+  for (let offset = 0; offset < missingChatRows.length; offset += 100) {
+    await db.insert(chats).values(missingChatRows.slice(offset, offset + 100)).onConflictDoNothing();
   }
 
   for (let offset = 0; offset < rows.length; offset += 50) {
