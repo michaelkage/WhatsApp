@@ -46,7 +46,10 @@ export default function RecoveryCenter() {
       const [chats, stats, prefs, details, events, metrics] = await Promise.all([
         api<RecoveryChat[]>("/api/recovery/chats"),
         api<IntegrityStats>("/api/recovery/integrity"),
-        api<RecoveryPreferences>("/api/recovery/preferences"),\n        api<Array<{jid:string;name:string;status:string;explanation:string;messageCount:number;largestGapSeconds:number;lastOutcome:string|null}>>("/api/recovery/integrity/details"),\n        api<Array<{id:number;chat_name:string|null;status:string;outcome:string|null;source:string;requested_count:number;new_message_count:number;error:string|null;occurred_at:string}>>("/api/recovery/timeline?limit=40"),\n        api<{summary:Record<string,number>;repeatLoss:Array<{jid:string;name:string;unsuccessful_attempts:number;successful_attempts:number;recovered_messages:number}>}>("/api/recovery/analytics")
+        api<RecoveryPreferences>("/api/recovery/preferences"),
+        api<Array<{jid:string;name:string;status:string;explanation:string;messageCount:number;largestGapSeconds:number;lastOutcome:string|null}>>("/api/recovery/integrity/details"),
+        api<Array<{id:number;chat_name:string|null;status:string;outcome:string|null;source:string;requested_count:number;new_message_count:number;error:string|null;occurred_at:string}>>("/api/recovery/timeline?limit=40"),
+        api<{summary:Record<string,number>;repeatLoss:Array<{jid:string;name:string;unsuccessful_attempts:number;successful_attempts:number;recovered_messages:number}>}>("/api/recovery/analytics")
       ]);
       setItems(chats); setIntegrity(stats); setPreferences(prefs); setIntegrityDetails(details); setTimeline(events); setAnalytics(metrics);
     }
