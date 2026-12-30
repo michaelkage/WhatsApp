@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, CheckCircle2, Clock3, History, RefreshCw, Search, ShieldAlert } from "lucide-react";
+import { Activity, AlertCircle, CalendarDays, CheckCircle2, Clock3, History, RefreshCw, Search, ShieldAlert } from "lucide-react";
 import { api } from "../lib/api";
 
 type RecoveryChat = {
@@ -40,23 +40,39 @@ export default function RecoveryCenter() {
   const [integrityDetails, setIntegrityDetails] = useState<Array<{jid:string;name:string;status:string;explanation:string;messageCount:number;largestGapSeconds:number;lastOutcome:string|null}>>([]);
   const [timeline, setTimeline] = useState<Array<{id:number;chat_name:string|null;status:string;outcome:string|null;source:string;requested_count:number;new_message_count:number;error:string|null;occurred_at:string}>>([]);
   const [analytics, setAnalytics] = useState<{summary:Record<string,number>;repeatLoss:Array<{jid:string;name:string;unsuccessful_attempts:number;successful_attempts:number;recovered_messages:number}>}|null>(null);
+  const [inboundHealth, setInboundHealth] = useState<{receipts:Record<string,number>;queue:Record<string,number>;failures:Array<{chat_jid:string;status:string;source:string;received_at:string;last_error:string}>}|null>(null);
+  const [selectedTimelineJid, setSelectedTimelineJid] = useState("");
+  const [conversationTimeline, setConversationTimeline] = useState<{chat:{name:string};days:number;daily:Array<{day:string;message_count:number}>;gaps:Array<{gap_start:string;gap_end:string;gap_seconds:number}>}|null>(null);
   const load = useCallback(async (showLoading = true) => {
     if (showLoading) setLoading(true); setError("");
     try {
-      const [chats, stats, prefs, details, events, metrics] = await Promise.all([
+      const [chats, stats, prefs, details, events, metrics, inbound] = await Promise.all([
         api<RecoveryChat[]>("/api/recovery/chats"),
         api<IntegrityStats>("/api/recovery/integrity"),
         api<RecoveryPreferences>("/api/recovery/preferences"),
         api<Array<{jid:string;name:string;status:string;explanation:string;messageCount:number;largestGapSeconds:number;lastOutcome:string|null}>>("/api/recovery/integrity/details"),
         api<Array<{id:number;chat_name:string|null;status:string;outcome:string|null;source:string;requested_count:number;new_message_count:number;error:string|null;occurred_at:string}>>("/api/recovery/timeline?limit=40"),
-        api<{summary:Record<string,number>;repeatLoss:Array<{jid:string;name:string;unsuccessful_attempts:number;successful_attempts:number;recovered_messages:number}>}>("/api/recovery/analytics")
+        api<{summary:Record<string,number>;repeatLoss:Array<{jid:string;name:string;unsuccessful_attempts:number;successful_attempts:number;recovered_messages:number}>}>("/api/recovery/analytics"),\n        api<{receipts:Record<string,number>;queue:Record<string,number>;failures:Array<{chat_jid:string;status:string;source:string;received_at:string;last_error:string}>}>("/api/recovery/inbound-health")
       ]);
-      setItems(chats); setIntegrity(stats); setPreferences(prefs); setIntegrityDetails(details); setTimeline(events); setAnalytics(metrics);
+      setItems(chats); setIntegrity(stats); setPreferences(prefs); setIntegrityDetails(details); setTimeline(events); setAnalytics(metrics); setInboundHealth(inbound);
     }
     catch (e) { setError(e instanceof Error ? e.message : "Could not inspect message gaps."); }
     finally { if (showLoading) setLoading(false); }
   }, []);
-  useEffect(() => { void load(); const timer = window.setInterval(() => { void load(false); }, 6000); return () => window.clearInterval(timer); }, [load]);
+  useEffect(() => {
+    void load();
+    const timer = window.setInterval(() => { if (!document.hidden) void load(false); }, 15000);
+    return () => window.clearInterval(timer);
+  }, [load]);
+  useEffect(() => {
+    if (!selectedTimelineJid) { setConversationTimeline(null); return; }
+    let active = true;
+    api<{chat:{name:string};days:number;daily:Array<{day:string;message_count:number}>;gaps:Array<{gap_start:string;gap_end:string;gap_seconds:number}>}>(
+      `/api/recovery/conversation-timeline?chatJid=${encodeURIComponent(selectedTimelineJid)}&days=90`
+    ).then((data) => { if (active) setConversationTimeline(data); })
+      .catch((e) => { if (active) setError(e instanceof Error ? e.message : "Could not load conversation timeline."); });
+    return () => { active = false; };
+  }, [selectedTimelineJid]);
   const visible = useMemo(() => items.filter((item) => item.name.toLowerCase().includes(search.toLowerCase())), [items, search]);
   const toggle = (jid: string) => setSelected((current) => current.includes(jid) ? current.filter((id) => id !== jid) : current.length < 8 ? [...current, jid] : current);
   const updateAutomaticRecovery = async (enabled: boolean) => {
@@ -122,6 +138,40 @@ export default function RecoveryCenter() {
         <span><strong>{event.chat_name ?? "Conversation"}</strong><small>{new Date(event.occurred_at).toLocaleString()} · {event.source}</small></span>
         <strong>{event.outcome ?? event.status} · {event.new_message_count ?? 0} new</strong>
       </div>)}
+    </div>
+    {inboundHealth && <div className="recovery-inbound-panel">
+      <div className="recovery-panel-heading"><span><Activity size={15}/> INCOMING MESSAGE PROTECTION</span><small>Observed by this backend</small></div>
+      <div className="recovery-integrity-grid">
+        <div><strong>{inboundHealth.receipts.observed_24h ?? 0}</strong><small>Events observed · 24h</small></div>
+        <div><strong>{inboundHealth.receipts.queued ?? 0}</strong><small>Waiting in queue</small></div>
+        <div><strong>{inboundHealth.receipts.failed ?? 0}</strong><small>Failed processing</small></div>
+        <div><strong>{inboundHealth.receipts.rejected ?? 0}</strong><small>Rejected payloads</small></div>
+      </div>
+      <div className="recovery-queue-line">Queue: {inboundHealth.queue.pending ?? 0} pending · {inboundHealth.queue.processing ?? 0} processing · {inboundHealth.queue.terminal_failed ?? 0} terminal failures</div>
+      {inboundHealth.failures.length > 0 && <div className="recovery-failure-list">{inboundHealth.failures.slice(0,5).map((failure,index) => <div key={`${failure.chat_jid}-${failure.received_at}-${index}`}><strong>{failure.status}</strong><span>{failure.last_error || "No error detail"}</span><small>{new Date(failure.received_at).toLocaleString()}</small></div>)}</div>}
+      <p className="recovery-footnote">This ledger proves which messages reached the backend and whether they entered its durable queue. It cannot record messages WhatsApp never delivered while the backend was offline; those are estimated from reconnect and history-sync evidence.</p>
+    </div>}
+    <div className="recovery-conversation-timeline">
+      <div className="recovery-panel-heading"><span><CalendarDays size={15}/> CONVERSATION HISTORY MAP</span><small>Last 90 days</small></div>
+      <select aria-label="Choose conversation history timeline" value={selectedTimelineJid} onChange={(event) => setSelectedTimelineJid(event.target.value)}>
+        <option value="">Choose a conversation…</option>
+        {integrityDetails.map((item) => <option key={item.jid} value={item.jid}>{item.name}</option>)}
+      </select>
+      {conversationTimeline && <>
+        <div className="recovery-timeline-title"><strong>{conversationTimeline.chat.name}</strong><small>{conversationTimeline.daily.length} active days · {conversationTimeline.gaps.length} gaps of 3+ days</small></div>
+        <div className="recovery-day-bars">
+          {conversationTimeline.daily.slice(-45).map((day) => {
+            const maximum = Math.max(1,...conversationTimeline.daily.map((entry) => entry.message_count));
+            return <div className="recovery-day-bar" key={day.day} title={`${new Date(day.day).toLocaleDateString()}: ${day.message_count} messages`}>
+              <span style={{height:`${Math.max(3,day.message_count/maximum*100)}%`}}/>
+            </div>;
+          })}
+        </div>
+        <div className="recovery-gap-list">
+          {conversationTimeline.gaps.slice(0,8).map((gap) => <div key={gap.gap_start}><strong>{duration(Number(gap.gap_seconds))}</strong><span>{new Date(gap.gap_start).toLocaleDateString()} → {new Date(gap.gap_end).toLocaleDateString()}</span></div>)}
+          {conversationTimeline.gaps.length === 0 && <small>No gaps of three days or more were found in this window.</small>}
+        </div>
+      </>}
     </div>
     <div className="recovery-toolbar"><div className="search-box"><Search size={15}/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a conversation…"/></div><button className="primary" disabled={!selected.length || running} onClick={() => void recover()}>{running ? <RefreshCw className="spin" size={14}/> : <History size={14}/>} Recover selected ({selected.length}/8)</button></div>
     {error && <div className="recovery-error" role="alert"><AlertCircle size={15}/>{error}</div>}
