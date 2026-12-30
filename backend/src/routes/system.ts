@@ -68,8 +68,9 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
       chatJids: z.array(z.string().min(3).max(180)).min(1).max(8),
       count: z.coerce.number().int().min(10).max(50).default(50)
     }).strict().safeParse(request.body);
-    if (!body.success || new Set(body.data?.chatJids ?? []).size !== body.data?.chatJids.length) {
-      return reply.code(400).send({ error: "Choose between 1 and 8 unique conversations." });
+    if (!body.success) return reply.code(400).send({ error: "Choose between 1 and 8 conversations." });
+    if (new Set(body.data.chatJids).size !== body.data.chatJids.length) {
+      return reply.code(400).send({ error: "Choose unique conversations only." });
     }
     const outcomes: Array<{ jid: string; status: string; requestId?: string; error?: string }> = [];
     for (const jid of body.data.chatJids) {
