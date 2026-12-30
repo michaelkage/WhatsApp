@@ -21,6 +21,7 @@ const pendingEnqueueWrites = new Set<Promise<void>>();
 const WORKER_CONCURRENCY = 3;
 const MAX_JOB_PAYLOAD_BYTES = 512 * 1024;
 const MAX_JOB_ATTEMPTS = 5;
+const MESSAGE_JOB_ENQUEUE_RETRY_DELAYS_MS = [250, 1_000, 3_000] as const;
 function isOwnDirectChat(jid: string): boolean {
   if (jid.endsWith("@g.us") || jid === "status@broadcast") return false;
   const user = getSocket()?.user as unknown as Record<string, unknown> | undefined;
@@ -56,19 +57,18 @@ export function enqueueIncomingMessage(message: WAMessage): void {
     return;
   }
   const write = (async () => {
-    const retryDelays = [250, 1_000, 3_000];
-    for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+    for (let attempt = 0; attempt <= MESSAGE_JOB_ENQUEUE_RETRY_DELAYS_MS.length; attempt++) {
       try {
         await db.insert(messageJobs).values({ id, payload }).onConflictDoNothing();
         return;
       } catch (error) {
-        if (attempt === retryDelays.length) {
+        if (attempt === MESSAGE_JOB_ENQUEUE_RETRY_DELAYS_MS.length) {
           console.error("Could not persist incoming WhatsApp event after retries", {
             messageId: id, attempts: attempt + 1, error
           });
           return;
         }
-        await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
+        await new Promise((resolve) => setTimeout(resolve, MESSAGE_JOB_ENQUEUE_RETRY_DELAYS_MS[attempt]));
       }
     }
   })();
