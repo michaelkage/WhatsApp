@@ -22,6 +22,72 @@ const jidParams = z.object({ jid: z.string().min(3).max(180) });
 const outputParams = z.object({ id: z.coerce.number().int().positive() });
 
 export async function registerSystemRoutes(app: FastifyInstance): Promise<void> {
+  app.get("/api/recovery/chats", async () => {
+    const result = await pool.query(`
+      WITH message_gaps AS (
+        SELECT chat_jid, timestamp,
+          EXTRACT(EPOCH FROM (timestamp - lag(timestamp) OVER (PARTITION BY chat_jid ORDER BY timestamp)))::bigint AS gap_seconds
+        FROM messages
+      ), gap_summary AS (
+        SELECT chat_jid, max(gap_seconds) AS largest_gap_seconds,
+          count(*) FILTER (WHERE gap_seconds >= 259200)::int AS large_gap_count
+        FROM message_gaps GROUP BY chat_jid
+      ), message_totals AS (
+        SELECT chat_jid, count(*)::int AS message_count,
+          min(timestamp) AS oldest_message_at, max(timestamp) AS newest_message_at
+        FROM messages GROUP BY chat_jid
+      ), latest_attempt AS (
+        SELECT DISTINCT ON (chat_jid) chat_jid, status, requested_count, requested_at, received_count, error
+        FROM history_recovery_attempts ORDER BY chat_jid, requested_at DESC
+      )
+      SELECT c.jid, c.name, c.is_group, mt.message_count, mt.oldest_message_at, mt.newest_message_at,
+        coalesce(gs.largest_gap_seconds, 0)::bigint AS largest_gap_seconds,
+        coalesce(gs.large_gap_count, 0)::int AS large_gap_count,
+        la.status AS last_status, la.requested_count AS last_requested_count,
+        la.requested_at AS last_requested_at, la.received_count AS last_received_count, la.error AS last_error
+      FROM chats c JOIN message_totals mt ON mt.chat_jid = c.jid
+      LEFT JOIN gap_summary gs ON gs.chat_jid = c.jid
+      LEFT JOIN latest_attempt la ON la.chat_jid = c.jid
+      WHERE mt.message_count >= 8 AND mt.newest_message_at >= now() - interval '45 days'
+        AND coalesce(gs.largest_gap_seconds, 0) >= 259200
+      ORDER BY coalesce(la.requested_at, 'epoch'::timestamptz) ASC, gs.largest_gap_seconds DESC
+      LIMIT 100
+    `);
+    return result.rows.map((row) => ({
+      jid: row.jid, name: row.name, isGroup: row.is_group, messageCount: row.message_count,
+      oldestMessageAt: row.oldest_message_at, newestMessageAt: row.newest_message_at,
+      largestGapSeconds: Number(row.largest_gap_seconds), largeGapCount: row.large_gap_count,
+      lastStatus: row.last_status, lastRequestedCount: row.last_requested_count,
+      lastRequestedAt: row.last_requested_at, lastReceivedCount: row.last_received_count,
+      lastError: row.last_error
+    }));
+  });
+  app.post("/api/recovery/run", async (request, reply) => {
+    const body = z.object({
+      chatJids: z.array(z.string().min(3).max(180)).min(1).max(8),
+      count: z.coerce.number().int().min(10).max(50).default(50)
+    }).strict().safeParse(request.body);
+    if (!body.success || new Set(body.data?.chatJids ?? []).size !== body.data?.chatJids.length) {
+      return reply.code(400).send({ error: "Choose between 1 and 8 unique conversations." });
+    }
+    const outcomes: Array<{ jid: string; status: string; requestId?: string; error?: string }> = [];
+    for (const jid of body.data.chatJids) {
+      try {
+        const [chat] = await pool.query("SELECT jid FROM chats WHERE jid = $1", [jid]);
+        if (!chat.rowCount) throw new Error("Conversation no longer exists.");
+        const requestId = await requestOlderHistory(jid, body.data.count);
+        await pool.query(`INSERT INTO history_recovery_attempts (chat_jid, status, requested_count, requested_at, request_id)
+          VALUES ($1, 'REQUESTED', $2, now(), $3)`, [jid, body.data.count, requestId]);
+        outcomes.push({ jid, status: "REQUESTED", requestId });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "History request failed.";
+        await pool.query(`INSERT INTO history_recovery_attempts (chat_jid, status, requested_count, requested_at, error)
+          VALUES ($1, 'FAILED', $2, now(), $3)`, [jid, body.data.count, message.slice(0, 500)]).catch(() => undefined);
+        outcomes.push({ jid, status: "FAILED", error: message });
+      }
+    }
+    return { success: outcomes.some((item) => item.status === "REQUESTED"), outcomes };
+  });
   app.get("/api/data/export", async (_request, reply) => {
     const [chatRows, messageRows, outputRows, digestRows, scheduledRows, ruleRows, activityRows, watcherRows, outboundRows, settingsRows] = await Promise.all([
       db.select().from(chats),
