@@ -37,8 +37,8 @@ export default function RecoveryCenter() {
   const [preferences, setPreferences] = useState<RecoveryPreferences>({ automaticRecoveryEnabled: false, maxReconnectChats: 3 });
   const [integrity, setIntegrity] = useState<IntegrityStats | null>(null);
   const [savingPreferences, setSavingPreferences] = useState(false);
-  const load = useCallback(async () => {
-    setLoading(true); setError("");
+  const load = useCallback(async (showLoading = true) => {
+    if (showLoading) setLoading(true); setError("");
     try {
       const [chats, stats, prefs] = await Promise.all([
         api<RecoveryChat[]>("/api/recovery/chats"),
@@ -48,9 +48,9 @@ export default function RecoveryCenter() {
       setItems(chats); setIntegrity(stats); setPreferences(prefs);
     }
     catch (e) { setError(e instanceof Error ? e.message : "Could not inspect message gaps."); }
-    finally { setLoading(false); }
+    finally { if (showLoading) setLoading(false); }
   }, []);
-  useEffect(() => { void load(); const timer = window.setInterval(() => { void load(); }, 6000); return () => window.clearInterval(timer); }, [load]);
+  useEffect(() => { void load(); const timer = window.setInterval(() => { void load(false); }, 6000); return () => window.clearInterval(timer); }, [load]);
   const visible = useMemo(() => items.filter((item) => item.name.toLowerCase().includes(search.toLowerCase())), [items, search]);
   const toggle = (jid: string) => setSelected((current) => current.includes(jid) ? current.filter((id) => id !== jid) : current.length < 8 ? [...current, jid] : current);
   const updateAutomaticRecovery = async (enabled: boolean) => {
