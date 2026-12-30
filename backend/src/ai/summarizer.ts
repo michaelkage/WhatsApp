@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { accountSettings, aiActivity, aiOutputs, chats, dailyDigests, messages } from "../db/schema.js";
 import { summaryVoice, resolveSummaryTone } from "./personality.js";
@@ -14,11 +14,20 @@ export async function summarizeChat(chatJid: string, reason: SummaryReason, mini
       tx.select().from(accountSettings).limit(1)
     ]);
     if (!chat || chat.isMuted || (reason !== "manual" && (!chat.isGroup || !chat.digestEnabled))) return null;
-    const filters = [eq(messages.chatJid, chatJid), eq(messages.isSummarized, false)];
-    if (reason === "daily") filters.push(gte(messages.timestamp, new Date(Date.now() - 86_400_000)));
-    const [count] = await tx.select({ value: sql<number>`count(*)::int` }).from(messages).where(and(...filters));
-    if ((count?.value ?? 0) < minimum) return null;
-    const pending = await tx.select().from(messages).where(and(...filters)).orderBy(asc(messages.timestamp)).limit(120);
+    let pending: typeof messages.$inferSelect[];
+    if (reason === "manual") {
+      // Manual recaps describe the latest conversation, even when automatic summaries
+      // have already consumed the is_summarized backlog.
+      pending = (await tx.select().from(messages)
+        .where(eq(messages.chatJid, chatJid))
+        .orderBy(desc(messages.timestamp), desc(messages.id)).limit(120)).reverse();
+    } else {
+      const filters = [eq(messages.chatJid, chatJid), eq(messages.isSummarized, false)];
+      if (reason === "daily") filters.push(gte(messages.timestamp, new Date(Date.now() - 86_400_000)));
+      const [count] = await tx.select({ value: sql<number>`count(*)::int` }).from(messages).where(and(...filters));
+      if ((count?.value ?? 0) < minimum) return null;
+      pending = await tx.select().from(messages).where(and(...filters)).orderBy(asc(messages.timestamp)).limit(120);
+    }
     if (!pending.length) return null;
     const transcript = pending.map((m) =>
       `[${m.timestamp.toISOString()}] ${m.senderName}: ${m.content.slice(0, 1000)}`
