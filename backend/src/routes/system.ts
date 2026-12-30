@@ -22,7 +22,29 @@ const jidParams = z.object({ jid: z.string().min(3).max(180) });
 const outputParams = z.object({ id: z.coerce.number().int().positive() });
 
 export async function registerSystemRoutes(app: FastifyInstance): Promise<void> {
+  app.get("/api/recovery/preferences", async () => {
+    const result = await pool.query("SELECT automatic_recovery_enabled, max_reconnect_chats FROM history_recovery_preferences WHERE id = 1");
+    const row = result.rows[0] ?? { automatic_recovery_enabled: false, max_reconnect_chats: 3 };
+    return { automaticRecoveryEnabled: row.automatic_recovery_enabled, maxReconnectChats: row.max_reconnect_chats };
+  });
+  app.patch("/api/recovery/preferences", async (request, reply) => {
+    const parsed = z.object({ automaticRecoveryEnabled: z.boolean(), maxReconnectChats: z.number().int().min(1).max(8).optional() }).strict().safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "Invalid recovery preferences." });
+    const result = await pool.query(`
+      INSERT INTO history_recovery_preferences (id, automatic_recovery_enabled, max_reconnect_chats, updated_at)
+      VALUES (1, $1, coalesce($2, 3), now())
+      ON CONFLICT (id) DO UPDATE SET automatic_recovery_enabled = EXCLUDED.automatic_recovery_enabled,
+        max_reconnect_chats = coalesce($2, history_recovery_preferences.max_reconnect_chats), updated_at = now()
+      RETURNING automatic_recovery_enabled, max_reconnect_chats
+    `, [parsed.data.automaticRecoveryEnabled, parsed.data.maxReconnectChats ?? null]);
+    return { automaticRecoveryEnabled: result.rows[0].automatic_recovery_enabled, maxReconnectChats: result.rows[0].max_reconnect_chats };
+  });
   app.get("/api/recovery/chats", async () => {
+    await pool.query(`
+      UPDATE history_recovery_attempts SET completed_at = now(),
+        outcome = CASE WHEN new_message_count > 0 THEN 'RECOVERED' ELSE 'NO_NEW_MESSAGES' END
+      WHERE status = 'REQUESTED' AND completed_at IS NULL AND requested_at < now() - interval '2 minutes'
+    `);
     const result = await pool.query(`
       WITH message_gaps AS (
         SELECT chat_jid, timestamp,
@@ -37,20 +59,25 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
           min(timestamp) AS oldest_message_at, max(timestamp) AS newest_message_at
         FROM messages WHERE timestamp >= now() - interval '365 days' GROUP BY chat_jid
       ), latest_attempt AS (
-        SELECT DISTINCT ON (chat_jid) chat_jid, status, requested_count, requested_at, received_count, error
+        SELECT DISTINCT ON (chat_jid) chat_jid, status, requested_count, requested_at, received_count,
+          new_message_count, outcome, completed_at, error, source, priority
         FROM history_recovery_attempts ORDER BY chat_jid, requested_at DESC
       )
       SELECT c.jid, c.name, c.is_group, mt.message_count, mt.oldest_message_at, mt.newest_message_at,
         coalesce(gs.largest_gap_seconds, 0)::bigint AS largest_gap_seconds,
         coalesce(gs.large_gap_count, 0)::int AS large_gap_count,
         la.status AS last_status, la.requested_count AS last_requested_count,
-        la.requested_at AS last_requested_at, la.received_count AS last_received_count, la.error AS last_error
+        la.requested_at AS last_requested_at, la.received_count AS last_received_count,
+        la.new_message_count AS new_message_count, la.outcome AS last_outcome,
+        la.completed_at AS last_completed_at, la.error AS last_error, la.source AS last_source,
+        la.priority AS last_priority
       FROM chats c JOIN message_totals mt ON mt.chat_jid = c.jid
       LEFT JOIN gap_summary gs ON gs.chat_jid = c.jid
       LEFT JOIN latest_attempt la ON la.chat_jid = c.jid
-      WHERE mt.message_count >= 8 AND mt.newest_message_at >= now() - interval '45 days'
+      WHERE mt.message_count >= 8 AND mt.newest_message_at >= now() - interval '90 days'
         AND coalesce(gs.largest_gap_seconds, 0) >= 259200
-      ORDER BY coalesce(la.requested_at, 'epoch'::timestamptz) ASC, gs.largest_gap_seconds DESC
+      ORDER BY coalesce(la.priority, 0) DESC, coalesce(la.requested_at, 'epoch'::timestamptz) ASC,
+        gs.largest_gap_seconds DESC
       LIMIT 100
     `);
     return result.rows.map((row) => ({
@@ -59,8 +86,31 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
       largestGapSeconds: Number(row.largest_gap_seconds), largeGapCount: row.large_gap_count,
       lastStatus: row.last_status, lastRequestedCount: row.last_requested_count,
       lastRequestedAt: row.last_requested_at, lastReceivedCount: row.last_received_count,
-      lastError: row.last_error
+      newMessageCount: row.new_message_count, lastOutcome: row.last_outcome,
+      lastCompletedAt: row.last_completed_at, lastError: row.last_error,
+      lastSource: row.last_source, lastPriority: row.last_priority
     }));
+  });
+  app.get("/api/recovery/integrity", async () => {
+    const result = await pool.query(`
+      WITH totals AS (
+        SELECT count(*)::int AS chats_scanned,
+          count(*) FILTER (WHERE gap_seconds >= 259200)::int AS chats_with_gaps,
+          coalesce(sum(gap_count), 0)::int AS total_large_gaps,
+          coalesce(sum(message_count), 0)::int AS messages_scanned
+        FROM (
+          SELECT chat_jid, count(*)::int AS message_count,
+            max(gap_seconds) AS max_gap,
+            count(*) FILTER (WHERE gap_seconds >= 259200)::int AS gap_count
+          FROM (
+            SELECT chat_jid, EXTRACT(EPOCH FROM (timestamp - lag(timestamp) OVER (PARTITION BY chat_jid ORDER BY timestamp))) AS gap_seconds
+            FROM messages WHERE timestamp >= now() - interval '365 days'
+          ) gaps GROUP BY chat_jid
+        ) per_chat
+      )
+      SELECT chats_scanned, chats_with_gaps, total_large_gaps, messages_scanned FROM totals
+    `);
+    return result.rows[0] ?? { chats_scanned: 0, chats_with_gaps: 0, total_large_gaps: 0, messages_scanned: 0 };
   });
   app.post("/api/recovery/run", async (request, reply) => {
     const body = z.object({
@@ -76,14 +126,17 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
       try {
         const chat = await pool.query("SELECT jid FROM chats WHERE jid = $1", [jid]);
         if (!chat.rowCount) throw new Error("Conversation no longer exists.");
+        const baseline = await pool.query("SELECT count(*)::int AS message_count, max(timestamp) AS latest_at FROM messages WHERE chat_jid = $1", [jid]);
         const requestId = await requestOlderHistory(jid, body.data.count);
-        await pool.query(`INSERT INTO history_recovery_attempts (chat_jid, status, requested_count, requested_at, request_id)
-          VALUES ($1, 'REQUESTED', $2, now(), $3)`, [jid, body.data.count, requestId]);
+        await pool.query(`INSERT INTO history_recovery_attempts
+          (chat_jid, status, requested_count, requested_at, request_id, baseline_message_count, baseline_latest_at, source, priority)
+          VALUES ($1, 'REQUESTED', $2, now(), $3, $4, $5, 'MANUAL', 0)`,
+          [jid, body.data.count, requestId, baseline.rows[0].message_count, baseline.rows[0].latest_at]);
         outcomes.push({ jid, status: "REQUESTED", requestId });
       } catch (error) {
         const message = error instanceof Error ? error.message : "History request failed.";
-        await pool.query(`INSERT INTO history_recovery_attempts (chat_jid, status, requested_count, requested_at, error)
-          VALUES ($1, 'FAILED', $2, now(), $3)`, [jid, body.data.count, message.slice(0, 500)]).catch(() => undefined);
+        await pool.query(`INSERT INTO history_recovery_attempts (chat_jid, status, requested_count, requested_at, error, outcome, completed_at, source)
+          VALUES ($1, 'FAILED', $2, now(), $3, 'FAILED', now(), 'MANUAL')`, [jid, body.data.count, message.slice(0, 500)]).catch(() => undefined);
         outcomes.push({ jid, status: "FAILED", error: message });
       }
     }
