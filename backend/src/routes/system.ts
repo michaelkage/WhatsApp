@@ -151,8 +151,13 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
         outcomes.push({ jid, status: "REQUESTED", requestId });
       } catch (error) {
         const message = error instanceof Error ? error.message : "History request failed.";
-        await pool.query(`INSERT INTO history_recovery_attempts (chat_jid, status, requested_count, requested_at, error, outcome, completed_at, source)
-          VALUES ($1, 'FAILED', $2, now(), $3, 'FAILED', now(), 'MANUAL')`, [jid, body.data.count, message.slice(0, 500)]).catch(() => undefined);
+        const failed = await pool.query<{id:number}>(`INSERT INTO history_recovery_attempts (chat_jid, status, requested_count, requested_at, error, outcome, completed_at, source)
+          VALUES ($1, 'FAILED', $2, now(), $3, 'FAILED', now(), 'MANUAL') RETURNING id`,
+          [jid, body.data.count, message.slice(0, 500)]).catch(() => ({rows:[] as Array<{id:number}>}));
+        if (failed.rows[0]) await pool.query(`
+          INSERT INTO history_recovery_events (chat_jid,attempt_id,event_type,source,detail)
+          VALUES ($1,$2,'REQUEST_FAILED','MANUAL',$3)
+        `, [jid,failed.rows[0].id,message.slice(0,400)]).catch(() => undefined);
         outcomes.push({ jid, status: "FAILED", error: message });
       }
     }
