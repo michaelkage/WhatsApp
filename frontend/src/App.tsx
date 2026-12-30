@@ -165,6 +165,7 @@ export default function App() {
   const [mobileConversationOpen, setMobileConversationOpen] = useState(false);
   const [selectedChatTab, setSelectedChatTab] = useState<"messages" | "media" | "replies" | "summaries" | "ask" | "activity" | "rules" | "settings">("messages");
   const [selectedMessages, setSelectedMessages] = useState<ChatMessage[]>([]);
+  const [pendingEvidence, setPendingEvidence] = useState<{ chatJid: string; messageId: string } | null>(null);
   const [mediaGallery, setMediaGallery] = useState<ChatMessage[]>([]);
   const [mediaFilter, setMediaFilter] = useState<"ALL" | "IMAGE" | "VIDEO" | "VOICE_NOTE" | "STICKER" | "AUDIO" | "DOCUMENT">("ALL");
   const [mediaGalleryHasMore, setMediaGalleryHasMore] = useState(false);
@@ -301,6 +302,25 @@ export default function App() {
     }, messageSearch.trim() ? 220 : 0);
     return () => { active = false; window.clearTimeout(timer); };
   }, [connected, selectedChatJid, messageSearch]);
+  useEffect(() => {
+    if (!pendingEvidence || pendingEvidence.chatJid !== selectedChatJid || conversationLoading) return;
+    let active = true;
+    void api<ChatMessage>("/api/chats/" + encodeURIComponent(pendingEvidence.chatJid) + "/messages/" + encodeURIComponent(pendingEvidence.messageId))
+      .then((original) => {
+        if (!active) return;
+        setSelectedMessages((current) => [original, ...current.filter((item) => item.id !== original.id)]
+          .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime() || b.id.localeCompare(a.id)));
+        window.requestAnimationFrame(() => window.setTimeout(() => {
+          const target = document.getElementById("message-" + original.id);
+          target?.scrollIntoView({ behavior: "smooth", block: "center" });
+          setHighlightedMessageId(original.id);
+          window.setTimeout(() => setHighlightedMessageId((current) => current === original.id ? null : current), 2200);
+        }, 80));
+      })
+      .catch((error) => notify(error instanceof Error ? error.message : "The original message could not be opened."))
+      .finally(() => { if (active) setPendingEvidence(null); });
+    return () => { active = false; };
+  }, [pendingEvidence, selectedChatJid, conversationLoading]);
   useEffect(() => {
     if (!connected || !selectedChatJid || selectedChatTab !== "media") return;
     let active = true;
@@ -742,6 +762,15 @@ export default function App() {
       notify(emoji ? "Reaction sent." : "Reaction removed.");
     } catch (e) { setError(e instanceof Error ? e.message : "Could not send reaction"); }
   };
+  const openEvidenceSource = (source: { chatJid: string; messageId: string }) => {
+    setTab("chats");
+    setSelectedChatJid(source.chatJid);
+    setSelectedChatTab("messages");
+    setMessageSearch("");
+    setSelectedMessages([]);
+    setMobileConversationOpen(true);
+    setPendingEvidence(source);
+  };
   const openQuotedMessage = async (message: ChatMessage) => {
     if (!message.quotedMessageId || !selectedChatJid) return;
     const targetId = message.quotedMessageId;
@@ -1049,9 +1078,9 @@ export default function App() {
                 {selectedOutputs.filter((item) => item.type === "SUMMARY").length ? selectedOutputs.filter((item) => item.type === "SUMMARY").map((item) =>
                   <article className="summary-card" key={item.id}><div className="summary-top"><span className="tag">SUMMARY · 1 CHAT</span><time>{fmt(item.createdAt)}</time></div><SummaryContent content={item.content} chatJid={item.chatJid} onPersonClick={(name) => { setSelectedChatTab("messages"); setMessageSearch(name); }}/></article>
                 ) : <Empty icon={<FileText/>} title="No summaries yet" body="Summaries for this conversation will appear here. Use Summarise now when you want a recap."/>}
-                <ChatAskPanel key={selectedChat.jid + "-summary-ask"} chatJid={selectedChat.jid} chatName={selectedChat.name}/>
+                <ChatAskPanel key={selectedChat.jid + "-summary-ask"} chatJid={selectedChat.jid} chatName={selectedChat.name} availableChats={chats.map(({ jid, name }) => ({ jid, name }))} onOpenSource={openEvidenceSource}/>
               </div>}
-              {selectedChatTab === "ask" && <div className="conversation-results"><ChatAskPanel key={selectedChat.jid + "-ask"} chatJid={selectedChat.jid} chatName={selectedChat.name}/></div>}
+              {selectedChatTab === "ask" && <div className="conversation-results"><ChatAskPanel key={selectedChat.jid + "-ask"} chatJid={selectedChat.jid} chatName={selectedChat.name} availableChats={chats.map(({ jid, name }) => ({ jid, name }))} onOpenSource={openEvidenceSource}/></div>}
               {selectedChatTab === "activity" && (selectedActivity.length ? <div className="activity-list">{selectedActivity.map((event) => <article className="activity-row" key={event.id}><div className="activity-symbol"><ActivityIcon size={15}/></div><div className="activity-info"><strong>{event.action.replaceAll("_", " ")}</strong><small>{event.detail ?? event.provider ?? "Activity"}</small></div><time>{fmt(event.createdAt)}</time></article>)}</div> : <Empty icon={<ActivityIcon/>} title="No activity yet" body="Events for this conversation will appear here." />)}
               {selectedChatTab === "rules" && !selectedChat.isGroup && (selectedRules.length ? <div className="automation-rows">{selectedRules.map((rule) => <article className="automation-row" key={rule.id}><div className="automation-row-main"><strong>{rule.name}</strong><p>Keyword: {rule.triggerKeyword}</p><small>{rule.responseText}</small></div><span className={rule.enabled ? "rule-enabled" : "rule-paused"}>{rule.enabled ? "Enabled" : "Paused"}</span></article>)}</div> : <Empty icon={<Settings2/>} title="No rules for this chat" body="Create a keyword rule from Automations." />)}
               {selectedChatTab === "settings" && <div className="conversation-settings">
