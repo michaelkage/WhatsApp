@@ -15,6 +15,7 @@ import { sendOutboundMessage } from "../whatsapp/outbound.js";
 import { nextScheduledOccurrence } from "../services/scheduling.js";
 import { evaluateAutomationRules } from "../whatsapp/automation-engine.js";
 import { authenticateApiRequest, registerAuthRoutes, safeEqual } from "./auth.js";
+import { registerRecoveryIntegrityRoutes } from "./recovery-integrity.js";
 
 let activeMediaDownloads = 0;
 const MAX_CONCURRENT_MEDIA_DOWNLOADS = 2;
@@ -22,6 +23,7 @@ const jidParams = z.object({ jid: z.string().min(3).max(180) });
 const outputParams = z.object({ id: z.coerce.number().int().positive() });
 
 export async function registerSystemRoutes(app: FastifyInstance): Promise<void> {
+  await registerRecoveryIntegrityRoutes(app);
   app.get("/api/recovery/preferences", async () => {
     const result = await pool.query("SELECT automatic_recovery_enabled, max_reconnect_chats FROM history_recovery_preferences WHERE id = 1");
     const row = result.rows[0] ?? { automatic_recovery_enabled: false, max_reconnect_chats: 3 };
