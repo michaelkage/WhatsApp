@@ -1321,3 +1321,9 @@ html[data-theme="light"] .chat-composer textarea { background:#f7faf7!important;
 .recovery-sync-list > div strong { color:#c9ddcf; font:9px "DM Mono",monospace; text-align:right; }
 .recovery-day-bar span { opacity:.9; }
 .recovery-day-bar[title] { cursor:help; }
+
+.recovery-inbound-panel .recovery-integrity-grid { grid-template-columns:repeat(5,minmax(0,1fr)); }
+.recovery-conversation-timeline select { font:inherit; font-size:11px; }
+@media(max-width:650px) {
+  .recovery-inbound-panel .recovery-integrity-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
