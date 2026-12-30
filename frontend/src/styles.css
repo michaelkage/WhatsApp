@@ -1314,3 +1314,10 @@ html[data-theme="light"] .chat-composer textarea { background:#f7faf7!important;
   .recovery-failure-list small { grid-column:2; }
   .recovery-timeline-title { align-items:flex-start; flex-direction:column; }
 }
+
+.recovery-sync-list { display:grid; gap:6px; padding-top:8px; border-top:1px solid var(--line,#29372f); }
+.recovery-sync-list > strong { color:var(--text,#e4eee7); font-size:10px; }
+.recovery-sync-list > div { display:flex; justify-content:space-between; gap:10px; color:var(--muted,#91a196); font-size:9px; }
+.recovery-sync-list > div strong { color:#c9ddcf; font:9px "DM Mono",monospace; text-align:right; }
+.recovery-day-bar span { opacity:.9; }
+.recovery-day-bar[title] { cursor:help; }
