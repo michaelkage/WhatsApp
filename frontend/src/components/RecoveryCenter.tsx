@@ -38,7 +38,7 @@ export default function RecoveryCenter() {
   const [integrity, setIntegrity] = useState<IntegrityStats | null>(null);
   const [savingPreferences, setSavingPreferences] = useState(false);
   const [integrityDetails, setIntegrityDetails] = useState<Array<{jid:string;name:string;status:string;explanation:string;messageCount:number;largestGapSeconds:number;lastOutcome:string|null}>>([]);
-  const [timeline, setTimeline] = useState<Array<{id:number;chat_name:string|null;status:string;outcome:string|null;source:string;requested_count:number;new_message_count:number;error:string|null;occurred_at:string}>>([]);
+  const [timeline, setTimeline] = useState<Array<{id:string;chat_name:string|null;status:string;outcome:string|null;source:string;requested_count:number;new_message_count:number;error:string|null;occurred_at:string;record_type?:string}>>([]);
   const [analytics, setAnalytics] = useState<{summary:Record<string,number>;repeatLoss:Array<{jid:string;name:string;unsuccessful_attempts:number;successful_attempts:number;recovered_messages:number}>}|null>(null);
   const [inboundHealth, setInboundHealth] = useState<{receipts:Record<string,number>;queue:Record<string,number>;failures:Array<{chat_jid:string;status:string;source:string;received_at:string;last_error:string}>}|null>(null);
   const [selectedTimelineJid, setSelectedTimelineJid] = useState("");
