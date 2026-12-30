@@ -56,3 +56,4 @@ export default function ChatAskPanel({ chatJid, chatName }: Props) {
         </button></div>
     </form>
   </section>;
+}
