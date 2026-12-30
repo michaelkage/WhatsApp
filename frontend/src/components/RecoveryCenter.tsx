@@ -69,7 +69,7 @@ export default function RecoveryCenter() {
   }, []);
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => { if (!document.hidden) void load(false); }, 15000);
+    const timer = window.setInterval(() => { if (!document.hidden) void load(false); }, 30000);
     return () => window.clearInterval(timer);
   }, [load]);
   useEffect(() => {
