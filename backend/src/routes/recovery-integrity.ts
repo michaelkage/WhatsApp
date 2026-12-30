@@ -135,7 +135,7 @@ export async function registerRecoveryIntegrityRoutes(app: FastifyInstance): Pro
   });
 
   app.get("/api/recovery/inbound-health", async () => {
-    const [counts, failures, queue] = await Promise.all([
+    const [counts, failures, queue, sync, connection] = await Promise.all([
       pool.query(`
         SELECT count(*)::int AS observed,
           count(*) FILTER (WHERE status='QUEUED')::int AS queued,
@@ -157,9 +157,17 @@ export async function registerRecoveryIntegrityRoutes(app: FastifyInstance): Pro
           count(*) FILTER (WHERE status='FAILED')::int AS terminal_failed,
           min(created_at) FILTER (WHERE status='PENDING') AS oldest_pending_at
         FROM message_jobs
-      `)
+      `),
+      pool.query(`
+        SELECT source,sync_type,received_count,eligible_count,inserted_count,skipped_count,skip_reasons,occurred_at
+        FROM history_sync_batches ORDER BY occurred_at DESC LIMIT 5
+      `),
+      pool.query("SELECT last_disconnected_at,last_connected_at,last_history_sync_at,last_history_sync_skipped_count FROM account_settings WHERE id='default'")
     ]);
-    return { receipts: counts.rows[0] ?? {}, queue: queue.rows[0] ?? {}, failures: failures.rows };
+    return {
+      receipts: counts.rows[0] ?? {}, queue: queue.rows[0] ?? {}, failures: failures.rows,
+      sync: sync.rows, connection: connection.rows[0] ?? {}
+    };
   });
 
   app.get("/api/recovery/analytics", async () => {
