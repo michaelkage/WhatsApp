@@ -27,7 +27,7 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
       WITH message_gaps AS (
         SELECT chat_jid, timestamp,
           EXTRACT(EPOCH FROM (timestamp - lag(timestamp) OVER (PARTITION BY chat_jid ORDER BY timestamp)))::bigint AS gap_seconds
-        FROM messages
+        FROM messages WHERE timestamp >= now() - interval '365 days'
       ), gap_summary AS (
         SELECT chat_jid, max(gap_seconds) AS largest_gap_seconds,
           count(*) FILTER (WHERE gap_seconds >= 259200)::int AS large_gap_count
@@ -35,7 +35,7 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
       ), message_totals AS (
         SELECT chat_jid, count(*)::int AS message_count,
           min(timestamp) AS oldest_message_at, max(timestamp) AS newest_message_at
-        FROM messages GROUP BY chat_jid
+        FROM messages WHERE timestamp >= now() - interval '365 days' GROUP BY chat_jid
       ), latest_attempt AS (
         SELECT DISTINCT ON (chat_jid) chat_jid, status, requested_count, requested_at, received_count, error
         FROM history_recovery_attempts ORDER BY chat_jid, requested_at DESC
