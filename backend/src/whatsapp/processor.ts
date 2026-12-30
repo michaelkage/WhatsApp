@@ -452,6 +452,7 @@ type HistoryContactRecord = { id?: string | null; name?: string | null; notify?:
 export type HistoryBatchResult = {
   received: number;
   eligible: number;
+  inserted: number;
   skipped: number;
   skipReasons: {
     missingIdentity: number;
@@ -548,6 +549,19 @@ export async function persistHistoryBatch(
     if (!previous || timestamp > previous) latestByChat.set(jid, timestamp);
   }
 
+  let inserted = 0;
+  const candidateIds = rows.map((row) => row.id);
+  for (let offset = 0; offset < candidateIds.length; offset += 500) {
+    const ids = candidateIds.slice(offset, offset + 500);
+    if (!ids.length) continue;
+    const existing = await pool.query<{ id: string }>(
+      "SELECT id FROM messages WHERE id = ANY($1::text[])",
+      [ids]
+    );
+    const existingIds = new Set(existing.rows.map((row) => row.id));
+    inserted += ids.filter((id) => !existingIds.has(id)).length;
+  }
+
   const missingChatRows = [...missingChats.values()];
   for (let offset = 0; offset < missingChatRows.length; offset += 100) {
     await db.insert(chats).values(missingChatRows.slice(offset, offset + 100)).onConflictDoNothing();
@@ -578,6 +592,7 @@ export async function persistHistoryBatch(
   return {
     received: historyMessages.length,
     eligible: rows.length,
+    inserted,
     skipped,
     skipReasons
   };
