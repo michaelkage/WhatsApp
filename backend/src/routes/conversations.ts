@@ -22,6 +22,7 @@ const jidParams = z.object({ jid: z.string().min(3).max(180) });
 const outputParams = z.object({ id: z.coerce.number().int().positive() });
 
 type EvidenceMessage = {
+  [column: string]: unknown;
   id: string; chatJid: string; chatName: string; senderName: string;
   content: string; fromMe: boolean; timestamp: Date; relevance: number;
 };
