@@ -37,15 +37,18 @@ export default function RecoveryCenter() {
   const [preferences, setPreferences] = useState<RecoveryPreferences>({ automaticRecoveryEnabled: false, maxReconnectChats: 3 });
   const [integrity, setIntegrity] = useState<IntegrityStats | null>(null);
   const [savingPreferences, setSavingPreferences] = useState(false);
+  const [integrityDetails, setIntegrityDetails] = useState<Array<{jid:string;name:string;status:string;explanation:string;messageCount:number;largestGapSeconds:number;lastOutcome:string|null}>>([]);
+  const [timeline, setTimeline] = useState<Array<{id:number;chat_name:string|null;status:string;outcome:string|null;source:string;requested_count:number;new_message_count:number;error:string|null;occurred_at:string}>>([]);
+  const [analytics, setAnalytics] = useState<{summary:Record<string,number>;repeatLoss:Array<{jid:string;name:string;unsuccessful_attempts:number;successful_attempts:number;recovered_messages:number}>}|null>(null);
   const load = useCallback(async (showLoading = true) => {
     if (showLoading) setLoading(true); setError("");
     try {
-      const [chats, stats, prefs] = await Promise.all([
+      const [chats, stats, prefs, details, events, metrics] = await Promise.all([
         api<RecoveryChat[]>("/api/recovery/chats"),
         api<IntegrityStats>("/api/recovery/integrity"),
-        api<RecoveryPreferences>("/api/recovery/preferences")
+        api<RecoveryPreferences>("/api/recovery/preferences"),\n        api<Array<{jid:string;name:string;status:string;explanation:string;messageCount:number;largestGapSeconds:number;lastOutcome:string|null}>>("/api/recovery/integrity/details"),\n        api<Array<{id:number;chat_name:string|null;status:string;outcome:string|null;source:string;requested_count:number;new_message_count:number;error:string|null;occurred_at:string}>>("/api/recovery/timeline?limit=40"),\n        api<{summary:Record<string,number>;repeatLoss:Array<{jid:string;name:string;unsuccessful_attempts:number;successful_attempts:number;recovered_messages:number}>}>("/api/recovery/analytics")
       ]);
-      setItems(chats); setIntegrity(stats); setPreferences(prefs);
+      setItems(chats); setIntegrity(stats); setPreferences(prefs); setIntegrityDetails(details); setTimeline(events); setAnalytics(metrics);
     }
     catch (e) { setError(e instanceof Error ? e.message : "Could not inspect message gaps."); }
     finally { if (showLoading) setLoading(false); }
@@ -89,6 +92,34 @@ export default function RecoveryCenter() {
       <input aria-label="Enable automatic reconnect recovery" type="checkbox" checked={preferences.automaticRecoveryEnabled} disabled={savingPreferences} onChange={(event) => void updateAutomaticRecovery(event.target.checked)}/>
     </div>
     <div className="recovery-explainer"><ShieldAlert size={17}/><span>Gap detection is a clue, not proof that messages are missing. Quiet conversations can naturally have long pauses. Recovery only asks WhatsApp for older messages it is willing to provide.</span></div>
+    <div className="recovery-integrity-detail">
+      <div className="eyebrow">HISTORY INTEGRITY ENGINE</div>
+      <h3>Why a conversation may be incomplete</h3>
+      <div className="recovery-list">
+        {integrityDetails.filter((item) => item.status !== "HISTORY_NOT_VERIFIED" || item.largestGapSeconds >= 259200).slice(0,30).map((item) => <div className="recovery-row" key={item.jid}>
+          <span className="recovery-chat-copy"><strong>{item.name}</strong><small>{item.status.replaceAll("_"," ")}</small><small>{item.explanation}</small></span>
+          <span className="recovery-gap">{item.messageCount.toLocaleString()} saved</span>
+        </div>)}
+      </div>
+      <p className="recovery-footnote">Render downtime is matched against recorded disconnect/connect timestamps. Baileys skipped-payload counts are account-wide evidence, not proof that a particular chat lost a particular message. Full history is not enabled, so no conversation can be certified complete from local data alone.</p>
+    </div>
+    {analytics && <div className="recovery-analytics">
+      <div className="eyebrow">LAST 30 DAYS</div><h3>Recovery performance</h3>
+      <div className="recovery-integrity-grid">
+        <div><strong>{analytics.summary.attempts ?? 0}</strong><small>Attempts</small></div>
+        <div><strong>{analytics.summary.successful_attempts ?? 0}</strong><small>Recovered attempts</small></div>
+        <div><strong>{analytics.summary.recovered_messages ?? 0}</strong><small>New messages</small></div>
+        <div><strong>{analytics.summary.empty_attempts ?? 0}</strong><small>No new history</small></div>
+      </div>
+      {analytics.repeatLoss.length > 0 && <><h4>Chats with repeated unsuccessful attempts</h4>{analytics.repeatLoss.map((item) => <div className="recovery-results" key={item.jid}><span>{item.name}</span><strong>{item.unsuccessful_attempts} unsuccessful · {item.successful_attempts} successful</strong></div>)}</>}
+    </div>}
+    <div className="recovery-timeline">
+      <div className="eyebrow">RECOVERY HISTORY</div><h3>Recent attempts</h3>
+      {timeline.length === 0 ? <p className="recovery-footnote">No recovery attempts recorded yet.</p> : timeline.slice(0,20).map((event) => <div className="recovery-results" key={event.id}>
+        <span><strong>{event.chat_name ?? "Conversation"}</strong><small>{new Date(event.occurred_at).toLocaleString()} · {event.source}</small></span>
+        <strong>{event.outcome ?? event.status} · {event.new_message_count ?? 0} new</strong>
+      </div>)}
+    </div>
     <div className="recovery-toolbar"><div className="search-box"><Search size={15}/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a conversation…"/></div><button className="primary" disabled={!selected.length || running} onClick={() => void recover()}>{running ? <RefreshCw className="spin" size={14}/> : <History size={14}/>} Recover selected ({selected.length}/8)</button></div>
     {error && <div className="recovery-error" role="alert"><AlertCircle size={15}/>{error}</div>}
     {result.length > 0 && <div className="recovery-results">{result.map((item) => <div key={item.jid}><span>{items.find((chat) => chat.jid === item.jid)?.name ?? "Conversation"}</span><strong className={item.status === "REQUESTED" ? "recovery-ok" : "recovery-failed"}>{item.status === "REQUESTED" ? "Request sent" : item.error ?? "Failed"}</strong></div>)}</div>}
