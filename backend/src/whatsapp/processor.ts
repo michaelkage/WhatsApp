@@ -453,6 +453,7 @@ export type HistoryBatchResult = {
   received: number;
   eligible: number;
   inserted: number;
+  insertedByChat: Record<string, number>;
   skipped: number;
   skipReasons: {
     missingIdentity: number;
@@ -461,6 +462,26 @@ export type HistoryBatchResult = {
     invalidTimestamp: number;
   };
 };
+
+export async function recordHistoryRecoveryProgress(insertedByChat: Record<string, number>): Promise<void> {
+  const entries = Object.entries(insertedByChat).filter(([, count]) => count > 0);
+  for (const [jid, count] of entries) {
+    await pool.query(`
+      UPDATE history_recovery_attempts
+      SET received_count = received_count + $2,
+          new_message_count = new_message_count + $2,
+          status = 'REQUESTED',
+          completed_at = CASE WHEN completed_at IS NULL THEN NULL ELSE completed_at END,
+          outcome = NULL
+      WHERE id = (
+        SELECT id FROM history_recovery_attempts
+        WHERE chat_jid = $1 AND status = 'REQUESTED' AND completed_at IS NULL
+          AND requested_at >= now() - interval '30 minutes'
+        ORDER BY requested_at DESC LIMIT 1
+      )
+    `, [jid, count]);
+  }
+}
 
 export async function persistHistoryBatch(
   historyChats: HistoryChatRecord[],
@@ -550,16 +571,21 @@ export async function persistHistoryBatch(
   }
 
   let inserted = 0;
-  const candidateIds = rows.map((row) => row.id);
-  for (let offset = 0; offset < candidateIds.length; offset += 500) {
-    const ids = candidateIds.slice(offset, offset + 500);
+  const insertedByChat: Record<string, number> = {};
+  for (let offset = 0; offset < rows.length; offset += 500) {
+    const batch = rows.slice(offset, offset + 500);
+    const ids = batch.map((row) => row.id);
     if (!ids.length) continue;
     const existing = await pool.query<{ id: string }>(
       "SELECT id FROM messages WHERE id = ANY($1::text[])",
       [ids]
     );
     const existingIds = new Set(existing.rows.map((row) => row.id));
-    inserted += ids.filter((id) => !existingIds.has(id)).length;
+    for (const row of batch) {
+      if (existingIds.has(row.id)) continue;
+      inserted++;
+      insertedByChat[row.chatJid] = (insertedByChat[row.chatJid] ?? 0) + 1;
+    }
   }
 
   const missingChatRows = [...missingChats.values()];
@@ -593,6 +619,7 @@ export async function persistHistoryBatch(
     received: historyMessages.length,
     eligible: rows.length,
     inserted,
+    insertedByChat,
     skipped,
     skipReasons
   };
