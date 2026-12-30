@@ -1241,3 +1241,35 @@ html[data-theme="light"] .chat-composer textarea { background:#f7faf7!important;
     overflow:visible !important; align-content:start;
   }
 }
+
+
+/* Missing-message recovery centre */
+.recovery-center { display:grid; gap:14px; }
+.recovery-explainer { display:flex; align-items:flex-start; gap:9px; padding:11px 12px; border:1px solid var(--line, #29372f); border-radius:8px; color:var(--muted, #9aaba0); background:var(--panel, #101713); font-size:11px; line-height:1.5; }
+.recovery-explainer svg { flex:none; color:#d8b66c; margin-top:1px; }
+.recovery-toolbar { display:flex; align-items:center; gap:10px; }
+.recovery-toolbar .search-box { flex:1; min-width:0; }
+.recovery-toolbar .primary { white-space:nowrap; }
+.recovery-list { display:grid; gap:7px; }
+.recovery-row { display:flex; align-items:center; gap:11px; min-width:0; padding:12px; border:1px solid var(--line, #29372f); border-radius:8px; background:var(--surface, #101713); cursor:pointer; }
+.recovery-row.selected { border-color:#6d9b7a; background:rgba(81,139,98,.10); }
+.recovery-row input { width:17px; height:17px; accent-color:#8fd5a6; flex:none; }
+.recovery-chat-copy { display:grid; gap:4px; flex:1; min-width:0; }
+.recovery-chat-copy strong { color:var(--text, #e4eee7); font-size:12px; overflow-wrap:anywhere; }
+.recovery-chat-copy small { color:var(--muted, #91a196); font-size:10px; line-height:1.4; }
+.recovery-gap { display:flex; align-items:center; gap:4px; color:#d8b66c; font:10px "DM Mono",monospace; white-space:nowrap; }
+.recovery-state-ok { color:#8fd5a6; flex:none; }
+.recovery-state-failed,.recovery-last-error { color:#df8c83 !important; }
+.recovery-results { display:grid; gap:5px; padding:10px 12px; border:1px solid var(--line, #29372f); border-radius:8px; font-size:11px; }
+.recovery-results > div { display:flex; justify-content:space-between; gap:12px; }
+.recovery-results strong { text-align:right; }
+.recovery-ok { color:#8fd5a6; }
+.recovery-failed { color:#df8c83; }
+.recovery-error { display:flex; gap:8px; align-items:center; color:#df8c83; font-size:11px; }
+.recovery-footnote { color:var(--muted, #91a196); font-size:10px; line-height:1.5; margin:0; }
+@media (max-width:650px) {
+  .recovery-toolbar { align-items:stretch; flex-direction:column; }
+  .recovery-toolbar .primary { justify-content:center; min-height:40px; }
+  .recovery-row { gap:8px; padding:10px; }
+  .recovery-gap { font-size:9px; }
+}
