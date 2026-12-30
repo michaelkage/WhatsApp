@@ -99,6 +99,7 @@ export default function RecoveryCenter() {
     } catch (e) { setError(e instanceof Error ? e.message : "Could not start recovery."); }
     finally { setRunning(false); }
   };
+  const timelineMax = conversationTimeline ? Math.max(1, ...conversationTimeline.daily.map((day) => day.message_count)) : 1;
   return <section className="content recovery-center">
     <div className="section-head"><div><div className="eyebrow">MESSAGE INTEGRITY</div><h2>Missing-message recovery</h2><p>Find conversations with unusually large gaps in their saved timeline and request older messages in batches.</p></div><button className="quiet-btn small-btn" disabled={loading || running} onClick={() => void load()}><RefreshCw size={13}/> Refresh</button></div>
     {integrity && <div className="recovery-integrity-grid">
@@ -144,6 +145,7 @@ export default function RecoveryCenter() {
       <div className="recovery-panel-heading"><span><Activity size={15}/> INCOMING MESSAGE PROTECTION</span><small>Observed by this backend</small></div>
       <div className="recovery-integrity-grid">
         <div><strong>{inboundHealth.receipts.observed_24h ?? 0}</strong><small>Events observed · 24h</small></div>
+        <div><strong>{inboundHealth.receipts.handled ?? 0}</strong><small>Handled · 90 days</small></div>
         <div><strong>{inboundHealth.receipts.queued ?? 0}</strong><small>Waiting in queue</small></div>
         <div><strong>{inboundHealth.receipts.failed ?? 0}</strong><small>Failed processing</small></div>
         <div><strong>{inboundHealth.receipts.rejected ?? 0}</strong><small>Rejected payloads</small></div>
@@ -163,9 +165,8 @@ export default function RecoveryCenter() {
         <div className="recovery-timeline-title"><strong>{conversationTimeline.chat.name}</strong><small>{conversationTimeline.daily.length} days in window · {conversationTimeline.gaps.length} gaps of 3+ days</small></div>
         <div className="recovery-day-bars">
           {conversationTimeline.daily.map((day) => {
-            const maximum = Math.max(1,...conversationTimeline.daily.map((entry) => entry.message_count));
             return <div className="recovery-day-bar" key={day.day} title={`${new Date(day.day).toLocaleDateString()}: ${day.message_count} messages`}>
-              <span style={{height:`${Math.max(3,day.message_count/maximum*100)}%`}}/>
+              <span style={{height:`${day.message_count ? Math.max(3,day.message_count/timelineMax*100) : 1}%`}}/>
             </div>;
           })}
         </div>
