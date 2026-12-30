@@ -134,6 +134,42 @@ async function scheduleHighPriorityGapRecovery(): Promise<void> {
   );
   const preference = preferences.rows[0];
   if (!preference?.automatic_recovery_enabled) return;
+  const retryCandidates = await pool.query<{jid:string;message_count:number;latest_at:Date;retry_count:number}>(`
+    SELECT a.chat_jid AS jid, count(m.id)::int AS message_count, max(m.timestamp) AS latest_at,
+      1 AS retry_count
+    FROM history_recovery_attempts a
+    JOIN chats c ON c.jid=a.chat_jid
+    JOIN messages m ON m.chat_jid=a.chat_jid
+    WHERE a.id = (
+      SELECT latest.id FROM history_recovery_attempts latest
+      WHERE latest.chat_jid=a.chat_jid ORDER BY latest.requested_at DESC LIMIT 1
+    )
+      AND a.outcome='NO_NEW_MESSAGES' AND a.retry_count=0
+      AND a.completed_at < now()-interval '12 hours'
+      AND a.requested_at >= now()-interval '7 days'
+      AND m.timestamp >= now()-interval '30 days'
+    GROUP BY a.chat_jid
+    ORDER BY max(m.timestamp) DESC
+    LIMIT 1
+  `);
+  for (const chat of retryCandidates.rows) {
+    try {
+      const requestId = await requestOlderHistory(chat.jid, 30);
+      const attempt = await pool.query<{id:number}>(`
+        INSERT INTO history_recovery_attempts
+          (chat_jid,status,requested_count,requested_at,request_id,baseline_message_count,baseline_latest_at,source,priority,retry_count)
+        VALUES ($1,'REQUESTED',30,now(),$2,$3,$4,'RETRY',80,1) RETURNING id
+      `, [chat.jid,requestId,chat.message_count,chat.latest_at]);
+      await pool.query(`
+        INSERT INTO history_recovery_events (chat_jid,attempt_id,event_type,source,detail)
+        VALUES ($1,$2,'REQUESTED','RETRY','One bounded retry after an earlier recovery returned no new message IDs.')
+      `, [chat.jid,attempt.rows[0].id]);
+    } catch (error) {
+      console.warn("Bounded recovery retry skipped", {
+        reason: error instanceof Error ? error.message.slice(0, 160) : "Unknown error"
+      });
+    }
+  }
   const candidates = await pool.query<{ jid: string; message_count: number; latest_at: Date; largest_gap_seconds: number }>(`
     WITH gaps AS (
       SELECT chat_jid, timestamp,
