@@ -20,6 +20,8 @@ let stopping = false;
 let manualLogout = false;
 let pairingRequestedAt = 0;
 let lastChatResyncAt = 0;
+let lastRecentConversationSyncAt = 0;
+const RECENT_CONVERSATION_SYNC_COOLDOWN_MS = 10 * 60_000;
 const historyRequestCooldown = new Map<string, number>();
 let pairingRequest: Promise<string> | null = null;
 const watchedStatusContacts = new Set<string>();
@@ -225,6 +227,15 @@ async function startWhatsAppInternal(): Promise<void> {
         explicit: event.explicit
       });
     });
+    sock.ev.on("messaging-history.error", (event) => {
+      console.warn("WhatsApp history sync chunk failed", {
+        syncType: event.syncType ?? "unknown",
+        chunkOrder: event.chunkOrder ?? null,
+        retriable: event.retriable,
+        attempts: event.attempts,
+        requestedHistory: Boolean(event.peerDataRequestSessionId)
+      });
+    });
     sock.ev.on("messages.update", (updates) => {
       for (const { key, update } of updates) {
         if (!key.remoteJid || !key.id || key.fromMe !== true || update.status == null) continue;
@@ -245,8 +256,11 @@ async function startWhatsAppInternal(): Promise<void> {
     });
     sock.ev.on("messages.upsert", ({ messages, type }) => {
       const persistable: WAMessage[] = [];
+      let queuedLive = 0;
+      let ignored = 0;
       for (const message of messages) {
         if (message.key.remoteJid === "status@broadcast") {
+          ignored++;
           const statusKey = message.key as WAMessageKey & { participantAlt?: string };
           const authors = [statusKey.participant, statusKey.participantAlt]
             .filter((value): value is string => typeof value === "string" && value.length > 0)
@@ -256,8 +270,20 @@ async function startWhatsAppInternal(): Promise<void> {
           }
           continue;
         }
-        if (type === "notify") enqueueIncomingMessage(message);
-        else if (type === "append") persistable.push(message);
+        if (type === "notify") {
+          enqueueIncomingMessage(message);
+          queuedLive++;
+        } else if (type === "append") persistable.push(message);
+        else ignored++;
+      }
+      if (messages.length > 0) {
+        console.info("WhatsApp message event received", {
+          type,
+          received: messages.length,
+          queuedLive,
+          append: persistable.length,
+          ignored
+        });
       }
 
       // Baileys sends offline/previously handled messages as "append". Store
@@ -287,6 +313,27 @@ async function startWhatsAppInternal(): Promise<void> {
         void persistConnectionTelemetry({ lastConnectedAt: new Date() }).catch((error) =>
           console.error("Could not record WhatsApp connection time:", error)
         );
+        // A linked device does not replay full history on every reconnect.
+        // Ask the primary phone for a bounded recent-conversation snapshot so
+        // messages missed while Render was asleep can be merged into Neon.
+        if (Date.now() - lastRecentConversationSyncAt >= RECENT_CONVERSATION_SYNC_COOLDOWN_MS) {
+          lastRecentConversationSyncAt = Date.now();
+          const catchUp = setTimeout(() => {
+            if (socket !== sock || state !== "connected") return;
+            void sock.fetchRecentConversations(20, 10).then((requestId) => {
+              console.info("WhatsApp recent-conversation catch-up requested", {
+                conversations: 20,
+                messagesPerConversation: 10,
+                requestIdReceived: Boolean(requestId)
+              });
+            }).catch((error: unknown) => {
+              console.warn("WhatsApp recent-conversation catch-up unavailable", {
+                error: error instanceof Error ? error.message.slice(0, 240) : "Unknown error"
+              });
+            });
+          }, 4_000);
+          catchUp.unref();
+        }
         // Refresh chat-state patches for sessions that were linked before history
         // persistence existed. This avoids forcing an unlink/re-pair to sync metadata.
         if (Date.now() - lastChatResyncAt > 6 * 60 * 60 * 1000) {
