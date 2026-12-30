@@ -466,20 +466,25 @@ export type HistoryBatchResult = {
 export async function recordHistoryRecoveryProgress(insertedByChat: Record<string, number>): Promise<void> {
   const entries = Object.entries(insertedByChat).filter(([, count]) => count > 0);
   for (const [jid, count] of entries) {
-    await pool.query(`
+    const updated = await pool.query<{id:number}>(`
       UPDATE history_recovery_attempts
       SET received_count = received_count + $2,
           new_message_count = new_message_count + $2,
-          status = 'REQUESTED',
-          completed_at = CASE WHEN completed_at IS NULL THEN NULL ELSE completed_at END,
-          outcome = NULL
+          status = 'REQUESTED', outcome = NULL
       WHERE id = (
         SELECT id FROM history_recovery_attempts
         WHERE chat_jid = $1 AND status = 'REQUESTED' AND completed_at IS NULL
           AND requested_at >= now() - interval '30 minutes'
         ORDER BY requested_at DESC LIMIT 1
       )
+      RETURNING id
     `, [jid, count]);
+    if (updated.rows[0]) {
+      await pool.query(`
+        INSERT INTO history_recovery_events (chat_jid, attempt_id, event_type, source, message_count, detail)
+        VALUES ($1,$2,'MESSAGES_RECOVERED','WHATSAPP_HISTORY', $3, 'New message IDs were inserted from a returned history batch.')
+      `, [jid, updated.rows[0].id, count]);
+    }
   }
 }
 
