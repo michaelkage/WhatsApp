@@ -14,10 +14,11 @@ import SetupGuide from "./components/SetupGuide";
 import SummaryContent from "./components/SummaryContent";
 import AIPersonalitySettings from "./components/AIPersonalitySettings";
 import AutomationCenter from "./components/AutomationCenter";
+import RecoveryCenter from "./components/RecoveryCenter";
 import { MediaPreview } from "./components/MessageMedia";
 import type { ChatMessage, MessageReaction } from "./types/messages";
 
-type Tab = "drafts" | "summaries" | "digests" | "automations" | "chats" | "history" | "activity";
+type Tab = "drafts" | "summaries" | "digests" | "automations" | "chats" | "history" | "activity" | "recovery";
 type ChatRule = { id: number; name: string; triggerKeyword: string; responseText: string; enabled: boolean };
 type MediaPage = { items: ChatMessage[]; hasMore: boolean; nextCursor: { before: string; beforeId: string } | null };
 type GroupInsights = { days: number; totalMessages: number; unsummarizedMessages: number; participants: Array<{ name: string; messageCount: number; lastSeen: string }>; dailyActivity: Array<{ day: string; message_count: number }> };
@@ -815,12 +816,13 @@ export default function App() {
         <button className={tab === "digests" ? "nav-item active" : "nav-item"} onClick={() => setTab("digests")}><FileText size={17} /> Daily digests <b>{dailyDigests.length}</b></button>
         <button className={tab === "automations" ? "nav-item active" : "nav-item"} onClick={() => setTab("automations")}><Settings2 size={17} /> Automations</button>
         <button className={tab === "history" ? "nav-item active" : "nav-item"} onClick={() => setTab("history")}><HistoryIcon size={17} /> History</button>
+        <button className={tab === "recovery" ? "nav-item active" : "nav-item"} onClick={() => setTab("recovery")}><HistoryIcon size={17} /> Recover messages</button>
       </nav>
       <div className="sidebar-bottom"><div className="privacy-note"><ShieldCheck size={17} /><span>Replies stay drafts until you approve them. Auto-reply is per chat.</span></div><button className="nav-item" onClick={() => { clearConfig(); setKey(""); setConfig(savedConfig()); setConnected(false); }}><LogOut size={16} /> Disconnect dashboard</button></div>
     </aside>
     <main className="main">
       <header className="topbar">
-        <div><div className="eyebrow">WHATSAPP / CONTROL ROOM</div><h1>{({ drafts: "Draft queue", summaries: "Conversation summaries", digests: "Daily digests", automations: "Automations", chats: "WhatsApp", history: "Message history", activity: "Activity" } as const)[tab]}</h1></div>
+        <div><div className="eyebrow">WHATSAPP / CONTROL ROOM</div><h1>{({ drafts: "Draft queue", summaries: "Conversation summaries", digests: "Daily digests", automations: "Automations", chats: "WhatsApp", history: "Message history", activity: "Activity", recovery: "Message recovery" } as const)[tab]}</h1></div>
         <div className="top-actions">
           <div className="theme-switcher" role="group" aria-label="Colour theme">
             <button type="button" aria-label="Dark theme" title="Dark theme" aria-pressed={theme === "dark"} className={theme === "dark" ? "active" : ""} onClick={() => setTheme("dark")}><MoonIcon/></button>
@@ -908,6 +910,7 @@ export default function App() {
         {dailyDigests.length === 0 ? <Empty icon={<FileText />} title="No daily digests yet" body="Enable Digest on for the groups you want included. The next scheduled daily run will create one combined report." /> : <div className="digest-list">{dailyDigests.map((digest) => <article className="digest-card" key={digest.id}><div className="summary-top"><div><span className="tag">CONSOLIDATED DAILY REPORT</span><h3>{digest.reportDate}</h3></div><time>{fmt(digest.createdAt)}</time></div><div className="digest-groups">{digest.groupNames.map((name) => <span key={name}>{name}</span>)}</div><div className="summary-body">{digest.content}</div><div className="summary-foot"><span>{digest.groupNames.length} chats processed · Africa/Lagos</span><button className="text-btn" onClick={() => void navigator.clipboard.writeText(digest.content)}><FileText size={14}/> Copy report</button></div></article>)}</div>}
       </section>}
       {tab === "automations" && <AutomationCenter chats={chats} timeFormat={timeFormat} />}
+      {tab === "recovery" && <RecoveryCenter />}
       {tab === "chats" && <section className="content chat-content"><div className="section-head"><div><div className="eyebrow">YOUR WHATSAPP</div><h2>Chats</h2><p>Pick a person or group to open its messages and tools. Nothing from different conversations is mixed together.</p></div></div>
         <div className="search-box"><Search size={16} /><input placeholder="Search names or numbers..." value={search} onChange={(e) => setSearch(e.target.value)} /></div>
         <div className="chat-filters" role="tablist" aria-label="Chat folders">
