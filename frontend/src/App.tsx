@@ -308,8 +308,13 @@ export default function App() {
     void api<ChatMessage>("/api/chats/" + encodeURIComponent(pendingEvidence.chatJid) + "/messages/" + encodeURIComponent(pendingEvidence.messageId))
       .then((original) => {
         if (!active) return;
-        setSelectedMessages((current) => [original, ...current.filter((item) => item.id !== original.id)]
-          .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime() || b.id.localeCompare(a.id)));
+        setSelectedMessages((current) => {
+          const updated = [original, ...current.filter((item) => item.id !== original.id)]
+            .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime() || b.id.localeCompare(a.id));
+          const timelineIndex = updated.slice().reverse().findIndex((item) => item.id === original.id);
+          window.requestAnimationFrame(() => messageListRef.current?.scrollToIndex({ index: Math.max(0, timelineIndex), align: "center", behavior: "smooth" }));
+          return updated;
+        });
         window.requestAnimationFrame(() => window.setTimeout(() => {
           const target = document.getElementById("message-" + original.id);
           target?.scrollIntoView({ behavior: "smooth", block: "center" });
