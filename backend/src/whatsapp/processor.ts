@@ -55,11 +55,23 @@ export function enqueueIncomingMessage(message: WAMessage): void {
     console.error("Incoming WhatsApp event exceeded the durable queue payload limit", { messageId: id });
     return;
   }
-  const write = db.insert(messageJobs).values({ id, payload }).onConflictDoNothing()
-    .then(() => undefined)
-    .catch((error) => {
-      console.error("Could not persist incoming WhatsApp event", { messageId: id, error });
-    });
+  const write = (async () => {
+    const retryDelays = [250, 1_000, 3_000];
+    for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+      try {
+        await db.insert(messageJobs).values({ id, payload }).onConflictDoNothing();
+        return;
+      } catch (error) {
+        if (attempt === retryDelays.length) {
+          console.error("Could not persist incoming WhatsApp event after retries", {
+            messageId: id, attempts: attempt + 1, error
+          });
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
+      }
+    }
+  })();
   pendingEnqueueWrites.add(write);
   void write.finally(() => pendingEnqueueWrites.delete(write));
 }
