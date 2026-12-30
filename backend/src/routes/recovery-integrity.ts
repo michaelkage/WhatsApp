@@ -8,7 +8,7 @@ export async function registerRecoveryIntegrityRoutes(app: FastifyInstance): Pro
       WITH ordered AS (
         SELECT chat_jid, timestamp,
           lag(timestamp) OVER (PARTITION BY chat_jid ORDER BY timestamp) AS previous_at
-        FROM messages WHERE timestamp >= now() - interval '365 days'
+        FROM messages WHERE timestamp >= now() - interval '90 days'
       ), gaps AS (
         SELECT chat_jid, max(EXTRACT(EPOCH FROM (timestamp - previous_at)))::bigint AS largest_gap_seconds,
           count(*) FILTER (WHERE timestamp - previous_at >= interval '3 days')::int AS large_gap_count,
@@ -32,7 +32,7 @@ export async function registerRecoveryIntegrityRoutes(app: FastifyInstance): Pro
       LEFT JOIN gaps g ON g.chat_jid=c.jid
       LEFT JOIN attempts a ON a.chat_jid=c.jid
       CROSS JOIN account x
-      WHERE m.timestamp >= now() - interval '365 days'
+      WHERE m.timestamp >= now() - interval '90 days'
       GROUP BY c.jid,c.name,c.is_group,g.largest_gap_seconds,g.large_gap_count,g.gap_start,g.gap_end,
         a.status,a.outcome,a.source,a.requested_at,a.new_message_count,a.error,
         x.last_disconnected_at,x.last_connected_at,x.last_history_sync_at,x.skipped
