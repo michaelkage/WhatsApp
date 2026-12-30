@@ -43,9 +43,19 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
   });
   app.get("/api/recovery/chats", async () => {
     await pool.query(`
-      UPDATE history_recovery_attempts SET completed_at = now(),
-        outcome = CASE WHEN new_message_count > 0 THEN 'RECOVERED' ELSE 'NO_NEW_MESSAGES' END
-      WHERE status = 'REQUESTED' AND completed_at IS NULL AND requested_at < now() - interval '2 minutes'
+      WITH completed AS (
+        UPDATE history_recovery_attempts SET completed_at = now(),
+          outcome = CASE WHEN new_message_count > 0 THEN 'RECOVERED' ELSE 'NO_NEW_MESSAGES' END
+        WHERE status = 'REQUESTED' AND completed_at IS NULL AND requested_at < now() - interval '2 minutes'
+        RETURNING id,chat_jid,outcome,new_message_count,source
+      )
+      INSERT INTO history_recovery_events (chat_jid,attempt_id,event_type,source,message_count,detail)
+      SELECT chat_jid,id,
+        CASE WHEN outcome='RECOVERED' THEN 'MESSAGES_RECOVERED' ELSE 'NO_NEW_MESSAGES' END,
+        source,new_message_count,
+        CASE WHEN outcome='RECOVERED' THEN 'Recovery window closed after new message IDs were persisted.'
+          ELSE 'Recovery window closed without any new message IDs being persisted.' END
+      FROM completed
     `);
     const result = await pool.query(`
       WITH message_gaps AS (
@@ -130,10 +140,14 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
         if (!chat.rowCount) throw new Error("Conversation no longer exists.");
         const baseline = await pool.query("SELECT count(*)::int AS message_count, max(timestamp) AS latest_at FROM messages WHERE chat_jid = $1", [jid]);
         const requestId = await requestOlderHistory(jid, body.data.count);
-        await pool.query(`INSERT INTO history_recovery_attempts
+        const attempt = await pool.query<{id:number}>(`INSERT INTO history_recovery_attempts
           (chat_jid, status, requested_count, requested_at, request_id, baseline_message_count, baseline_latest_at, source, priority)
-          VALUES ($1, 'REQUESTED', $2, now(), $3, $4, $5, 'MANUAL', 0)`,
+          VALUES ($1, 'REQUESTED', $2, now(), $3, $4, $5, 'MANUAL', 0) RETURNING id`,
           [jid, body.data.count, requestId, baseline.rows[0].message_count, baseline.rows[0].latest_at]);
+        await pool.query(`
+          INSERT INTO history_recovery_events (chat_jid,attempt_id,event_type,source,detail)
+          VALUES ($1,$2,'REQUESTED','MANUAL','WhatsApp accepted the history request; awaiting returned messages.')
+        `, [jid,attempt.rows[0].id]);
         outcomes.push({ jid, status: "REQUESTED", requestId });
       } catch (error) {
         const message = error instanceof Error ? error.message : "History request failed.";
