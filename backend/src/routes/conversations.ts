@@ -29,7 +29,7 @@ type EvidenceMessage = {
 /** Search matching messages across the full saved archive, plus recent context per selected chat. */
 async function retrieveConversationEvidence(chatJids: string[], question: string): Promise<EvidenceMessage[]> {
   const stopWords = new Set(["the","and","for","that","with","from","this","what","when","where","who","does","did","about","have","has","were","was","are","you","your","they","them","their","into","will","would","could","should"]);
-  const terms = [...new Set((question.toLowerCase().match(/[\\p{L}\\p{N}]{3,}/gu) ?? []).filter((term) => !stopWords.has(term)))].slice(0, 8);
+  const terms = [...new Set((question.toLowerCase().match(/[\\p{L}\\p{N}]{3,}/gu) ?? []).filter((term) => !stopWords.has(term)))].slice(0, 10);
   const patterns = terms.map((term) => `%${term}%`);
   const perChat = await Promise.all(chatJids.map(async (jid) => {
     const result = await pool.query<EvidenceMessage>(`
@@ -42,7 +42,7 @@ async function retrieveConversationEvidence(chatJids: string[], question: string
       WHERE m.chat_jid = $1
         AND (m.content ILIKE ANY($2::text[]) OR m."timestamp" >= now() - interval '21 days')
       ORDER BY relevance DESC, m."timestamp" DESC, m.id DESC
-      LIMIT 90
+      LIMIT 70
     `, [jid, patterns]);
     return result.rows;
   }));
@@ -50,7 +50,7 @@ async function retrieveConversationEvidence(chatJids: string[], question: string
   for (const rows of perChat) for (const row of rows) unique.set(row.id, row);
   return [...unique.values()]
     .sort((a, b) => b.relevance - a.relevance || b.timestamp.getTime() - a.timestamp.getTime())
-    .slice(0, 160)
+    .slice(0, 120)
     .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
 }
 
