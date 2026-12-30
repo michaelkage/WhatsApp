@@ -288,6 +288,16 @@ async function startWhatsAppInternal(): Promise<void> {
     sock.ev.on("messaging-history.set", ({ chats, contacts, messages, syncType }) => {
       void persistHistoryBatch(chats, messages, contacts).then(async (result) => {
         await recordHistoryRecoveryProgress(result.insertedByChat);
+        await pool.query(`
+          INSERT INTO history_sync_batches (source, sync_type, received_count, eligible_count, inserted_count, skipped_count, skip_reasons)
+          VALUES ('HISTORY_SYNC', $1, $2, $3, $4, $5, $6::jsonb)
+        `, [String(syncType ?? "unknown"), result.received, result.eligible, result.inserted, result.skipped, JSON.stringify(result.skipReasons)]);
+        if (result.skipped > 0) {
+          await pool.query(`
+            INSERT INTO history_recovery_events (chat_jid,event_type,source,message_count,detail)
+            VALUES (NULL,'SYNC_SKIPS_OBSERVED','BAILEYS_HISTORY_SYNC',$1,$2)
+          `, [result.skipped, "Baileys reported skipped payloads in an account-level history batch."]);
+        }
         await persistConnectionTelemetry({
           lastHistorySyncAt: new Date(),
           lastHistorySyncCount: result.eligible,
@@ -371,6 +381,16 @@ async function startWhatsAppInternal(): Promise<void> {
       if (persistable.length > 0) {
         void persistHistoryBatch([], persistable, []).then(async (result) => {
           await recordHistoryRecoveryProgress(result.insertedByChat);
+          await pool.query(`
+            INSERT INTO history_sync_batches (source, sync_type, received_count, eligible_count, inserted_count, skipped_count, skip_reasons)
+            VALUES ('OFFLINE_APPEND', 'append', $1, $2, $3, $4, $5::jsonb)
+          `, [result.received, result.eligible, result.inserted, result.skipped, JSON.stringify(result.skipReasons)]);
+          if (result.skipped > 0) {
+            await pool.query(`
+              INSERT INTO history_recovery_events (chat_jid,event_type,source,message_count,detail)
+              VALUES (NULL,'SYNC_SKIPS_OBSERVED','BAILEYS_APPEND',$1,$2)
+            `, [result.skipped, "Baileys skipped payloads in an offline append batch."]);
+          }
           await persistConnectionTelemetry({
             lastHistorySyncAt: new Date(),
             lastHistorySyncCount: result.eligible,
