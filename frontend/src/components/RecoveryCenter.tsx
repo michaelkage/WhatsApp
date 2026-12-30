@@ -51,8 +51,9 @@ export default function RecoveryCenter() {
         api<IntegrityStats>("/api/recovery/integrity"),
         api<RecoveryPreferences>("/api/recovery/preferences"),
         api<Array<{jid:string;name:string;status:string;explanation:string;messageCount:number;largestGapSeconds:number;lastOutcome:string|null}>>("/api/recovery/integrity/details"),
-        api<Array<{id:number;chat_name:string|null;status:string;outcome:string|null;source:string;requested_count:number;new_message_count:number;error:string|null;occurred_at:string}>>("/api/recovery/timeline?limit=40"),
-        api<{summary:Record<string,number>;repeatLoss:Array<{jid:string;name:string;unsuccessful_attempts:number;successful_attempts:number;recovered_messages:number}>}>("/api/recovery/analytics"),\n        api<{receipts:Record<string,number>;queue:Record<string,number>;failures:Array<{chat_jid:string;status:string;source:string;received_at:string;last_error:string}>;sync:Array<{source:string;sync_type:string;received_count:number;eligible_count:number;inserted_count:number;skipped_count:number;occurred_at:string}>;connection:Record<string,string|number|null>}>("/api/recovery/inbound-health")
+        api<Array<{id:string;chat_name:string|null;status:string;outcome:string|null;source:string;requested_count:number;new_message_count:number;error:string|null;occurred_at:string;record_type?:string}>>("/api/recovery/timeline?limit=40"),
+        api<{summary:Record<string,number>;repeatLoss:Array<{jid:string;name:string;unsuccessful_attempts:number;successful_attempts:number;recovered_messages:number}>}>("/api/recovery/analytics"),
+        api<{receipts:Record<string,number>;queue:Record<string,number>;failures:Array<{chat_jid:string;status:string;source:string;received_at:string;last_error:string}>;sync:Array<{source:string;sync_type:string;received_count:number;eligible_count:number;inserted_count:number;skipped_count:number;occurred_at:string}>;connection:Record<string,string|number|null>}>("/api/recovery/inbound-health")
       ]);
       setItems(chats); setIntegrity(stats); setPreferences(prefs); setIntegrityDetails(details); setTimeline(events); setAnalytics(metrics); setInboundHealth(inbound);
     }
@@ -159,7 +160,7 @@ export default function RecoveryCenter() {
         {integrityDetails.map((item) => <option key={item.jid} value={item.jid}>{item.name}</option>)}
       </select>
       {conversationTimeline && <>
-        <div className="recovery-timeline-title"><strong>{conversationTimeline.chat.name}</strong><small>{conversationTimeline.daily.length} active days · {conversationTimeline.gaps.length} gaps of 3+ days</small></div>
+        <div className="recovery-timeline-title"><strong>{conversationTimeline.chat.name}</strong><small>{conversationTimeline.daily.length} days in window · {conversationTimeline.gaps.length} gaps of 3+ days</small></div>
         <div className="recovery-day-bars">
           {conversationTimeline.daily.map((day) => {
             const maximum = Math.max(1,...conversationTimeline.daily.map((entry) => entry.message_count));
