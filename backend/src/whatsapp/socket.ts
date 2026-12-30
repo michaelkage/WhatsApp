@@ -179,7 +179,7 @@ async function scheduleHighPriorityGapRecovery(): Promise<void> {
       await pool.query(`
         INSERT INTO history_recovery_events (chat_jid,attempt_id,event_type,source,detail)
         VALUES ($1,$2,'REQUESTED','RETRY','One bounded retry after an earlier recovery returned no new message IDs.')
-      `, [chat.jid,attempt.rows[0].id]);
+      `, [chat.jid,attempt.rows[0]?.id]);
     } catch (error) {
       console.warn("Bounded recovery retry skipped", {
         reason: error instanceof Error ? error.message.slice(0, 160) : "Unknown error"
@@ -222,7 +222,7 @@ async function scheduleHighPriorityGapRecovery(): Promise<void> {
       await pool.query(`
         INSERT INTO history_recovery_events (chat_jid,attempt_id,event_type,source,detail)
         VALUES ($1,$2,'REQUESTED','SCHEDULED','Automatic high-priority gap recovery requested older history.')
-      `, [chat.jid,attempt.rows[0].id]);
+      `, [chat.jid,attempt.rows[0]?.id]);
     } catch (error) {
       console.warn("Scheduled gap recovery skipped", {
         reason: error instanceof Error ? error.message.slice(0, 160) : "Unknown error"
@@ -268,7 +268,7 @@ async function scheduleReconnectHistoryRecovery(): Promise<void> {
       await pool.query(`
         INSERT INTO history_recovery_events (chat_jid,attempt_id,event_type,source,detail)
         VALUES ($1,$2,'REQUESTED','RECONNECT','Reconnect recovery requested history after a recorded disconnect.')
-      `, [chat.jid,attempt.rows[0].id]);
+      `, [chat.jid,attempt.rows[0]?.id]);
       console.info("Reconnect recovery requested", { priority: 100, requestedMessages: 30 });
     } catch (error) {
       console.warn("Reconnect recovery skipped", {
