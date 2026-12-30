@@ -144,6 +144,21 @@ export async function requestOlderHistory(jid: string, count = 50): Promise<stri
     throw error;
   }
 }
+export async function requestHistoryAround(jid: string, through: Date, count = 50): Promise<{requestId:string;anchorAt:Date}> {
+  const current = socket;
+  if (!current || state !== "connected") throw new Error("WhatsApp is not connected.");
+  const lastRequest = historyRequestCooldown.get(jid) ?? 0;
+  if (Date.now() - lastRequest < 30_000) throw new Error("A history request for this chat was just sent. Wait 30 seconds before trying again.");
+  const [anchor] = await db.select({id:messages.id,senderJid:messages.senderJid,fromMe:messages.fromMe,timestamp:messages.timestamp})
+    .from(messages).where(and(eq(messages.chatJid,jid),gte(messages.timestamp,through)))
+    .orderBy(asc(messages.timestamp)).limit(1);
+  if (!anchor) throw new Error("There is no saved message at or after the end of that period. WhatsApp history recovery needs a later saved message as its anchor.");
+  const key: WAMessageKey = {remoteJid:jid,id:anchor.id,fromMe:anchor.fromMe};
+  if (jid.endsWith("@g.us") && !anchor.fromMe) key.participant=anchor.senderJid;
+  const requestId=await current.fetchMessageHistory(count,key,anchor.timestamp.getTime());
+  historyRequestCooldown.set(jid,Date.now());
+  return {requestId,anchorAt:anchor.timestamp};
+}
 async function scheduleHighPriorityGapRecovery(): Promise<void> {
   const preferences = await pool.query<{ automatic_recovery_enabled: boolean; max_reconnect_chats: number }>(
     "SELECT automatic_recovery_enabled, max_reconnect_chats FROM history_recovery_preferences WHERE id = 1"

@@ -7,7 +7,7 @@ import { accountSettings, aiActivity, aiOutputs, automationRuleRuns, automationR
 import { draftReply, draftReplyDetailed } from "../ai/drafter.js";
 import { generateAIText } from "../ai/runner.js";
 import { summarizeEligibleGroups, summarizeChat } from "../ai/summarizer.js";
-import { areReadReceiptsEnabled, clearStatusWatcherContacts, getGroupSendPermission, getSocket, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, setReadReceiptsEnabled, setStatusWatcherContact, setStatusWatcherEnabled, startWhatsApp } from "../whatsapp/socket.js";
+import { areReadReceiptsEnabled, clearStatusWatcherContacts, getGroupSendPermission, getSocket, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestHistoryAround, requestPairingCode, setReadReceiptsEnabled, setStatusWatcherContact, setStatusWatcherEnabled, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
 import { refreshGroupParticipantNames } from "../whatsapp/processor.js";
 import { evaluateSendPolicy } from "../whatsapp/send-policy.js";
@@ -124,6 +124,26 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
     `);
     return result.rows[0] ?? { chats_scanned: 0, chats_with_gaps: 0, total_large_gaps: 0, messages_scanned: 0 };
   });
+  app.post("/api/recovery/range", async (request, reply) => {
+    const body=z.object({chatJid:z.string().min(3).max(180),from:z.string().datetime({offset:true}),to:z.string().datetime({offset:true}),count:z.coerce.number().int().min(10).max(100).default(50)}).strict().safeParse(request.body);
+    if(!body.success) return reply.code(400).send({error:"Choose a conversation and a valid date range."});
+    const from=new Date(body.data.from),to=new Date(body.data.to);
+    if(from>=to || to.getTime()-from.getTime()>90*86400000 || to>new Date()) return reply.code(400).send({error:"The recovery period must be in order, in the past, and no longer than 90 days."});
+    try {
+      const chat=await pool.query("SELECT jid FROM chats WHERE jid=$1",[body.data.chatJid]);
+      if(!chat.rowCount) return reply.code(404).send({error:"Conversation not found."});
+      const baseline=await pool.query<{message_count:number;latest_at:Date|null}>("SELECT count(*)::int AS message_count,max(timestamp) AS latest_at FROM messages WHERE chat_jid=$1",[body.data.chatJid]);
+      const requested=await requestHistoryAround(body.data.chatJid,to,body.data.count);
+      const attempt=await pool.query<{id:number}>(`INSERT INTO history_recovery_attempts
+        (chat_jid,status,requested_count,requested_at,request_id,baseline_message_count,baseline_latest_at,source,priority)
+        VALUES ($1,'REQUESTED',$2,now(),$3,$4,$5,'RANGE',50) RETURNING id`,
+        [body.data.chatJid,body.data.count,requested.requestId,baseline.rows[0]?.message_count??0,baseline.rows[0]?.latest_at??null]);
+      await pool.query(`INSERT INTO history_recovery_events (chat_jid,attempt_id,event_type,source,detail)
+        VALUES ($1,$2,'REQUESTED','RANGE',$3)`,
+        [body.data.chatJid,attempt.rows[0]?.id,`Requested older history using saved anchor ${requested.anchorAt.toISOString()}; target period ${from.toISOString()} to ${to.toISOString()}.`]);
+      return {success:true,status:"REQUESTED",requestId:requested.requestId,attemptId:attempt.rows[0]?.id,anchorAt:requested.anchorAt.toISOString()};
+    } catch(error) { return reply.code(409).send({error:error instanceof Error?error.message:"Date-range recovery could not be started."}); }
+  });
   app.post("/api/recovery/run", async (request, reply) => {
     const body = z.object({
       chatJids: z.array(z.string().min(3).max(180)).min(1).max(8),
@@ -213,6 +233,13 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
     });
     clearStatusWatcherContacts();
     return { success: true, whatsappSessionPreserved: true };
+  });
+  app.get("/api/operations/inbound/recent", async (request) => {
+    const query=z.object({limit:z.coerce.number().int().min(1).max(60).default(30)}).parse(request.query);
+    const result=await pool.query(`SELECT r.chat_jid,coalesce(c.name,r.chat_jid) AS chat_name,r.source,r.status,r.received_at,r.last_error
+      FROM inbound_message_receipts r LEFT JOIN chats c ON c.jid=r.chat_jid
+      ORDER BY r.received_at DESC LIMIT $1`,[query.limit]);
+    return {events:result.rows};
   });
   app.get("/api/operations/queue", async () => {
     const [jobs, outbound, scheduled, queueState, settings] = await Promise.all([

@@ -81,7 +81,7 @@ The Pages build does not need a backend URL baked into it. Enter the Render API 
 
 ## Dashboard performance and multi-device behavior
 
-Dashboard status, chat-list and digest refreshes run every 20 seconds while the page is visible. Polling pauses in background tabs and resumes immediately when the tab becomes visible or the network returns. A single in-flight refresh guard prevents slow API responses from stacking duplicate refresh work. Each dashboard device keeps its own authenticated browser session, and the Devices panel can revoke other sessions without signing out the current one.
+Dashboard status, chat-list and digest refreshes run every 20 seconds while the page is visible. Recovery monitoring polls the bounded inbound-event endpoint every four seconds only while visible; date-range recovery anchors a WhatsApp history request at a saved message after the selected period and does not promise an exact date-bounded export. Polling pauses in background tabs and resumes immediately when the tab becomes visible or the network returns. A single in-flight refresh guard prevents slow API responses from stacking duplicate refresh work. Each dashboard device keeps its own authenticated browser session, and the Devices panel can revoke other sessions without signing out the current one.
 
 - `GET /health/live` is a process-only liveness check. `/health` and `/health/ready` both verify a live PostgreSQL query and return HTTP 503 when the database is unavailable; Render's configured `/health` probe therefore detects database outages instead of reporting a false healthy state.
 
@@ -129,7 +129,7 @@ All endpoints except `GET /health`, `GET /health/ready` and the cron endpoints r
 - `GET /api/data/export` (private JSON export; excludes WhatsApp credentials, media download keys and original media files)
 - `POST /api/data/clear` (requires `CLEAR_LOCAL_WORKSPACE`; clears local app data but preserves the linked WhatsApp session)
 - `GET /api/operations/queue` (protected queue counts and age, PostgreSQL pool usage, process memory and connection diagnostics; shown in the dashboard System panel)
-- `GET /api/operations/queue/failed` (recent retained failed ingestion jobs)
+- `GET /api/operations/queue/failed` (recent retained failed ingestion jobs)\n- `GET /api/operations/inbound/recent?limit=30` (recent inbound processing events for the live monitor)\n- `POST /api/recovery/range` (request older history using a selected conversation and date-range anchor; WhatsApp controls what it supplies)
 - `GET /api/operations/outbound/uncertain` (outbound sends whose WhatsApp delivery result needs manual confirmation)
 - `POST /api/operations/queue/:id/retry` (retry a retained failed ingestion job)
 - `GET /api/whatsapp/status`

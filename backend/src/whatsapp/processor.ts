@@ -17,6 +17,7 @@ let workerTimer: NodeJS.Timeout | null = null;
 let workerBusy = false;
 let workerDrain: Promise<void> | null = null;
 let lastJobCleanupAt = 0;
+let lastSelfHealAt = 0;
 const pendingEnqueueWrites = new Set<Promise<void>>();
 const WORKER_CONCURRENCY = 3;
 const MAX_JOB_PAYLOAD_BYTES = 512 * 1024;
@@ -175,6 +176,30 @@ async function processMessageJob(job: { id: string; payload: string; attempts: n
 
 async function drainMessageJobs(): Promise<void> {
   if (!getSocket()) return;
+  if (Date.now() - lastSelfHealAt >= 60_000) {
+    lastSelfHealAt = Date.now();
+    try {
+      const healed = await pool.query(`
+        WITH candidates AS (
+          SELECT id FROM message_jobs
+          WHERE status='FAILED' AND self_heal_attempts < 2
+            AND updated_at < now() - interval '15 minutes'
+            AND created_at > now() - interval '48 hours'
+          ORDER BY updated_at ASC FOR UPDATE SKIP LOCKED LIMIT 8
+        )
+        UPDATE message_jobs AS job
+        SET status='PENDING', attempts=0, available_at=now(), locked_at=NULL,
+            self_heal_attempts=job.self_heal_attempts+1, updated_at=now()
+        FROM candidates WHERE job.id=candidates.id RETURNING job.id
+      `);
+      if (healed.rowCount) {
+        await pool.query(`UPDATE inbound_message_receipts SET status='QUEUED', last_error=NULL
+          WHERE message_id = ANY($1::text[]) AND status='FAILED'`,
+          [healed.rows.map((row: {id:string})=>row.id)]);
+        console.info("Self-healing requeued failed inbound messages", { count: healed.rowCount });
+      }
+    } catch (error) { console.error("Self-healing queue sweep failed", error); }
+  }
   if (Date.now() - lastJobCleanupAt > 6 * 60 * 60_000) {
     lastJobCleanupAt = Date.now();
     await pool.query(`DELETE FROM message_jobs WHERE (status = 'COMPLETED' AND updated_at < now() - interval '7 days') OR (status = 'FAILED' AND updated_at < now() - interval '30 days')`);

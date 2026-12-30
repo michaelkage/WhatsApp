@@ -42,6 +42,13 @@ export default function RecoveryCenter() {
   const [analytics, setAnalytics] = useState<{summary:Record<string,number>;repeatLoss:Array<{jid:string;name:string;unsuccessful_attempts:number;successful_attempts:number;recovered_messages:number}>}|null>(null);
   const [inboundHealth, setInboundHealth] = useState<{receipts:Record<string,number>;queue:Record<string,number>;failures:Array<{chat_jid:string;status:string;source:string;received_at:string;last_error:string}>;sync:Array<{source:string;sync_type:string;received_count:number;eligible_count:number;inserted_count:number;skipped_count:number;occurred_at:string}>;connection:Record<string,string|number|null>}|null>(null);
   const [selectedTimelineJid, setSelectedTimelineJid] = useState("");
+  const [rangeChatJid,setRangeChatJid]=useState("");
+  const [rangeFrom,setRangeFrom]=useState(()=>new Date(Date.now()-7*86400000).toISOString().slice(0,10));
+  const [rangeTo,setRangeTo]=useState(()=>new Date().toISOString().slice(0,10));
+  const [rangeRunning,setRangeRunning]=useState(false);
+  const [rangeMessage,setRangeMessage]=useState("");
+  const [liveEvents,setLiveEvents]=useState<Array<{chat_jid:string;chat_name:string;status:string;source:string;received_at:string;last_error:string|null}>>([]);
+  const [liveUpdatedAt,setLiveUpdatedAt]=useState<string|null>(null);
   const [conversationTimeline, setConversationTimeline] = useState<{chat:{name:string};days:number;daily:Array<{day:string;message_count:number}>;gaps:Array<{gap_start:string;gap_end:string;gap_seconds:number}>}|null>(null);
   const load = useCallback(async (showLoading = true) => {
     if (showLoading) setLoading(true); setError("");
@@ -74,6 +81,17 @@ export default function RecoveryCenter() {
       .catch((e) => { if (active) setError(e instanceof Error ? e.message : "Could not load conversation timeline."); });
     return () => { active = false; };
   }, [selectedTimelineJid]);
+  useEffect(() => {
+    let active=true;
+    const poll=async()=>{if(document.hidden)return;try{
+      const response=await api<{events:Array<{chat_jid:string;chat_name:string;status:string;source:string;received_at:string;last_error:string|null}>}>("/api/operations/inbound/recent?limit=30");
+      if(active){setLiveEvents(response.events);setLiveUpdatedAt(new Date().toISOString());}
+    }catch{/* next poll retries */}};
+    void poll();const timer=window.setInterval(()=>void poll(),4000);
+    const onVisible=()=>{if(!document.hidden)void poll();};
+    document.addEventListener("visibilitychange",onVisible);
+    return()=>{active=false;window.clearInterval(timer);document.removeEventListener("visibilitychange",onVisible);};
+  }, []);
   const visible = useMemo(() => items.filter((item) => item.name.toLowerCase().includes(search.toLowerCase())), [items, search]);
   const toggle = (jid: string) => setSelected((current) => current.includes(jid) ? current.filter((id) => id !== jid) : current.length < 8 ? [...current, jid] : current);
   const updateAutomaticRecovery = async (enabled: boolean) => {
@@ -175,6 +193,33 @@ export default function RecoveryCenter() {
           {conversationTimeline.gaps.length === 0 && <small>No gaps of three days or more were found in this window.</small>}
         </div>
       </>}
+    </div>
+    <div className="recovery-integrity-detail">
+      <div className="eyebrow">TARGETED HISTORY RECOVERY</div><h3>Recover a specific period</h3>
+      <p className="recovery-footnote">Dates guide the history anchor; WhatsApp decides what it can return. This is not an exact date-bounded export.</p>
+      <div className="recovery-range-controls">
+        <select aria-label="Conversation for date-range recovery" value={rangeChatJid} onChange={e=>setRangeChatJid(e.target.value)}>
+          <option value="">Choose a conversation…</option>{items.map(item=><option key={item.jid} value={item.jid}>{item.name}</option>)}
+        </select>
+        <label>From <input type="date" value={rangeFrom} max={rangeTo} onChange={e=>setRangeFrom(e.target.value)}/></label>
+        <label>To <input type="date" value={rangeTo} min={rangeFrom} max={new Date().toISOString().slice(0,10)} onChange={e=>setRangeTo(e.target.value)}/></label>
+        <button className="quiet-btn small-btn" disabled={!rangeChatJid||rangeRunning||!rangeFrom||!rangeTo||rangeFrom>=rangeTo} onClick={()=>void(async()=>{
+          setRangeRunning(true);setRangeMessage("");setError("");
+          try{const result=await api<{anchorAt:string}>("/api/recovery/range",{method:"POST",body:JSON.stringify({
+            chatJid:rangeChatJid,from:new Date(rangeFrom+"T00:00:00.000Z").toISOString(),to:new Date(rangeTo+"T23:59:59.999Z").toISOString(),count:75})});
+            setRangeMessage("Request sent. WhatsApp controls what it supplies. Anchor: "+new Date(result.anchorAt).toLocaleString());await load();
+          }catch(e){setError(e instanceof Error?e.message:"Could not start recovery.");}finally{setRangeRunning(false);}
+        })()}>{rangeRunning?<RefreshCw className="spin" size={13}/>:<History size={13}/>} Recover period</button>
+      </div>{rangeMessage&&<p className="recovery-footnote recovery-ok">{rangeMessage}</p>}
+    </div>
+    <div className="recovery-inbound-panel">
+      <div className="recovery-panel-heading"><span><Activity size={15}/> LIVE INCOMING MESSAGE STREAM</span><small>{liveUpdatedAt?"Updated "+new Date(liveUpdatedAt).toLocaleTimeString():"Connecting…"}</small></div>
+      <div className="recovery-live-list">{liveEvents.slice(0,12).map((event,index)=><div key={event.chat_jid+"-"+event.received_at+"-"+index}>
+        <span className={"recovery-live-dot "+(event.status==="HANDLED"?"handled":event.status==="FAILED"||event.status==="REJECTED"?"failed":"pending")}/>
+        <span><strong>{event.chat_name}</strong><small>{event.source} · {event.status} · {new Date(event.received_at).toLocaleTimeString()}</small></span>
+        {event.last_error&&<small>{event.last_error}</small>}
+      </div>)}{!liveEvents.length&&<p className="recovery-footnote">No incoming events recorded yet. Only events observed by this backend appear here.</p>}</div>
+      <p className="recovery-footnote">Refreshes every four seconds while visible. This is a recent-event monitor, not a guaranteed push stream.</p>
     </div>
     <div className="recovery-toolbar"><div className="search-box"><Search size={15}/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find a conversation…"/></div><button className="primary" disabled={!selected.length || running} onClick={() => void recover()}>{running ? <RefreshCw className="spin" size={14}/> : <History size={14}/>} Recover selected ({selected.length}/8)</button></div>
     {error && <div className="recovery-error" role="alert"><AlertCircle size={15}/>{error}</div>}
