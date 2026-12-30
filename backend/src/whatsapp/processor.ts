@@ -159,9 +159,9 @@ async function processMessageJob(job: { id: string; payload: string; attempts: n
     `, [job.id, terminal ? "FAILED" : "PENDING", delayMs, message.slice(0, 1000)]);
     await pool.query(`
       UPDATE inbound_message_receipts
-      SET status=$3, attempts=$4, last_error=$5
+      SET status=$2, attempts=$3, last_error=$4
       WHERE message_id=$1
-    `, [job.id, terminal ? "FAILED" : "QUEUED", terminal ? "FAILED" : "QUEUED", job.attempts, message.slice(0, 500)]).catch(() => undefined);
+    `, [job.id, terminal ? "FAILED" : "QUEUED", job.attempts, message.slice(0, 500)]).catch(() => undefined);
     console.error("Durable WhatsApp message job failed", { attempt: job.attempts, terminal, error });
   } finally {
     clearInterval(lease);
