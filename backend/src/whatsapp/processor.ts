@@ -173,6 +173,7 @@ async function drainMessageJobs(): Promise<void> {
   if (Date.now() - lastJobCleanupAt > 6 * 60 * 60_000) {
     lastJobCleanupAt = Date.now();
     await pool.query(`DELETE FROM message_jobs WHERE (status = 'COMPLETED' AND updated_at < now() - interval '7 days') OR (status = 'FAILED' AND updated_at < now() - interval '30 days')`);
+    await pool.query(`DELETE FROM inbound_message_receipts WHERE received_at < now() - interval '90 days'`);
   }
   if (workerBusy) return workerDrain ?? undefined;
   workerBusy = true;
