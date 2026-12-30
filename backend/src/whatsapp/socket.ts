@@ -209,11 +209,16 @@ async function scheduleHighPriorityGapRecovery(): Promise<void> {
   for (const chat of candidates.rows) {
     try {
       const requestId = await requestOlderHistory(chat.jid, 30);
-      await pool.query(`
+      const attempt = await pool.query<{id:number}>(`
         INSERT INTO history_recovery_attempts
           (chat_jid, status, requested_count, requested_at, request_id, baseline_message_count, baseline_latest_at, source, priority)
         VALUES ($1, 'REQUESTED', 30, now(), $2, $3, $4, 'SCHEDULED', $5)
+        RETURNING id
       `, [chat.jid, requestId, chat.message_count, chat.latest_at, Math.min(100, Math.floor(chat.largest_gap_seconds / 86400))]);
+      await pool.query(`
+        INSERT INTO history_recovery_events (chat_jid,attempt_id,event_type,source,detail)
+        VALUES ($1,$2,'REQUESTED','SCHEDULED','Automatic high-priority gap recovery requested older history.')
+      `, [chat.jid,attempt.rows[0].id]);
     } catch (error) {
       console.warn("Scheduled gap recovery skipped", {
         reason: error instanceof Error ? error.message.slice(0, 160) : "Unknown error"
@@ -250,11 +255,16 @@ async function scheduleReconnectHistoryRecovery(): Promise<void> {
   for (const chat of candidates.rows) {
     try {
       const requestId = await requestOlderHistory(chat.jid, 30);
-      await pool.query(`
+      const attempt = await pool.query<{id:number}>(`
         INSERT INTO history_recovery_attempts
           (chat_jid, status, requested_count, requested_at, request_id, baseline_message_count, baseline_latest_at, source, priority)
         VALUES ($1, 'REQUESTED', 30, now(), $2, $3, $4, 'RECONNECT', 100)
+        RETURNING id
       `, [chat.jid, requestId, chat.message_count, chat.latest_at]);
+      await pool.query(`
+        INSERT INTO history_recovery_events (chat_jid,attempt_id,event_type,source,detail)
+        VALUES ($1,$2,'REQUESTED','RECONNECT','Reconnect recovery requested history after a recorded disconnect.')
+      `, [chat.jid,attempt.rows[0].id]);
       console.info("Reconnect recovery requested", { priority: 100, requestedMessages: 30 });
     } catch (error) {
       console.warn("Reconnect recovery skipped", {
