@@ -136,7 +136,7 @@ export async function refreshIntelligence(chatJids: string[]): Promise<{ chatsPr
 
     const allowed = new Set(rows.map((row) => row.id));
     const senderByName = new Map<string, string>();
-    for (const row of rows) if (!row.fromMe) senderByName.set(row.senderName.toLowerCase().trim(), row.senderJid);
+    for (const row of rows) {\n      if (row.fromMe) { senderByName.set("you", row.senderJid); senderByName.set("me", row.senderJid); }\n      else senderByName.set(row.senderName.toLowerCase().trim(), row.senderJid);\n    }
     const generated = await generateAIText({
       instructions: `Extract durable, evidence-backed intelligence from WhatsApp messages. Return valid JSON only with this shape:
 {"memories":[{"subject":"person or project","category":"PREFERENCE|PROJECT|RELATIONSHIP|DECISION|CONTEXT|OTHER","fact":"durable fact worth remembering","confidence":1,"evidence":["exact message_id"]}],"people":[{"name":"string","personJid":"exact sender_jid or empty","topics":["..."],"responsibilities":["only explicitly accepted recurring duties"],"evidence":["exact message_id"]}],
