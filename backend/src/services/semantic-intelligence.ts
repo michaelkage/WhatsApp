@@ -308,11 +308,11 @@ export async function searchIntelligence(chatJids: string[], question: string) {
         WHERE to_tsvector('simple', title || ' ' || detail) @@ websearch_to_tsquery('simple', q.query))
     ORDER BY event_at DESC LIMIT 80
   `, [chatJids, queries]);
-  const messages = await searchArchive(chatJids, question, 80, queries);
+  const [messages, memories] = await Promise.all([\n    searchArchive(chatJids, question, 80, queries),\n    searchSavedMemories(chatJids, queries, 40)\n  ]);
   const sources: EvidenceSource[] = messages.map((message) => ({
     ref: message.id, messageId: message.id, chatJid: message.chatJid, chatName: message.chatName,
     senderName: message.fromMe ? "You" : message.senderName,
     timestamp: message.timestamp, excerpt: message.content.slice(0, 280)
   }));
-  return { events: events.rows, sources, messageCount: messages.length };
+  return { events: events.rows, memories, sources, messageCount: messages.length };
 }
