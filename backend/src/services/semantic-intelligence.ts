@@ -309,10 +309,23 @@ export async function searchIntelligence(chatJids: string[], question: string) {
     ORDER BY event_at DESC LIMIT 80
   `, [chatJids, queries]);
   const [messages, memories] = await Promise.all([\n    searchArchive(chatJids, question, 80, queries),\n    searchSavedMemories(chatJids, queries, 40)\n  ]);
-  const sources: EvidenceSource[] = messages.map((message) => ({
-    ref: message.id, messageId: message.id, chatJid: message.chatJid, chatName: message.chatName,
-    senderName: message.fromMe ? "You" : message.senderName,
-    timestamp: message.timestamp, excerpt: message.content.slice(0, 280)
-  }));
+  const memoryIds = [...new Set(memories.flatMap((memory: any) => memory.evidenceMessageIds ?? []))].slice(0, 60);
+  const evidenceRows = memoryIds.length ? await pool.query<EvidenceSource>(`
+    SELECT m.id AS ref, m.id AS "messageId", m.chat_jid AS "chatJid", c.name AS "chatName",
+      CASE WHEN m.from_me THEN 'You' ELSE m.sender_name END AS "senderName",
+      m."timestamp" AS timestamp, left(m.content, 280) AS excerpt
+    FROM messages m INNER JOIN chats c ON c.jid = m.chat_jid
+    WHERE m.chat_jid = ANY($1::text[]) AND m.id = ANY($2::text[])
+  `, [chatJids, memoryIds]) : { rows: [] as EvidenceSource[] };
+  const sourceMap = new Map<string, EvidenceSource>();
+  for (const source of [
+    ...messages.map((message) => ({
+      ref: message.id, messageId: message.id, chatJid: message.chatJid, chatName: message.chatName,
+      senderName: message.fromMe ? "You" : message.senderName,
+      timestamp: message.timestamp, excerpt: message.content.slice(0, 280)
+    })),
+    ...evidenceRows.rows
+  ]) sourceMap.set(source.messageId, source);
+  const sources = [...sourceMap.values()];
   return { events: events.rows, memories, sources, messageCount: messages.length };
 }
