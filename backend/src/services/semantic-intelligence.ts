@@ -93,25 +93,21 @@ export async function refreshIntelligence(chatJids: string[]): Promise<{ chatsPr
     const chat = chatResult.rows[0];
     if (!chat) continue;
     const scope = scopeResult.rows[0];
-    let rows: ArchiveMessage[];
-    if (scope?.last_processed_at) {
-      const result = await pool.query<ArchiveMessage>(`
-        SELECT id, chat_jid AS "chatJid", sender_jid AS "senderJid", sender_name AS "senderName",
-          content, from_me AS "fromMe", "timestamp" AS timestamp, $2::text AS "chatName"
-        FROM messages WHERE chat_jid = $1
-          AND ("timestamp", id) > ($3::timestamptz, $4::text)
-        ORDER BY "timestamp" ASC, id ASC LIMIT 180
-      `, [jid, chat.name, scope.last_processed_at, scope.last_processed_message_id ?? ""]);
-      rows = result.rows;
-    } else {
-      const result = await pool.query<ArchiveMessage>(`
-        SELECT id, chat_jid AS "chatJid", sender_jid AS "senderJid", sender_name AS "senderName",
-          content, from_me AS "fromMe", "timestamp" AS timestamp, $2::text AS "chatName"
-        FROM messages WHERE chat_jid = $1
-        ORDER BY "timestamp" DESC, id DESC LIMIT 240
-      `, [jid, chat.name]);
-      rows = result.rows.reverse();
-    }
+    const batchLimit = scope?.last_processed_at ? 180 : 240;
+    const pending = await pool.query<ArchiveMessage>(`
+      SELECT m.id, m.chat_jid AS "chatJid", m.sender_jid AS "senderJid",
+        m.sender_name AS "senderName", m.content, m.from_me AS "fromMe",
+        m."timestamp" AS timestamp, $2::text AS "chatName"
+      FROM messages m
+      WHERE m.chat_jid = $1
+        AND NOT EXISTS (
+          SELECT 1 FROM intelligence_processed_messages p
+          WHERE p.chat_jid = m.chat_jid AND p.message_id = m.id
+        )
+      ORDER BY m."timestamp" ASC, m.id ASC
+      LIMIT $3
+    `, [jid, chat.name, batchLimit]);
+    const rows = pending.rows;
     if (!rows.length) {
       await pool.query(`
         INSERT INTO intelligence_scopes(chat_jid, enabled, last_refreshed_at, last_error, updated_at)
@@ -239,10 +235,16 @@ Rules: Only include facts supported by the messages. A casual suggestion is not 
 
     const last = rows[rows.length - 1]!;
     await pool.query(`
+      INSERT INTO intelligence_processed_messages(chat_jid, message_id)
+      SELECT $1, unnest($2::text[]) ON CONFLICT(chat_jid, message_id) DO NOTHING
+    `, [jid, rows.map((row) => row.id)]);
+    await pool.query(`
       INSERT INTO intelligence_scopes(chat_jid, enabled, last_processed_at, last_processed_message_id, last_refreshed_at, last_error, updated_at)
       VALUES ($1,true,$2,$3,now(),null,now())
-      ON CONFLICT(chat_jid) DO UPDATE SET enabled=true, last_processed_at=EXCLUDED.last_processed_at,
-        last_processed_message_id=EXCLUDED.last_processed_message_id, last_refreshed_at=now(), last_error=null, updated_at=now()
+      ON CONFLICT(chat_jid) DO UPDATE SET enabled=true,
+        last_processed_at=greatest(coalesce(intelligence_scopes.last_processed_at, EXCLUDED.last_processed_at), EXCLUDED.last_processed_at),
+        last_processed_message_id=CASE WHEN intelligence_scopes.last_processed_at IS NULL OR EXCLUDED.last_processed_at >= intelligence_scopes.last_processed_at THEN EXCLUDED.last_processed_message_id ELSE intelligence_scopes.last_processed_message_id END,
+        last_refreshed_at=now(), last_error=null, updated_at=now()
     `, [jid, last.timestamp, last.id]);
     chatsProcessed++;
     messagesProcessed += rows.length;
