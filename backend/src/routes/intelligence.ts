@@ -6,6 +6,7 @@ import { db, pool } from "../db/index.js";
 import { accountSettings, aiActivity, aiOutputs, automationRuleRuns, automationRules, chats, dailyDigests, messageJobs, messages, messageReactions, outboundMessages, scheduledMessages, statusWatchers } from "../db/schema.js";
 import { draftReply, draftReplyDetailed } from "../ai/drafter.js";
 import { generateAIText } from "../ai/runner.js";
+import { refreshIntelligence } from "../services/semantic-intelligence.js";
 import { summarizeEligibleGroups, summarizeChat } from "../ai/summarizer.js";
 import { areReadReceiptsEnabled, clearStatusWatcherContacts, getGroupSendPermission, getSocket, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, setReadReceiptsEnabled, setStatusWatcherContact, setStatusWatcherEnabled, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
@@ -324,6 +325,13 @@ export async function registerIntelligenceRoutes(app: FastifyInstance): Promise<
     const secret = request.headers["x-cron-secret"];
     if (typeof secret !== "string" || !safeEqual(secret, process.env.CRON_SECRET ?? "")) return reply.code(401).send({ error: "Unauthorized" });
     const [summaries, pruned] = await Promise.all([summarizeEligibleGroups(), pruneOldMessages()]);
-    return { success: true, summaries, pruned };
+    let intelligence: Awaited<ReturnType<typeof refreshIntelligence>> | null = null;
+    try {
+      const due = await pool.query<{ chat_jid: string }>("SELECT chat_jid FROM intelligence_scopes WHERE enabled = true AND (last_refreshed_at IS NULL OR last_refreshed_at < now() - interval '24 hours') ORDER BY last_refreshed_at ASC NULLS FIRST LIMIT 4");
+      if (due.rows.length) intelligence = await refreshIntelligence(due.rows.map((row) => row.chat_jid));
+    } catch (error) {
+      request.log.warn({ err: error }, "Scheduled memory refresh will retry on the next daily run");
+    }
+    return { success: true, summaries, pruned, intelligence };
   });
 }
