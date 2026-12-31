@@ -1414,3 +1414,5 @@ html[data-theme="light"] .chat-composer textarea { background:#f7faf7!important;
 .commitment-status.completed{color:#80d6a1}
 .commitment-status.cancelled{color:var(--muted,#83968a)}
 @media(max-width:560px){.memory-workspace-heading{align-items:flex-start;flex-direction:column}.memory-workspace-heading>.quiet-btn{align-self:flex-end}.memory-tabs button{padding:9px 7px}}
+
+.memory-commitment-action{justify-self:start;min-height:28px;padding:5px 9px;font-size:10px}
