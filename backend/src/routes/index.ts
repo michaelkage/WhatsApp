@@ -7,6 +7,7 @@ import { registerConnectionRoutes } from "./connection.js";
 import { registerConversationRoutes } from "./conversations.js";
 import { registerAutomationRoutes } from "./automation.js";
 import { registerIntelligenceRoutes } from "./intelligence.js";
+import { registerMemoryRoutes } from "./memory.js";
 
 export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.get("/health/live", async () => ({ status: "alive" }));
@@ -33,4 +34,5 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   await registerConversationRoutes(app);
   await registerAutomationRoutes(app);
   await registerIntelligenceRoutes(app);
+  await registerMemoryRoutes(app);
 }
