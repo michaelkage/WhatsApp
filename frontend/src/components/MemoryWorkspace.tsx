@@ -1,0 +1,161 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Activity, Brain, CalendarClock, CheckCircle2, Clock3, LoaderCircle, RefreshCw, Search, Users } from "lucide-react";
+import { api } from "../lib/api";
+
+type Source = { ref: string; messageId: string; chatJid: string; chatName: string; senderName: string; timestamp: string; excerpt: string };
+type Memory = { id: number; chatJid: string; subject: string; category: string; fact: string; confidence: number; evidenceMessageIds: string[]; lastObservedAt: string | null };
+type Person = { id: number; chat_jid: string; person_name: string; recurring_topics: string[]; responsibilities: string[]; evidence_message_ids: string[] };
+type Commitment = { id: number; chatJid: string; ownerName: string | null; description: string; dueAt: string | null; status: string; evidenceMessageIds: string[]; completionEvidenceIds: string[]; updatedAt: string };
+type TimelineEvent = { id: number; chatJid: string; eventAt: string; eventType: string; title: string; detail: string; participants: string[]; importance: number; evidenceMessageIds: string[] };
+type Overview = { memories: Memory[]; people: Person[]; commitments: Commitment[]; events: TimelineEvent[]; sources: Source[] };
+type SearchResult = { events: TimelineEvent[]; sources: Source[]; messageCount: number };
+type Props = { chatJids: string[]; onOpenSource?: (source: Source) => void };
+
+const sections = [
+  { id: "memory", label: "Memory", icon: Brain },
+  { id: "people", label: "People", icon: Users },
+  { id: "commitments", label: "Commitments", icon: CheckCircle2 },
+  { id: "timeline", label: "Timeline", icon: CalendarClock }
+] as const;
+
+export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
+  const [section, setSection] = useState<(typeof sections)[number]["id"]>("memory");
+  const [overview, setOverview] = useState<Overview>({ memories: [], people: [], commitments: [], events: [], sources: [] });
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [searchResult, setSearchResult] = useState<SearchResult | null>(null);
+  const scopeKey = useMemo(() => [...new Set(chatJids)].sort().join("|"), [chatJids]);
+
+  const loadOverview = useCallback(async () => {
+    if (!chatJids.length) return;
+    setLoading(true);
+    setError("");
+    try {
+      const data = await api<Overview>("/api/intelligence/overview", {
+        method: "POST", body: JSON.stringify({ chatJids })
+      });
+      setOverview(data);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load saved intelligence.");
+    } finally {
+      setLoading(false);
+    }
+  }, [scopeKey]);
+
+  useEffect(() => { void loadOverview(); }, [loadOverview]);
+
+  const refresh = async () => {
+    if (refreshing || !chatJids.length) return;
+    setRefreshing(true);
+    setError("");
+    try {
+      await api("/api/intelligence/refresh", { method: "POST", body: JSON.stringify({ chatJids }) });
+      await loadOverview();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update saved memory.");
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const search = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!query.trim() || searching) return;
+    setSearching(true);
+    setError("");
+    try {
+      const data = await api<SearchResult>("/api/intelligence/search", {
+        method: "POST", body: JSON.stringify({ chatJids, question: query.trim() })
+      });
+      setSearchResult(data);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Memory search failed.");
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const sourceButtons = (ids: string[]) => {
+    const sources = overview.sources.filter((source) => ids.includes(source.messageId));
+    return sources.length > 0 && <div className="memory-evidence">
+      {sources.map((source) => <button type="button" key={source.messageId} onClick={() => onOpenSource?.(source)}>
+        <span>{source.chatName} · {source.senderName} · {new Date(source.timestamp).toLocaleDateString()}</span>
+        <small>{source.excerpt}</small>
+      </button>)}
+    </div>;
+  };
+
+  const counts = [
+    overview.memories.length + " memories",
+    overview.people.length + " people",
+    overview.commitments.filter((item) => item.status === "OPEN" || item.status === "OVERDUE").length + " open commitments",
+    overview.events.length + " events"
+  ];
+
+  return <section className="memory-workspace">
+    <div className="memory-workspace-heading">
+      <div><span className="eyebrow">LONG-TERM CONVERSATION MEMORY</span><h4>What the archive remembers</h4>
+        <p>Facts, people, promises and important events — each linked to the messages that support it.</p></div>
+      <button type="button" className="quiet-btn small-btn" onClick={() => void refresh()} disabled={refreshing || loading}>
+        {refreshing ? <LoaderCircle className="spin" size={14}/> : <RefreshCw size={14}/>} {refreshing ? "Updating…" : "Update memory"}
+      </button>
+    </div>
+    <div className="memory-counts">{counts.map((count) => <span key={count}>{count}</span>)}</div>
+    <form className="memory-search" onSubmit={(event) => void search(event)}>
+      <Search size={15}/>
+      <input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={1200} placeholder="Search by meaning: what did we decide about the trip?"/>
+      <button type="submit" disabled={!query.trim() || searching}>{searching ? <LoaderCircle className="spin" size={14}/> : "Search"}</button>
+    </form>
+    {searchResult && <div className="memory-search-results">
+      <div className="memory-section-title"><strong>Search results</strong><button type="button" onClick={() => setSearchResult(null)}>Clear</button></div>
+      <p>{searchResult.messageCount} relevant saved messages · {searchResult.events.length} timeline events</p>
+      {searchResult.events.map((event) => <article key={"search-event-" + event.id}><strong>{event.title}</strong><small>{event.eventType} · {new Date(event.eventAt).toLocaleString()}</small><p>{event.detail}</p>{sourceButtons(event.evidenceMessageIds)}</article>)}
+      <div className="memory-evidence">{searchResult.sources.map((source) => <button type="button" key={source.messageId} onClick={() => onOpenSource?.(source)}>
+        <span>{source.chatName} · {source.senderName} · {new Date(source.timestamp).toLocaleString()}</span><small>{source.excerpt}</small>
+      </button>)}</div>
+    </div>}
+    <nav className="memory-tabs" aria-label="Intelligence sections">
+      {sections.map(({ id, label, icon: Icon }) => <button key={id} type="button" className={section === id ? "active" : ""} onClick={() => setSection(id)}><Icon size={14}/>{label}</button>)}
+    </nav>
+    {error && <p className="chat-ask-error" role="alert">{error}</p>}
+    {loading && <p className="memory-loading"><LoaderCircle className="spin" size={15}/> Loading saved intelligence…</p>}
+    {!loading && section === "memory" && <div className="memory-record-list">
+      {overview.memories.map((item) => <article key={item.id}>
+        <span className="memory-category">{item.category} · CONFIDENCE {item.confidence}/5</span><strong>{item.subject}</strong><p>{item.fact}</p>
+        {sourceButtons(item.evidenceMessageIds)}
+      </article>)}
+      {!overview.memories.length && <p className="memory-empty">No saved facts yet. Update memory to analyse this conversation history.</p>}
+    </div>}
+    {!loading && section === "people" && <div className="memory-record-list">
+      {overview.people.map((person) => <article key={person.id}>
+        <strong>{person.person_name}</strong>
+        {person.recurring_topics?.length > 0 && <p>Regular topics: {person.recurring_topics.join(" · ")}</p>}
+        {person.responsibilities?.map((responsibility) => <p key={responsibility}>Handles: {responsibility}</p>)}
+        {sourceButtons(person.evidence_message_ids ?? [])}
+      </article>)}
+      {!overview.people.length && <p className="memory-empty">No evidence-backed people profiles yet.</p>}
+    </div>}
+    {!loading && section === "commitments" && <div className="memory-record-list">
+      {overview.commitments.map((item) => <article key={item.id}>
+        <span className={"commitment-status " + item.status.toLowerCase()}>{item.status}</span>
+        <strong>{item.ownerName ?? "Owner not established"}</strong><p>{item.description}</p>
+        {item.dueAt && <small>Due {new Date(item.dueAt).toLocaleString()}</small>}
+        {sourceButtons([...item.evidenceMessageIds, ...item.completionEvidenceIds])}
+      </article>)}
+      {!overview.commitments.length && <p className="memory-empty">No commitments have been extracted from these chats yet.</p>}
+    </div>}
+    {!loading && section === "timeline" && <div className="memory-timeline">
+      {overview.events.map((event) => <article key={event.id}>
+        <span className="memory-category">{event.eventType} · IMPORTANCE {event.importance}/5</span>
+        <time>{new Date(event.eventAt).toLocaleString()}</time><strong>{event.title}</strong><p>{event.detail}</p>
+        {event.participants.length > 0 && <small>People: {event.participants.join(", ")}</small>}
+        {sourceButtons(event.evidenceMessageIds)}
+      </article>)}
+      {!overview.events.length && <p className="memory-empty">No important events found yet. Update memory to build the timeline.</p>}
+    </div>}
+    <div className="memory-footnote"><Clock3 size={13}/> Memory updates incrementally when requested and during the daily background refresh. Only selected chats are included.</div>
+  </section>;
+}
