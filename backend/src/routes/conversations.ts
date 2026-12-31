@@ -6,7 +6,7 @@ import { db, pool } from "../db/index.js";
 import { accountSettings, aiActivity, aiOutputs, automationRuleRuns, automationRules, chats, dailyDigests, messageJobs, messages, messageReactions, outboundMessages, scheduledMessages, statusWatchers } from "../db/schema.js";
 import { draftReply, draftReplyDetailed } from "../ai/drafter.js";
 import { generateAIText } from "../ai/runner.js";
-import { searchArchive } from "../services/semantic-intelligence.js";
+import { expandSemanticQueries, searchArchive, searchSavedMemories } from "../services/semantic-intelligence.js";
 import { summarizeEligibleGroups, summarizeChat } from "../ai/summarizer.js";
 import { areReadReceiptsEnabled, clearStatusWatcherContacts, getGroupSendPermission, getSocket, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, setReadReceiptsEnabled, setStatusWatcherContact, setStatusWatcherEnabled, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
@@ -30,8 +30,24 @@ type EvidenceMessage = {
 
 /** Search matching messages across the full saved archive, plus recent context per selected chat. */
 async function retrieveConversationEvidence(chatJids: string[], question: string): Promise<EvidenceMessage[]> {
-  const rows = await searchArchive(chatJids, question, 140);
-  return rows.map((row) => ({ ...row, relevance: row.relevance ?? 0 }));
+  const queries = await expandSemanticQueries(question);
+  const [rows, memories] = await Promise.all([
+    searchArchive(chatJids, question, 140, queries),
+    searchSavedMemories(chatJids, queries, 24)
+  ]);
+  const memoryMessageIds = [...new Set(memories.flatMap((memory: any) => memory.evidenceMessageIds ?? []))].slice(0, 80);
+  const memoryEvidence = memoryMessageIds.length ? await pool.query<EvidenceMessage>(`
+    SELECT m.id, m.chat_jid AS "chatJid", c.name AS "chatName", m.sender_name AS "senderName",
+      m.content, m.from_me AS "fromMe", m."timestamp" AS timestamp, 12 AS relevance
+    FROM messages m INNER JOIN chats c ON c.jid = m.chat_jid
+    WHERE m.chat_jid = ANY($1::text[]) AND m.id = ANY($2::text[])
+  `, [chatJids, memoryMessageIds]) : { rows: [] as EvidenceMessage[] };
+  const unique = new Map<string, EvidenceMessage>();
+  for (const row of [...rows, ...memoryEvidence.rows]) unique.set(row.id, { ...row, relevance: row.relevance ?? 0 });
+  return [...unique.values()]
+    .sort((a, b) => b.relevance - a.relevance || b.timestamp.getTime() - a.timestamp.getTime())
+    .slice(0, 160)
+    .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
 }
 
 function evidenceTranscript(rows: EvidenceMessage[]): string {
