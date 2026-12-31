@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Activity, Brain, CalendarClock, CheckCircle2, Clock3, LoaderCircle, RefreshCw, Search, Users } from "lucide-react";
+import { Brain, CalendarClock, CheckCircle2, Clock3, LoaderCircle, RefreshCw, Search, Users } from "lucide-react";
 import { api } from "../lib/api";
 
 type Source = { ref: string; messageId: string; chatJid: string; chatName: string; senderName: string; timestamp: string; excerpt: string };
@@ -26,7 +26,7 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
-  const [searchResult, setSearchResult] = useState<SearchResult | null>(null);
+  const [searchResult, setSearchResult] = useState<SearchResult | null>(null);\n  const [updatingCommitmentId, setUpdatingCommitmentId] = useState<number | null>(null);
   const scopeKey = useMemo(() => [...new Set(chatJids)].sort().join("|"), [chatJids]);
 
   const loadOverview = useCallback(async () => {
@@ -58,6 +58,25 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
       setError(cause instanceof Error ? cause.message : "Could not update saved memory.");
     } finally {
       setRefreshing(false);
+    }
+  };
+
+  const updateCommitment = async (item: Commitment, status: "OPEN" | "COMPLETED") => {
+    if (updatingCommitmentId !== null) return;
+    setUpdatingCommitmentId(item.id);
+    setError("");
+    try {
+      await api("/api/intelligence/commitments/" + item.id + "/status", {
+        method: "POST", body: JSON.stringify({ chatJids, status })
+      });
+      setOverview((current) => ({
+        ...current,
+        commitments: current.commitments.map((entry) => entry.id === item.id ? { ...entry, status } : entry)
+      }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update this commitment.");
+    } finally {
+      setUpdatingCommitmentId(null);
     }
   };
 
@@ -143,6 +162,11 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
         <span className={"commitment-status " + item.status.toLowerCase()}>{item.status}</span>
         <strong>{item.ownerName ?? "Owner not established"}</strong><p>{item.description}</p>
         {item.dueAt && <small>Due {new Date(item.dueAt).toLocaleString()}</small>}
+        <button type="button" className="quiet-btn small-btn memory-commitment-action"
+          onClick={() => void updateCommitment(item, item.status === "COMPLETED" ? "OPEN" : "COMPLETED")}
+          disabled={updatingCommitmentId !== null}>
+          {updatingCommitmentId === item.id ? <LoaderCircle className="spin" size={13}/> : item.status === "COMPLETED" ? "Reopen" : "Mark completed"}
+        </button>
         {sourceButtons([...item.evidenceMessageIds, ...item.completionEvidenceIds])}
       </article>)}
       {!overview.commitments.length && <p className="memory-empty">No commitments have been extracted from these chats yet.</p>}
