@@ -133,6 +133,7 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
       <div className="memory-section-title"><strong>Search results</strong><button type="button" onClick={() => setSearchResult(null)}>Clear</button></div>
       <p>{searchResult.messageCount} relevant saved messages · {searchResult.events.length} timeline events</p>
       {searchResult.events.map((event) => <article key={"search-event-" + event.id}><strong>{event.title}</strong><small>{event.eventType} · {new Date(event.eventAt).toLocaleString()}</small><p>{event.detail}</p>{sourceButtons(event.evidenceMessageIds, searchResult.sources)}</article>)}
+      {searchResult.memories.map((item) => <article key={"search-memory-" + item.id}><span className="memory-category">{item.category} · {item.confidence}/5</span><strong>{item.subject}</strong><p>{item.fact}</p>{sourceButtons(item.evidenceMessageIds, searchResult.sources)}</article>)}
       <div className="memory-evidence">{searchResult.sources.map((source) => <button type="button" key={source.messageId} onClick={() => onOpenSource?.(source)}>
         <span>{source.chatName} · {source.senderName} · {new Date(source.timestamp).toLocaleString()}</span><small>{source.excerpt}</small>
       </button>)}</div>
