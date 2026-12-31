@@ -44,6 +44,22 @@ export async function expandSemanticQueries(question: string): Promise<string[]>
   }
 }
 
+export async function searchSavedMemories(chatJids: string[], expandedQueries: string[], limit = 24) {
+  const result = await pool.query(`
+    SELECT id, chat_jid AS "chatJid", subject, category, fact, confidence,
+      evidence_message_ids AS "evidenceMessageIds",
+      coalesce(max(ts_rank_cd(to_tsvector('simple', subject || ' ' || fact), websearch_to_tsquery('simple', q.query), 32)), 0)::real AS relevance
+    FROM conversation_memories
+    CROSS JOIN LATERAL unnest($2::text[]) AS q(query)
+    WHERE chat_jid = ANY($1::text[])
+      AND to_tsvector('simple', subject || ' ' || fact) @@ websearch_to_tsquery('simple', q.query)
+    GROUP BY id
+    ORDER BY relevance DESC, updated_at DESC
+    LIMIT $3
+  `, [chatJids, expandedQueries, Math.max(1, Math.min(limit, 40))]);
+  return result.rows;
+}
+
 export async function searchArchive(chatJids: string[], question: string, limit = 140): Promise<ArchiveMessage[]> {
   const queries = await expandSemanticQueries(question);
   const result = await pool.query<ArchiveMessage>(`
