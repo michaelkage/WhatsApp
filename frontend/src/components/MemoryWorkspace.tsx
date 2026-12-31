@@ -26,7 +26,8 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
-  const [searchResult, setSearchResult] = useState<SearchResult | null>(null);\n  const [updatingCommitmentId, setUpdatingCommitmentId] = useState<number | null>(null);
+  const [searchResult, setSearchResult] = useState<SearchResult | null>(null);
+  const [updatingCommitmentId, setUpdatingCommitmentId] = useState<number | null>(null);
   const scopeKey = useMemo(() => [...new Set(chatJids)].sort().join("|"), [chatJids]);
 
   const loadOverview = useCallback(async () => {
