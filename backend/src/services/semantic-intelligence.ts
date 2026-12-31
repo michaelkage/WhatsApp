@@ -205,7 +205,8 @@ Rules: Only include facts supported by the messages. A casual suggestion is not 
           owner_jid = coalesce(EXCLUDED.owner_jid, tracked_commitments.owner_jid),
           owner_name = coalesce(EXCLUDED.owner_name, tracked_commitments.owner_name),
           due_at = coalesce(EXCLUDED.due_at, tracked_commitments.due_at),
-          status = CASE WHEN EXCLUDED.status = 'COMPLETED' THEN 'COMPLETED' WHEN tracked_commitments.status = 'COMPLETED' THEN 'COMPLETED' ELSE EXCLUDED.status END,
+          status = CASE WHEN tracked_commitments.status_source = 'USER' THEN tracked_commitments.status WHEN EXCLUDED.status = 'COMPLETED' THEN 'COMPLETED' ELSE EXCLUDED.status END,
+          status_source = CASE WHEN tracked_commitments.status_source = 'USER' THEN 'USER' ELSE 'AI' END,
           evidence_message_ids = ARRAY(SELECT DISTINCT unnest(array_cat(tracked_commitments.evidence_message_ids, EXCLUDED.evidence_message_ids))),
           completion_evidence_ids = ARRAY(SELECT DISTINCT unnest(array_cat(tracked_commitments.completion_evidence_ids, EXCLUDED.completion_evidence_ids))),
           updated_at = now()
@@ -254,7 +255,7 @@ export async function getIntelligenceOverview(chatJids: string[]) {
     pool.query(`SELECT id, chat_jid AS "chatJid", subject, category, fact, confidence, evidence_message_ids AS "evidenceMessageIds", last_observed_at AS "lastObservedAt" FROM conversation_memories WHERE chat_jid = ANY($1::text[]) ORDER BY updated_at DESC LIMIT 160`, [chatJids]),
     pool.query(`SELECT * FROM people_profiles WHERE chat_jid = ANY($1::text[]) ORDER BY updated_at DESC LIMIT 100`, [chatJids]),
     pool.query(`SELECT id, chat_jid AS "chatJid", owner_name AS "ownerName", description, due_at AS "dueAt",
-      CASE WHEN status='OPEN' AND due_at < now() THEN 'OVERDUE' ELSE status END AS status,
+      CASE WHEN status='OPEN' AND due_at < now() THEN 'OVERDUE' ELSE status END AS status, status_source AS "statusSource",
       evidence_message_ids AS "evidenceMessageIds", completion_evidence_ids AS "completionEvidenceIds", updated_at AS "updatedAt"
       FROM tracked_commitments WHERE chat_jid = ANY($1::text[])
       ORDER BY CASE WHEN status='OPEN' AND due_at < now() THEN 0 WHEN status='OPEN' THEN 1 ELSE 2 END, due_at ASC NULLS LAST, updated_at DESC LIMIT 120`, [chatJids]),
