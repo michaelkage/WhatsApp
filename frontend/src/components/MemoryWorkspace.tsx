@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 
 type Source = { ref: string; messageId: string; chatJid: string; chatName: string; senderName: string; timestamp: string; excerpt: string };
 type Memory = { id: number; chatJid: string; subject: string; category: string; fact: string; confidence: number; evidenceMessageIds: string[]; lastObservedAt: string | null };
-type Person = { id: number; chat_jid: string; person_name: string; recurring_topics: string[]; responsibilities: string[]; evidence_message_ids: string[] };
+type Person = { id: number; chat_jid: string; person_jid: string | null; person_name: string; recurring_topics: string[]; responsibilities: string[]; evidence_message_ids: string[] };
 type Commitment = { id: number; chatJid: string; ownerName: string | null; description: string; dueAt: string | null; status: string; evidenceMessageIds: string[]; completionEvidenceIds: string[]; updatedAt: string };
 type TimelineEvent = { id: number; chatJid: string; eventAt: string; eventType: string; title: string; detail: string; participants: string[]; importance: number; evidenceMessageIds: string[] };
 type Overview = { memories: Memory[]; people: Person[]; commitments: Commitment[]; events: TimelineEvent[]; sources: Source[] };
@@ -108,6 +108,27 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
     </div>;
   };
 
+  const groupedPeople = useMemo(() => {
+    const grouped = new Map<string, Person>();
+    for (const person of overview.people) {
+      const key = person.person_jid ? "jid:" + person.person_jid : "chat:" + person.chat_jid + ":" + person.id;
+      const existing = grouped.get(key);
+      if (!existing) {
+        grouped.set(key, {
+          ...person,
+          recurring_topics: [...(person.recurring_topics ?? [])],
+          responsibilities: [...(person.responsibilities ?? [])],
+          evidence_message_ids: [...(person.evidence_message_ids ?? [])]
+        });
+        continue;
+      }
+      existing.recurring_topics = [...new Set([...existing.recurring_topics, ...(person.recurring_topics ?? [])])];
+      existing.responsibilities = [...new Set([...existing.responsibilities, ...(person.responsibilities ?? [])])];
+      existing.evidence_message_ids = [...new Set([...existing.evidence_message_ids, ...(person.evidence_message_ids ?? [])])];
+    }
+    return [...grouped.values()];
+  }, [overview.people]);
+
   const counts = [
     overview.memories.length + " memories",
     overview.people.length + " people",
@@ -151,7 +172,7 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
       {!overview.memories.length && <p className="memory-empty">No saved facts yet. Update memory to analyse this conversation history.</p>}
     </div>}
     {!loading && section === "people" && <div className="memory-record-list">
-      {overview.people.map((person) => <article key={person.id}>
+      {groupedPeople.map((person) => <article key={person.person_jid ?? person.chat_jid + ":" + person.id}>
         <strong>{person.person_name}</strong>
         {person.recurring_topics?.length > 0 && <p>Regular topics: {person.recurring_topics.join(" · ")}</p>}
         {person.responsibilities?.map((responsibility) => <p key={responsibility}>Handles: {responsibility}</p>)}
