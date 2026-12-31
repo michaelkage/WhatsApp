@@ -98,8 +98,8 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
     }
   };
 
-  const sourceButtons = (ids: string[]) => {
-    const sources = overview.sources.filter((source) => ids.includes(source.messageId));
+  const sourceButtons = (ids: string[], sourcePool: Source[] = overview.sources) => {
+    const sources = sourcePool.filter((source) => ids.includes(source.messageId));
     return sources.length > 0 && <div className="memory-evidence">
       {sources.map((source) => <button type="button" key={source.messageId} onClick={() => onOpenSource?.(source)}>
         <span>{source.chatName} · {source.senderName} · {new Date(source.timestamp).toLocaleDateString()}</span>
