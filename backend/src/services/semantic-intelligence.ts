@@ -292,7 +292,7 @@ export async function searchIntelligence(chatJids: string[], question: string) {
         WHERE to_tsvector('simple', title || ' ' || detail) @@ websearch_to_tsquery('simple', q.query))
     ORDER BY event_at DESC LIMIT 80
   `, [chatJids, queries]);
-  const messages = await searchArchive(chatJids, question, 80);
+  const messages = await searchArchive(chatJids, question, 80, queries);
   const sources: EvidenceSource[] = messages.map((message) => ({
     ref: message.id, messageId: message.id, chatJid: message.chatJid, chatName: message.chatName,
     senderName: message.fromMe ? "You" : message.senderName,
