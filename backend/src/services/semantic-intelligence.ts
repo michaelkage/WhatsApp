@@ -60,7 +60,7 @@ export async function searchSavedMemories(chatJids: string[], expandedQueries: s
   return result.rows;
 }
 
-export async function searchArchive(chatJids: string[], question: string, limit = 140): Promise<ArchiveMessage[]> {
+export async function searchArchive(chatJids: string[], question: string, limit = 140, expandedQueries?: string[]): Promise<ArchiveMessage[]> {
   const queries = await expandSemanticQueries(question);
   const result = await pool.query<ArchiveMessage>(`
     SELECT m.id, m.chat_jid AS "chatJid", c.name AS "chatName",
