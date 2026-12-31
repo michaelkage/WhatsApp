@@ -8,7 +8,7 @@ type Person = { id: number; chat_jid: string; person_name: string; recurring_top
 type Commitment = { id: number; chatJid: string; ownerName: string | null; description: string; dueAt: string | null; status: string; evidenceMessageIds: string[]; completionEvidenceIds: string[]; updatedAt: string };
 type TimelineEvent = { id: number; chatJid: string; eventAt: string; eventType: string; title: string; detail: string; participants: string[]; importance: number; evidenceMessageIds: string[] };
 type Overview = { memories: Memory[]; people: Person[]; commitments: Commitment[]; events: TimelineEvent[]; sources: Source[] };
-type SearchResult = { events: TimelineEvent[]; sources: Source[]; messageCount: number };
+type SearchResult = { events: TimelineEvent[]; memories: Memory[]; sources: Source[]; messageCount: number };
 type Props = { chatJids: string[]; onOpenSource?: (source: Source) => void };
 
 const sections = [
