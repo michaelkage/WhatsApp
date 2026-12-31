@@ -136,7 +136,10 @@ export async function refreshIntelligence(chatJids: string[]): Promise<{ chatsPr
 
     const allowed = new Set(rows.map((row) => row.id));
     const senderByName = new Map<string, string>();
-    for (const row of rows) {\n      if (row.fromMe) { senderByName.set("you", row.senderJid); senderByName.set("me", row.senderJid); }\n      else senderByName.set(row.senderName.toLowerCase().trim(), row.senderJid);\n    }
+    for (const row of rows) {
+      if (row.fromMe) { senderByName.set("you", row.senderJid); senderByName.set("me", row.senderJid); }
+      else senderByName.set(row.senderName.toLowerCase().trim(), row.senderJid);
+    }
     const generated = await generateAIText({
       instructions: `Extract durable, evidence-backed intelligence from WhatsApp messages. Return valid JSON only with this shape:
 {"memories":[{"subject":"person or project","category":"PREFERENCE|PROJECT|RELATIONSHIP|DECISION|CONTEXT|OTHER","fact":"durable fact worth remembering","confidence":1,"evidence":["exact message_id"]}],"people":[{"name":"string","personJid":"exact sender_jid or empty","topics":["..."],"responsibilities":["only explicitly accepted recurring duties"],"evidence":["exact message_id"]}],
@@ -308,7 +311,10 @@ export async function searchIntelligence(chatJids: string[], question: string) {
         WHERE to_tsvector('simple', title || ' ' || detail) @@ websearch_to_tsquery('simple', q.query))
     ORDER BY event_at DESC LIMIT 80
   `, [chatJids, queries]);
-  const [messages, memories] = await Promise.all([\n    searchArchive(chatJids, question, 80, queries),\n    searchSavedMemories(chatJids, queries, 40)\n  ]);
+  const [messages, memories] = await Promise.all([
+    searchArchive(chatJids, question, 80, queries),
+    searchSavedMemories(chatJids, queries, 40)
+  ]);
   const memoryIds = [...new Set(memories.flatMap((memory: any) => memory.evidenceMessageIds ?? []))].slice(0, 60);
   const evidenceRows = memoryIds.length ? await pool.query<EvidenceSource>(`
     SELECT m.id AS ref, m.id AS "messageId", m.chat_jid AS "chatJid", c.name AS "chatName",
