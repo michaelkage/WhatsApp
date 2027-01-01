@@ -80,8 +80,10 @@ export async function runIntelligenceMaintenance(): Promise<{ notifications: num
 
   if (prefs.proactive_enabled) {
     const due = await pool.query<{ id: number; chat_jid: string; description: string; due_at: Date; owner_name: string | null; status: string }>(`
-      SELECT id,chat_jid,description,due_at,owner_name,status FROM tracked_commitments
-      WHERE status='OPEN' AND due_at IS NOT NULL AND due_at <= now() + ($1::int * interval '1 day')
+      SELECT t.id,t.chat_jid,t.description,t.due_at,t.owner_name,t.status
+      FROM tracked_commitments t
+      INNER JOIN intelligence_scopes scope ON scope.chat_jid=t.chat_jid AND scope.enabled=true
+      WHERE t.status='OPEN' AND t.due_at IS NOT NULL AND t.due_at <= now() + ($1::int * interval '1 day')
       ORDER BY due_at ASC LIMIT 100
     `, [prefs.due_soon_days]);
     for (const item of due.rows) {
@@ -101,8 +103,9 @@ export async function runIntelligenceMaintenance(): Promise<{ notifications: num
     const developments = await pool.query<{ id: number; chat_jid: string; title: string; detail: string; evidence_message_ids: string[]; event_at: Date }>(`
       SELECT e.id,e.chat_jid,e.title,e.detail,e.evidence_message_ids,e.event_at
       FROM conversation_timeline e
+      INNER JOIN intelligence_scopes scope ON scope.chat_jid=e.chat_jid AND scope.enabled=true
       WHERE e.importance >= 4 AND e.event_at >= now()-interval '36 hours'
-        AND NOT EXISTS (SELECT 1 FROM chats c WHERE c.jid=e.chat_jid AND c.is_muted=true)
+        AND NOT EXISTS (SELECT 1 FROM chats c WHERE c.jid=e.chat_jid AND (c.is_muted=true OR c.is_archived=true))
       ORDER BY e.importance DESC,e.event_at DESC LIMIT 60
     `);
     for (const event of developments.rows) {
