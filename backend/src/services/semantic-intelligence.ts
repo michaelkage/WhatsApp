@@ -174,6 +174,7 @@ Rules: Only include facts supported by the messages. A casual suggestion is not 
           evidence_message_ids = ARRAY(SELECT DISTINCT unnest(array_cat(conversation_memories.evidence_message_ids, EXCLUDED.evidence_message_ids))),
           first_observed_at = least(conversation_memories.first_observed_at, EXCLUDED.first_observed_at),
           last_observed_at = greatest(conversation_memories.last_observed_at, EXCLUDED.last_observed_at),
+          last_confirmed_at = now(), confidence_updated_at = now(),
           updated_at = now()
       `, [jid, fingerprint, subject, category, fact, confidence, evidence]);
     }
