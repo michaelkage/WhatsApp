@@ -112,6 +112,14 @@ export async function registerMemoryRoutes(app: FastifyInstance): Promise<void> 
     return getNotifications(limit);
   });
 
+  app.post("/api/intelligence/notifications/selected", async (request, reply) => {
+    const parsed=selectedChats.safeParse(request.body);
+    if(!parsed.success)return reply.code(400).send({error:"Choose between one and twelve conversations."});
+    const chatJids=await validateChats(parsed.data.chatJids);
+    if(!chatJids)return reply.code(404).send({error:"One or more selected conversations could not be found."});
+    return getNotifications(80,chatJids);
+  });
+
   app.post("/api/intelligence/notifications/:id/read", async (request, reply) => {
     const params=z.object({id:z.coerce.number().int().positive()}).safeParse(request.params);
     if(!params.success)return reply.code(400).send({error:"Invalid notification."});
