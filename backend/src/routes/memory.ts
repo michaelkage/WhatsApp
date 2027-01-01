@@ -177,10 +177,15 @@ export async function registerMemoryRoutes(app: FastifyInstance): Promise<void> 
     const chatJids=await validateChats(parsed.data.chatJids);
     if(!chatJids)return reply.code(404).send({error:"One or more selected conversations could not be found."});
     const result=await pool.query(`
-      SELECT id,chat_jid AS "chatJid",subject_key AS "subjectKey",memory_ids AS "memoryIds",
-        explanation,status,created_at AS "createdAt"
-      FROM memory_conflicts WHERE chat_jid=ANY($1::text[]) AND status='OPEN'
-      ORDER BY created_at DESC LIMIT 80
+      SELECT mc.id,mc.chat_jid AS "chatJid",mc.subject_key AS "subjectKey",mc.memory_ids AS "memoryIds",
+        mc.explanation,mc.status,mc.created_at AS "createdAt",
+        coalesce(json_agg(json_build_object('id',m.id,'subject',m.subject,'fact',m.fact,
+          'evidenceMessageIds',m.evidence_message_ids)) FILTER (WHERE m.id IS NOT NULL),'[]'::json) AS memories
+      FROM memory_conflicts mc
+      LEFT JOIN LATERAL unnest(mc.memory_ids) AS ids(memory_id) ON true
+      LEFT JOIN conversation_memories m ON m.id=ids.memory_id
+      WHERE mc.chat_jid=ANY($1::text[]) AND mc.status='OPEN'
+      GROUP BY mc.id ORDER BY mc.created_at DESC LIMIT 80
     `,[chatJids]);
     return {conflicts:result.rows};
   });
