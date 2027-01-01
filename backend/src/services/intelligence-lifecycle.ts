@@ -5,12 +5,12 @@ function key(parts: string[]): string {
   return createHash("sha256").update(parts.map((part) => part.toLowerCase().replace(/\s+/g, " ").trim()).join("|")).digest("hex");
 }
 
-export async function runIntelligenceMaintenance(): Promise<{ notifications: number; duplicatesMerged: number; conflictsFound: number; memoriesDecayed: number; relationshipSnapshots: number }> {
+export async function runIntelligenceMaintenance(): Promise<{ notifications: number; duplicatesMerged: number; conflictsFound: number; memoriesDecayed: number; relationshipSnapshots: number; memoriesPruned: number }> {
   const preferences = await pool.query<{ proactive_enabled: boolean; due_soon_days: number; relationship_insights_enabled: boolean }>(
     "SELECT proactive_enabled, due_soon_days, relationship_insights_enabled FROM intelligence_preferences WHERE id='default'"
   );
   const prefs = preferences.rows[0] ?? { proactive_enabled: true, due_soon_days: 3, relationship_insights_enabled: true };
-  let notifications = 0, duplicatesMerged = 0, conflictsFound = 0, memoriesDecayed = 0, relationshipSnapshots = 0;
+  let notifications = 0, duplicatesMerged = 0, conflictsFound = 0, memoriesDecayed = 0, relationshipSnapshots = 0, memoriesPruned = 0;
 
   const decay = await pool.query(`
     UPDATE conversation_memories
@@ -21,6 +21,14 @@ export async function runIntelligenceMaintenance(): Promise<{ notifications: num
     RETURNING id
   `);
   memoriesDecayed = decay.rowCount ?? 0;
+
+  const pruned = await pool.query(`
+    DELETE FROM conversation_memories
+    WHERE confidence=1 AND is_pinned=false AND user_edited=false
+      AND coalesce(last_confirmed_at,last_observed_at,updated_at) < now()-interval '365 days'
+    RETURNING id
+  `);
+  memoriesPruned = pruned.rowCount ?? 0;
 
   const duplicates = await pool.query(`
     WITH ranked AS (
@@ -128,7 +136,7 @@ export async function runIntelligenceMaintenance(): Promise<{ notifications: num
       relationshipSnapshots += snapshot.rowCount ?? 0;
     }
   }
-  return { notifications, duplicatesMerged, conflictsFound, memoriesDecayed, relationshipSnapshots };
+  return { notifications, duplicatesMerged, conflictsFound, memoriesDecayed, relationshipSnapshots, memoriesPruned };
 }
 
 export async function getRelationshipInsights(chatJids: string[]) {
