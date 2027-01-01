@@ -6,4 +6,5 @@ export type ChatMessage = {
   receiptStatus?: "RECEIVED" | "SENT" | "SERVER_ACK" | "DELIVERED" | "READ" | "PLAYED";
   timestamp: string; mediaType?: string | null; mediaMimeType?: string | null;
   mediaThumbnail?: string | null; mediaDuration?: number | null; mediaFileName?: string | null;
+  transcriptionStatus?: string; transcriptionText?: string | null;
 };
