@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { ArrowLeft, Download, FileText, Images, LoaderCircle, Maximize2, Pause, Play, Volume2, X } from "lucide-react";
 import type { ChatMessage } from "../types/messages.js";
+import { api } from "../lib/api";
 
 const mediaTitle = (message: ChatMessage) => message.mediaType === "IMAGE" ? "Picture" : message.mediaType === "VOICE_NOTE" ? "Voice note" + (message.mediaDuration ? " · " + message.mediaDuration + " seconds" : "") : message.mediaType === "STICKER" ? "Sticker" : message.mediaType === "VIDEO" ? "Video" + (message.mediaDuration ? " · " + message.mediaDuration + " seconds" : "") : message.mediaType === "DOCUMENT" ? "Document" + (message.mediaFileName ? " · " + message.mediaFileName : "") : message.mediaType === "AUDIO" ? "Audio" : "";
 
@@ -83,8 +84,11 @@ function VoiceNotePlayer({ src, duration, autoPlay = false }: { src: string; dur
     <button type="button" className="voice-speed" onClick={() => setSpeed((value) => value === 1 ? 1.5 : value === 1.5 ? 2 : 1)} aria-label={"Playback speed " + speed + " times"}>{speed}×</button>
   </div>;
 }
-export function MediaPreview({ message, url, loading, onLoad, viewerItems, viewerUrls, viewerLoading, onLoadViewerItem }: { message: ChatMessage; url?: string; loading: boolean; onLoad: () => void; viewerItems: ChatMessage[]; viewerUrls: Record<string, string>; viewerLoading: Record<string, boolean>; onLoadViewerItem: (message: ChatMessage) => void }) {
+export function MediaPreview({ message, chatJid, url, loading, onLoad, viewerItems, viewerUrls, viewerLoading, onLoadViewerItem }: { message: ChatMessage; chatJid: string; url?: string; loading: boolean; onLoad: () => void; viewerItems: ChatMessage[]; viewerUrls: Record<string, string>; viewerLoading: Record<string, boolean>; onLoadViewerItem: (message: ChatMessage) => void }) {
   const [viewerOpen, setViewerOpen] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [transcript, setTranscript] = useState(message.transcriptionText ?? "");
+  const [transcriptionError, setTranscriptionError] = useState("");
   const [viewerIndex, setViewerIndex] = useState(0);
   const [autoPlayRequested, setAutoPlayRequested] = useState(false);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
@@ -130,6 +134,11 @@ export function MediaPreview({ message, url, loading, onLoad, viewerItems, viewe
     </button>}
     {!url && type === "STICKER" && <button type="button" className="sticker-load-trigger" onClick={openViewer} disabled={loading}>{loading ? <LoaderCircle className="spin" size={18}/> : <Images size={20}/>}<span>{loading ? "Opening sticker…" : "Tap to view sticker"}</span></button>}
     {!url && !(message.mediaThumbnail && (type === "IMAGE" || type === "VIDEO")) && type !== "STICKER" && <button type="button" className="media-load-button" onClick={() => { if (type === "VOICE_NOTE") setAutoPlayRequested(true); onLoad(); }} disabled={loading}>{loading ? <><LoaderCircle className="spin" size={14}/> Loading media…</> : <>{type === "VOICE_NOTE" ? <Play size={14}/> : type === "AUDIO" ? <Volume2 size={14}/> : type === "DOCUMENT" ? <FileText size={14}/> : <Download size={14}/>} {type === "VOICE_NOTE" ? "Load and play voice note" : label}</>}</button>}
+    {type === "VOICE_NOTE" && <div className="voice-transcription">
+      {transcript && <p><strong>Transcript</strong> {transcript}</p>}
+      {!transcript && <button type="button" className="media-load-button" disabled={transcribing} onClick={async()=>{setTranscribing(true);setTranscriptionError("");try{const result=await api<{transcript:string}>("/api/chats/"+encodeURIComponent(chatJid)+"/messages/"+encodeURIComponent(message.id)+"/transcribe",{method:"POST"});setTranscript(result.transcript);}catch(error){setTranscriptionError(error instanceof Error?error.message:"Could not transcribe this voice note.");}finally{setTranscribing(false);}}}>{transcribing?<><LoaderCircle className="spin" size={13}/> Transcribing…</>:"Transcribe voice note"}</button>}
+      {transcriptionError&&<small role="alert">{transcriptionError}</small>}
+    </div>}
     {url && <a className="media-download-link" href={url} download={message.mediaFileName || (type === "STICKER" ? "whatsapp-sticker.webp" : "whatsapp-media")}><Download size={12}/> Save file</a>}
     <span className="media-caption">{mediaTitle(message)}</span>
     {viewerOpen && <div className="media-lightbox" role="dialog" aria-modal="true" aria-label="Shared media viewer" onClick={() => setViewerOpen(false)} onTouchStart={(event) => { touchStart.current = { x: event.touches[0].clientX, y: event.touches[0].clientY }; }} onTouchEnd={(event) => {
