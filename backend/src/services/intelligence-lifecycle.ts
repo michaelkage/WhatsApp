@@ -30,26 +30,36 @@ export async function runIntelligenceMaintenance(): Promise<{ notifications: num
   `);
   memoriesPruned = pruned.rowCount ?? 0;
 
-  const duplicates = await pool.query(`
-    WITH ranked AS (
-      SELECT id, chat_jid, subject, category, fact, evidence_message_ids,
-        first_value(id) OVER (PARTITION BY chat_jid, lower(trim(subject)), category, lower(regexp_replace(trim(fact),'\\s+',' ','g')) ORDER BY is_pinned DESC, user_edited DESC, confidence DESC, updated_at DESC) AS keep_id,
-        row_number() OVER (PARTITION BY chat_jid, lower(trim(subject)), category, lower(regexp_replace(trim(fact),'\\s+',' ','g')) ORDER BY is_pinned DESC, user_edited DESC, confidence DESC, updated_at DESC) AS position
-      FROM conversation_memories WHERE duplicate_of IS NULL
-    )
-    UPDATE conversation_memories m SET duplicate_of=r.keep_id
-    FROM ranked r WHERE m.id=r.id AND r.position>1 AND m.duplicate_of IS NULL
-    RETURNING m.id, r.keep_id
-  `);
-  for (const duplicate of duplicates.rows) {
-    await pool.query(`
-      UPDATE conversation_memories target SET
-        evidence_message_ids=ARRAY(SELECT DISTINCT unnest(array_cat(target.evidence_message_ids, source.evidence_message_ids))),
-        confidence=greatest(target.confidence,source.confidence), updated_at=now()
-      FROM conversation_memories source WHERE target.id=$1 AND source.id=$2
-    `, [duplicate.keep_id, duplicate.id]);
-    await pool.query("DELETE FROM conversation_memories WHERE id=$1", [duplicate.id]);
-    duplicatesMerged++;
+  const duplicateClient = await pool.connect();
+  try {
+    await duplicateClient.query("BEGIN");
+    const duplicates = await duplicateClient.query(`
+      WITH ranked AS (
+        SELECT id, chat_jid, subject, category, fact,
+          first_value(id) OVER (PARTITION BY chat_jid, lower(trim(subject)), category, lower(regexp_replace(trim(fact),'\\s+',' ','g')) ORDER BY is_pinned DESC, user_edited DESC, confidence DESC, updated_at DESC) AS keep_id,
+          row_number() OVER (PARTITION BY chat_jid, lower(trim(subject)), category, lower(regexp_replace(trim(fact),'\\s+',' ','g')) ORDER BY is_pinned DESC, user_edited DESC, confidence DESC, updated_at DESC) AS position
+        FROM conversation_memories WHERE duplicate_of IS NULL
+      )
+      UPDATE conversation_memories m SET duplicate_of=r.keep_id
+      FROM ranked r WHERE m.id=r.id AND r.position>1 AND m.duplicate_of IS NULL
+      RETURNING m.id, r.keep_id
+    `);
+    for (const duplicate of duplicates.rows) {
+      await duplicateClient.query(`
+        UPDATE conversation_memories target SET
+          evidence_message_ids=ARRAY(SELECT DISTINCT unnest(array_cat(target.evidence_message_ids, source.evidence_message_ids))),
+          confidence=greatest(target.confidence,source.confidence), updated_at=now()
+        FROM conversation_memories source WHERE target.id=$1 AND source.id=$2
+      `, [duplicate.keep_id, duplicate.id]);
+      await duplicateClient.query("DELETE FROM conversation_memories WHERE id=$1", [duplicate.id]);
+      duplicatesMerged++;
+    }
+    await duplicateClient.query("COMMIT");
+  } catch (error) {
+    await duplicateClient.query("ROLLBACK");
+    throw error;
+  } finally {
+    duplicateClient.release();
   }
 
   const conflictGroups = await pool.query<{ chat_jid: string; subject_key: string; ids: number[]; facts: string[] }>(`
