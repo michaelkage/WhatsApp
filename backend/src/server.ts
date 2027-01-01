@@ -15,7 +15,7 @@ const app = Fastify({
 });
 await app.register(cors, {
   origin: env.FRONTEND_ORIGIN.split(",").map((origin) => origin.trim()),
-  methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization", "x-cron-secret", "Idempotency-Key"]
 });
 await app.register(rateLimit, { max: 90, timeWindow: "1 minute" });
