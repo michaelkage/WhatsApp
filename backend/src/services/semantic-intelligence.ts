@@ -65,7 +65,8 @@ export async function searchArchive(chatJids: string[], question: string, limit 
   const result = await pool.query<ArchiveMessage>(`
     SELECT m.id, m.chat_jid AS "chatJid", c.name AS "chatName",
       m.sender_jid AS "senderJid", m.sender_name AS "senderName",
-      m.content, m.from_me AS "fromMe", m."timestamp" AS timestamp,
+      CASE WHEN m.transcription_text IS NOT NULL THEN '[Voice note transcript] ' || m.transcription_text ELSE m.content END AS content,
+      m.from_me AS "fromMe", m."timestamp" AS timestamp,
       coalesce(max(ts_rank_cd(m.search_vector, websearch_to_tsquery('simple', q.query), 32)), 0)::real AS relevance
     FROM messages m
     INNER JOIN chats c ON c.jid = m.chat_jid
@@ -112,7 +113,7 @@ export async function refreshIntelligence(chatJids: string[]): Promise<{ chatsPr
     const batchLimit = scope?.last_processed_at ? 180 : 240;
     const pending = await pool.query<ArchiveMessage>(`
       SELECT m.id, m.chat_jid AS "chatJid", m.sender_jid AS "senderJid",
-        m.sender_name AS "senderName", m.content, m.from_me AS "fromMe",
+        m.sender_name AS "senderName", CASE WHEN m.transcription_text IS NOT NULL THEN '[Voice note transcript] ' || m.transcription_text ELSE m.content END AS content, m.from_me AS "fromMe",
         m."timestamp" AS timestamp, $2::text AS "chatName"
       FROM messages m
       WHERE m.chat_jid = $1
