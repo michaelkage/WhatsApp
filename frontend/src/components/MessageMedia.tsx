@@ -87,7 +87,7 @@ function VoiceNotePlayer({ src, duration, autoPlay = false }: { src: string; dur
 export function MediaPreview({ message, chatJid, url, loading, onLoad, viewerItems, viewerUrls, viewerLoading, onLoadViewerItem }: { message: ChatMessage; chatJid: string; url?: string; loading: boolean; onLoad: () => void; viewerItems: ChatMessage[]; viewerUrls: Record<string, string>; viewerLoading: Record<string, boolean>; onLoadViewerItem: (message: ChatMessage) => void }) {
   const [viewerOpen, setViewerOpen] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
-  const [transcript, setTranscript] = useState(message.transcriptionText ?? "");
+  const [transcript, setTranscript] = useState(message.transcriptionText ?? (message.content.startsWith("Transcript: ") ? message.content.slice(11) : ""));
   const [transcriptionError, setTranscriptionError] = useState("");
   const [viewerIndex, setViewerIndex] = useState(0);
   const [autoPlayRequested, setAutoPlayRequested] = useState(false);
