@@ -369,8 +369,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
       const transcript=await transcribeVoiceNote(Buffer.concat(chunks,total),message.mediaMimeType||"audio/ogg");
       await pool.query(`
         UPDATE messages SET transcription_status='COMPLETED',transcription_text=$1,
-          content=CASE WHEN content ILIKE '%[voice note]%' THEN content || E'\\nTranscript: ' || $1
-            ELSE '[Voice note] ' || $1 END,
+          content='Transcript: ' || $1,
           transcribed_at=now(),transcription_error=NULL
         WHERE id=$2 AND chat_jid=$3
       `,[transcript,params.data.messageId,params.data.jid]);
