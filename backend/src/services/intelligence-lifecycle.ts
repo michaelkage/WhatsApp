@@ -165,7 +165,7 @@ export async function getRelationshipInsights(chatJids: string[]) {
   return { people:people.rows, sources:sources.rows };
 }
 
-export async function getNotifications(limit=80) {
+export async function getNotifications(limit=80, chatJids?:string[]) {
   const result=await pool.query(`
     SELECT n.id,n.chat_jid AS "chatJid",c.name AS "chatName",n.kind,n.severity,n.title,n.detail,
       n.evidence_message_ids AS "evidenceMessageIds",n.commitment_id AS "commitmentId",
