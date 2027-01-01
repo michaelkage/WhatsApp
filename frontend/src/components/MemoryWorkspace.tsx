@@ -71,6 +71,22 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
 
   useEffect(() => { void loadOverview(); }, [loadOverview]);
 
+  useEffect(() => {
+    const pollInbox = async () => {
+      if (document.visibilityState === "hidden" || !chatJids.length) return;
+      try {
+        const inbox = await api<{notifications:Notification[]}>("/api/intelligence/notifications/selected", {
+          method: "POST", body: JSON.stringify({ chatJids })
+        });
+        setNotifications(inbox.notifications);
+      } catch {
+        // Keep the last known inbox visible; the next foreground poll retries.
+      }
+    };
+    const timer = window.setInterval(() => void pollInbox(), 60_000);
+    return () => window.clearInterval(timer);
+  }, [scopeKey]);
+
   const refresh = async () => {
     if (refreshing || !chatJids.length) return;
     setRefreshing(true);
