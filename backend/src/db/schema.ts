@@ -77,6 +77,7 @@ export const messages = pgTable("messages", {
   senderJid: text("sender_jid").notNull(), senderName: text("sender_name").notNull(),
   content: text("content").notNull(), fromMe: boolean("from_me").notNull().default(false),
   mediaType: text("media_type"), mediaMimeType: text("media_mime_type"), mediaThumbnail: text("media_thumbnail"), mediaDuration: integer("media_duration"), mediaFileName: text("media_file_name"), mediaPayload: text("media_payload"),
+  transcriptionStatus: text("transcription_status").notNull().default("NOT_REQUESTED"), transcriptionText: text("transcription_text"), transcribedAt: timestamp("transcribed_at", { withTimezone: true }), transcriptionError: text("transcription_error"),
   isSummarized: boolean("is_summarized").notNull().default(false),
   quotedMessageId: text("quoted_message_id"),
   quotedSenderName: text("quoted_sender_name"),
