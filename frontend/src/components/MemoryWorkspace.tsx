@@ -9,13 +9,20 @@ type Commitment = { id: number; chatJid: string; ownerName: string | null; descr
 type TimelineEvent = { id: number; chatJid: string; eventAt: string; eventType: string; title: string; detail: string; participants: string[]; importance: number; evidenceMessageIds: string[] };
 type Overview = { memories: Memory[]; people: Person[]; commitments: Commitment[]; events: TimelineEvent[]; sources: Source[] };
 type SearchResult = { events: TimelineEvent[]; memories: Memory[]; sources: Source[]; messageCount: number };
+type Notification = { id:number; chatJid:string|null; chatName:string|null; kind:string; severity:string; title:string; detail:string; evidenceMessageIds:string[]; commitmentId:number|null; createdAt:string; readAt:string|null };
+type Relationship = { id:number; chatJid:string; chatName:string; personJid:string|null; personName:string; recurringTopics:string[]; responsibilities:string[]; evidenceMessageIds:string[]; recentMessages:number; previousMessages:number; activityChangePercent:number|null };
+type Conflict = { id:number; chatJid:string; subjectKey:string; memoryIds:number[]; explanation:string; status:string; createdAt:string };
+type Preferences = { proactiveEnabled:boolean; dueSoonDays:number; relationshipInsightsEnabled:boolean; voiceTranscriptionEnabled:boolean };
 type Props = { chatJids: string[]; onOpenSource?: (source: Source) => void };
 
 const sections = [
   { id: "memory", label: "Memory", icon: Brain },
   { id: "people", label: "People", icon: Users },
   { id: "commitments", label: "Commitments", icon: CheckCircle2 },
-  { id: "timeline", label: "Timeline", icon: CalendarClock }
+  { id: "timeline", label: "Timeline", icon: CalendarClock },
+  { id: "relationships", label: "Relationships", icon: Users },
+  { id: "alerts", label: "Alerts", icon: Clock3 },
+  { id: "settings", label: "Settings", icon: Brain }
 ] as const;
 
 export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
@@ -34,6 +41,11 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
   const [draftCategory, setDraftCategory] = useState("CONTEXT");
   const [mutatingMemoryId, setMutatingMemoryId] = useState<number | null>(null);
   const [deleteMemoryId, setDeleteMemoryId] = useState<number | null>(null);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [relationships, setRelationships] = useState<Relationship[]>([]);
+  const [conflicts, setConflicts] = useState<Conflict[]>([]);
+  const [preferences, setPreferences] = useState<Preferences>({proactiveEnabled:true,dueSoonDays:3,relationshipInsightsEnabled:true,voiceTranscriptionEnabled:false});
+  const [savingPreferences, setSavingPreferences] = useState(false);
   const scopeKey = useMemo(() => [...new Set(chatJids)].sort().join("|"), [chatJids]);
 
   const loadOverview = useCallback(async () => {
@@ -41,10 +53,15 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
     setLoading(true);
     setError("");
     try {
-      const data = await api<Overview>("/api/intelligence/overview", {
-        method: "POST", body: JSON.stringify({ chatJids })
-      });
-      setOverview(data);
+      const [data, inbox, relationshipData, conflictData, preferenceData] = await Promise.all([
+        api<Overview>("/api/intelligence/overview", { method: "POST", body: JSON.stringify({ chatJids }) }),
+        api<{notifications:Notification[]}>("/api/intelligence/notifications"),
+        api<{people:Relationship[]}>("/api/intelligence/relationships", {method:"POST",body:JSON.stringify({chatJids})}),
+        api<{conflicts:Conflict[]}>("/api/intelligence/conflicts", {method:"POST",body:JSON.stringify({chatJids})}),
+        api<Preferences>("/api/intelligence/preferences")
+      ]);
+      setOverview(data); setNotifications(inbox.notifications); setRelationships(relationshipData.people);
+      setConflicts(conflictData.conflicts); setPreferences(preferenceData);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load saved intelligence.");
     } finally {
@@ -102,6 +119,26 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
     } finally {
       setSearching(false);
     }
+  };
+
+  const markNotification = async (item: Notification, dismiss = false) => {
+    try {
+      await api("/api/intelligence/notifications/"+item.id+(dismiss?"/dismiss":"/read"),{method:"POST"});
+      setNotifications((current)=>dismiss?current.filter((entry)=>entry.id!==item.id):current.map((entry)=>entry.id===item.id?{...entry,readAt:new Date().toISOString()}:entry));
+    } catch(cause) { setError(cause instanceof Error?cause.message:"Could not update notification."); }
+  };
+  const savePreferences = async (patch:Partial<Preferences>) => {
+    if(savingPreferences)return;
+    setSavingPreferences(true);setError("");
+    try { setPreferences(await api<Preferences>("/api/intelligence/preferences",{method:"PUT",body:JSON.stringify(patch)})); }
+    catch(cause) {setError(cause instanceof Error?cause.message:"Could not save intelligence settings.");}
+    finally {setSavingPreferences(false);}
+  };
+  const resolveConflict = async (item:Conflict,status:"RESOLVED"|"IGNORED") => {
+    try {
+      await api("/api/intelligence/conflicts/"+item.id+"/resolve",{method:"POST",body:JSON.stringify({chatJids,status})});
+      setConflicts((current)=>current.filter((entry)=>entry.id!==item.id));
+    } catch(cause) {setError(cause instanceof Error?cause.message:"Could not update memory conflict.");}
   };
 
   const startEditingMemory = (item: Memory) => {
@@ -217,7 +254,8 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
     overview.memories.length + " memories",
     overview.people.length + " people",
     overview.commitments.filter((item) => item.status === "OPEN" || item.status === "OVERDUE").length + " open commitments",
-    overview.events.length + " events"
+    overview.events.length + " events",
+    notifications.filter((item)=>!item.readAt).length + " unread alerts"
   ];
 
   return <section className="memory-workspace">
@@ -244,7 +282,7 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
       </button>)}</div>
     </div>}
     <nav className="memory-tabs" aria-label="Intelligence sections">
-      {sections.map(({ id, label, icon: Icon }) => <button key={id} type="button" className={section === id ? "active" : ""} onClick={() => setSection(id)}><Icon size={14}/>{label}</button>)}
+      {sections.map(({ id, label, icon: Icon }) => <button key={id} type="button" className={section === id ? "active" : ""} onClick={() => setSection(id)}><Icon size={14}/>{label}{id==="alerts"&&notifications.some((item)=>!item.readAt)&&<i className="memory-alert-dot"/>}</button>)}
     </nav>
     {error && <p className="chat-ask-error" role="alert">{error}</p>}
     {loading && <p className="memory-loading"><LoaderCircle className="spin" size={15}/> Loading saved intelligence…</p>}
@@ -288,6 +326,34 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
         {sourceButtons(event.evidenceMessageIds)}
       </article>)}
       {!overview.events.length && <p className="memory-empty">No important events found yet. Update memory to build the timeline.</p>}
+    </div>}
+    {!loading && section === "relationships" && <div className="memory-record-list">
+      {relationships.map((person)=><article key={person.id}>
+        <strong>{person.personName}</strong><small>{person.chatName}</small>
+        <p>{person.recentMessages} messages in the last 14 days · {person.previousMessages} in the preceding 14 days</p>
+        {person.activityChangePercent!==null&&<span className="memory-category">{person.activityChangePercent>0?"Activity increased":person.activityChangePercent<0?"Activity decreased":"Activity steady"} · {Math.abs(person.activityChangePercent)}%</span>}
+        {person.recurringTopics?.length>0&&<p>Recurring topics: {person.recurringTopics.join(" · ")}</p>}
+        {person.responsibilities?.map((item)=><p key={item}>Evidence-backed responsibility: {item}</p>)}
+        {sourceButtons(person.evidenceMessageIds)}
+      </article>)}
+      {!relationships.length&&<p className="memory-empty">No relationship patterns yet. Update memory and allow a few daily refreshes to establish a baseline.</p>}
+      {conflicts.length>0&&<><h4>Memory conflicts to review</h4>{conflicts.map((item)=><article key={item.id}><strong>{item.subjectKey}</strong><p>{item.explanation}</p><small>Conflicting memory records: {item.memoryIds.join(", ")}</small><div className="memory-record-controls"><button type="button" onClick={()=>void resolveConflict(item,"RESOLVED")}>Reviewed</button><button type="button" onClick={()=>void resolveConflict(item,"IGNORED")}>Ignore</button></div></article>)}</>}
+    </div>}
+    {!loading && section === "alerts" && <div className="memory-record-list">
+      {notifications.map((item)=><article key={item.id} className={!item.readAt?"memory-notification unread":"memory-notification"}>
+        <span className={"commitment-status "+item.severity.toLowerCase()}>{item.kind.replaceAll("_"," ")}</span><strong>{item.title}</strong>
+        <p>{item.detail}</p><small>{item.chatName??"Conversation"} · {new Date(item.createdAt).toLocaleString()}</small>
+        {sourceButtons(item.evidenceMessageIds)}
+        <div className="memory-record-controls">{!item.readAt&&<button type="button" onClick={()=>void markNotification(item)}>Mark read</button>}<button type="button" onClick={()=>void markNotification(item,true)}>Dismiss</button></div>
+      </article>)}
+      {!notifications.length&&<p className="memory-empty">No alerts. Your assistant will surface due promises and important developments here.</p>}
+    </div>}
+    {!loading && section === "settings" && <div className="memory-record-list">
+      <article><strong>Proactive alerts</strong><p>Surface overdue promises, approaching deadlines and important developments in the dashboard.</p><label className="memory-setting"><input type="checkbox" checked={preferences.proactiveEnabled} disabled={savingPreferences} onChange={(event)=>void savePreferences({proactiveEnabled:event.target.checked})}/> Enable proactive alerts</label>
+      <label className="memory-setting">Due-soon window <select value={preferences.dueSoonDays} disabled={savingPreferences} onChange={(event)=>void savePreferences({dueSoonDays:Number(event.target.value)})}>{[1,2,3,5,7,14].map((days)=><option key={days} value={days}>{days} days</option>)}</select></label></article>
+      <article><strong>Relationship intelligence</strong><p>Compare recent message activity and recurring topics. These are conversation patterns, not claims about someone's feelings or intentions.</p><label className="memory-setting"><input type="checkbox" checked={preferences.relationshipInsightsEnabled} disabled={savingPreferences} onChange={(event)=>void savePreferences({relationshipInsightsEnabled:event.target.checked})}/> Enable relationship insights</label></article>
+      <article><strong>Voice note transcription</strong><p>Transcripts are stored with the original message and become searchable. Audio is processed only when you explicitly request transcription. Currently requires Google AI with an audio-capable model.</p><label className="memory-setting"><input type="checkbox" checked={preferences.voiceTranscriptionEnabled} disabled={savingPreferences} onChange={(event)=>void savePreferences({voiceTranscriptionEnabled:event.target.checked})}/> Allow voice transcription</label></article>
+      <article><strong>Memory lifecycle</strong><p>Confidence gradually decays for stale, unpinned facts. Exact duplicates are merged. Conflicting facts are flagged for human review, never silently overwritten.</p><span className="memory-category">Automatic maintenance runs with the daily intelligence refresh.</span></article>
     </div>}
     <div className="memory-footnote"><Clock3 size={13}/> Memory updates incrementally when requested and during the daily background refresh. Only selected chats are included.</div>
   </section>;
