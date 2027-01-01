@@ -7,6 +7,7 @@ import { accountSettings, aiActivity, aiOutputs, automationRuleRuns, automationR
 import { draftReply, draftReplyDetailed } from "../ai/drafter.js";
 import { generateAIText } from "../ai/runner.js";
 import { refreshIntelligence } from "../services/semantic-intelligence.js";
+import { runIntelligenceMaintenance } from "../services/intelligence-lifecycle.js";
 import { summarizeEligibleGroups, summarizeChat } from "../ai/summarizer.js";
 import { areReadReceiptsEnabled, clearStatusWatcherContacts, getGroupSendPermission, getSocket, getWhatsAppStatus, logoutWhatsApp, requestOlderHistory, requestPairingCode, setReadReceiptsEnabled, setStatusWatcherContact, setStatusWatcherEnabled, startWhatsApp } from "../whatsapp/socket.js";
 import { pruneOldMessages } from "../services/cleanup.js";
@@ -332,6 +333,12 @@ export async function registerIntelligenceRoutes(app: FastifyInstance): Promise<
     } catch (error) {
       request.log.warn({ err: error }, "Scheduled memory refresh will retry on the next daily run");
     }
-    return { success: true, summaries, pruned, intelligence };
+    let lifecycle: Awaited<ReturnType<typeof runIntelligenceMaintenance>> | null = null;
+    try {
+      lifecycle = await runIntelligenceMaintenance();
+    } catch (error) {
+      request.log.warn({ err: error }, "Proactive intelligence and memory maintenance will retry on the next daily run");
+    }
+    return { success: true, summaries, pruned, intelligence, lifecycle };
   });
 }
