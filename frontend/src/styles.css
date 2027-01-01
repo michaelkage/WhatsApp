@@ -1435,3 +1435,12 @@ html[data-theme="light"] .chat-composer textarea { background:#f7faf7!important;
 .memory-edit-form textarea{resize:vertical}
 .memory-edit-form>div{display:flex;gap:7px;flex-wrap:wrap}
 .memory-edit-form>small{color:var(--muted);font-size:9px;line-height:1.5}
+
+
+/* Proactive intelligence workspace */
+.memory-alert-dot{display:inline-block;width:6px;height:6px;margin-left:4px;border-radius:50%;background:#d6a75b;vertical-align:middle}
+.memory-notification.unread{border-color:rgba(214,167,91,.45);background:var(--surface-2)}
+.memory-setting{display:flex;align-items:center;gap:9px;margin-top:12px;color:var(--text);font-size:12px}
+.memory-setting input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent)}
+.memory-setting select{margin-left:auto;max-width:120px;padding:7px;border:1px solid var(--border);border-radius:7px;background:var(--surface-2);color:var(--text)}
+.commitment-status.attention{color:#d6a75b}.commitment-status.urgent{color:#e18a82}.commitment-status.info{color:var(--muted)}
