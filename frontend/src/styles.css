@@ -1416,3 +1416,22 @@ html[data-theme="light"] .chat-composer textarea { background:#f7faf7!important;
 @media(max-width:560px){.memory-workspace-heading{align-items:flex-start;flex-direction:column}.memory-workspace-heading>.quiet-btn{align-self:flex-end}.memory-tabs button{padding:9px 7px}}
 
 .memory-commitment-action{justify-self:start;min-height:28px;padding:5px 9px;font-size:10px}
+
+
+/* Long-term memory management */
+.memory-record-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:9px}
+.memory-record-controls>button,.memory-delete-confirm button,.memory-edit-form button{min-height:29px;padding:5px 9px;border:1px solid var(--border);border-radius:7px;background:var(--surface-2);color:var(--text);font:inherit;font-size:10px;cursor:pointer}
+.memory-record-controls>button:disabled,.memory-edit-form button:disabled{opacity:.55;cursor:wait}
+.memory-record-controls>button.danger{color:#e49a91;border-color:rgba(201,105,94,.35)}
+.memory-record.pinned{border-color:rgba(204,177,111,.55)}
+.memory-record-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.memory-pinned-label{color:#d5b66f;font:9px "DM Mono",monospace;letter-spacing:.08em}
+.memory-corrected-label{display:block;color:#8fcba2;font-size:9px}
+.memory-delete-confirm{display:flex;align-items:center;gap:6px;flex-wrap:wrap;width:100%;padding:8px;border:1px solid rgba(201,105,94,.35);border-radius:7px;color:var(--text);font-size:10px}
+.memory-delete-confirm button:first-of-type{color:#e49a91}
+.memory-edit-form{display:grid;gap:8px;width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2)}
+.memory-edit-form label{display:grid;gap:4px;color:var(--muted);font-size:10px}
+.memory-edit-form input,.memory-edit-form select,.memory-edit-form textarea{width:100%;min-width:0;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;font-size:11px}
+.memory-edit-form textarea{resize:vertical}
+.memory-edit-form>div{display:flex;gap:7px;flex-wrap:wrap}
+.memory-edit-form>small{color:var(--muted);font-size:9px;line-height:1.5}
