@@ -65,9 +65,10 @@ export async function runIntelligenceMaintenance(): Promise<{ notifications: num
   const conflictGroups = await pool.query<{ chat_jid: string; subject_key: string; ids: number[]; facts: string[] }>(`
     SELECT chat_jid, lower(regexp_replace(trim(subject),'\\s+',' ','g')) || ' · ' || category AS subject_key,
       array_agg(id ORDER BY updated_at DESC) AS ids, array_agg(fact ORDER BY updated_at DESC) AS facts
-    FROM conversation_memories
-    WHERE duplicate_of IS NULL AND user_edited=false
-    GROUP BY chat_jid, lower(regexp_replace(trim(subject),'\\s+',' ','g')), category
+    FROM conversation_memories m
+    INNER JOIN intelligence_scopes scope ON scope.chat_jid=m.chat_jid AND scope.enabled=true
+    WHERE m.duplicate_of IS NULL AND m.user_edited=false
+    GROUP BY m.chat_jid, lower(regexp_replace(trim(m.subject),'\\s+',' ','g')), m.category
     HAVING count(*) > 1 AND count(DISTINCT lower(trim(fact))) > 1
   `);
   for (const group of conflictGroups.rows) {
