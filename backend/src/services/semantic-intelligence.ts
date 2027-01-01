@@ -273,7 +273,7 @@ Rules: Only include facts supported by the messages. A casual suggestion is not 
 
 export async function getIntelligenceOverview(chatJids: string[]) {
   const [memories, people, commitments, events] = await Promise.all([
-    pool.query(`SELECT id, chat_jid AS "chatJid", subject, category, fact, confidence, evidence_message_ids AS "evidenceMessageIds", last_observed_at AS "lastObservedAt" FROM conversation_memories WHERE chat_jid = ANY($1::text[]) ORDER BY updated_at DESC LIMIT 160`, [chatJids]),
+    pool.query(`SELECT id, chat_jid AS "chatJid", subject, category, fact, confidence, evidence_message_ids AS "evidenceMessageIds", last_observed_at AS "lastObservedAt", is_pinned AS "isPinned", user_edited AS "userEdited" FROM conversation_memories WHERE chat_jid = ANY($1::text[]) ORDER BY is_pinned DESC, updated_at DESC LIMIT 160`, [chatJids]),
     pool.query(`SELECT * FROM people_profiles WHERE chat_jid = ANY($1::text[]) ORDER BY updated_at DESC LIMIT 100`, [chatJids]),
     pool.query(`SELECT id, chat_jid AS "chatJid", owner_name AS "ownerName", description, due_at AS "dueAt",
       CASE WHEN status='OPEN' AND due_at < now() THEN 'OVERDUE' ELSE status END AS status, status_source AS "statusSource",
