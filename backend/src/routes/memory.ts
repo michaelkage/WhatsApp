@@ -52,6 +52,60 @@ export async function registerMemoryRoutes(app: FastifyInstance): Promise<void> 
     return { success: true, id: params.data.id, status: body.data.status };
   });
 
+  app.post("/api/intelligence/memories/:id/pin", async (request, reply) => {
+    const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(request.params);
+    const body = z.object({
+      chatJids: z.array(z.string().min(3).max(180)).min(1).max(12),
+      pinned: z.boolean()
+    }).strict().safeParse(request.body);
+    if (!params.success || !body.success) return reply.code(400).send({ error: "Invalid memory pin update." });
+    const chatJids = await validateChats(body.data.chatJids);
+    if (!chatJids) return reply.code(404).send({ error: "One or more selected conversations could not be found." });
+    const updated = await pool.query(
+      "UPDATE conversation_memories SET is_pinned=$1, updated_at=now() WHERE id=$2 AND chat_jid=ANY($3::text[]) RETURNING id",
+      [body.data.pinned, params.data.id, chatJids]
+    );
+    if (!updated.rowCount) return reply.code(404).send({ error: "That memory is not in the selected conversations." });
+    return { success: true, id: params.data.id, isPinned: body.data.pinned };
+  });
+
+  app.put("/api/intelligence/memories/:id", async (request, reply) => {
+    const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(request.params);
+    const body = z.object({
+      chatJids: z.array(z.string().min(3).max(180)).min(1).max(12),
+      subject: z.string().trim().min(1).max(120),
+      fact: z.string().trim().min(1).max(500),
+      category: z.enum(["PREFERENCE","PROJECT","RELATIONSHIP","DECISION","CONTEXT","OTHER"])
+    }).strict().safeParse(request.body);
+    if (!params.success || !body.success) return reply.code(400).send({ error: "Enter a subject, fact and valid category." });
+    const chatJids = await validateChats(body.data.chatJids);
+    if (!chatJids) return reply.code(404).send({ error: "One or more selected conversations could not be found." });
+    const updated = await pool.query(
+      `UPDATE conversation_memories SET subject=$1, fact=$2, category=$3, user_edited=true, edited_at=now(), updated_at=now()
+       WHERE id=$4 AND chat_jid=ANY($5::text[])
+       RETURNING id, chat_jid AS "chatJid", subject, category, fact, confidence,
+         evidence_message_ids AS "evidenceMessageIds", last_observed_at AS "lastObservedAt",
+         is_pinned AS "isPinned", user_edited AS "userEdited"`,
+      [body.data.subject, body.data.fact, body.data.category, params.data.id, chatJids]
+    );
+    if (!updated.rowCount) return reply.code(404).send({ error: "That memory is not in the selected conversations." });
+    return updated.rows[0];
+  });
+
+  app.delete("/api/intelligence/memories/:id", async (request, reply) => {
+    const params = z.object({ id: z.coerce.number().int().positive() }).safeParse(request.params);
+    const body = z.object({ chatJids: z.array(z.string().min(3).max(180)).min(1).max(12) }).strict().safeParse(request.body);
+    if (!params.success || !body.success) return reply.code(400).send({ error: "Invalid memory deletion request." });
+    const chatJids = await validateChats(body.data.chatJids);
+    if (!chatJids) return reply.code(404).send({ error: "One or more selected conversations could not be found." });
+    const deleted = await pool.query(
+      "DELETE FROM conversation_memories WHERE id=$1 AND chat_jid=ANY($2::text[]) RETURNING id",
+      [params.data.id, chatJids]
+    );
+    if (!deleted.rowCount) return reply.code(404).send({ error: "That memory is not in the selected conversations." });
+    return { success: true, id: params.data.id };
+  });
+
   app.post("/api/intelligence/search", async (request, reply) => {
     const parsed = z.object({
       chatJids: z.array(z.string().min(3).max(180)).min(1).max(12),
