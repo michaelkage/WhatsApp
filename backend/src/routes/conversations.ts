@@ -20,6 +20,8 @@ import { transcribeVoiceNote } from "../services/voice-transcription.js";
 
 let activeMediaDownloads = 0;
 const MAX_CONCURRENT_MEDIA_DOWNLOADS = 2;
+let activeVoiceTranscriptions = 0;
+const MAX_CONCURRENT_VOICE_TRANSCRIPTIONS = 1;
 const jidParams = z.object({ jid: z.string().min(3).max(180) });
 const outputParams = z.object({ id: z.coerce.number().int().positive() });
 
@@ -347,14 +349,17 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
     if(message.mediaType!=="VOICE_NOTE")return reply.code(415).send({error:"Only WhatsApp voice notes can be transcribed."});
     if(message.transcriptionStatus==="COMPLETED"&&message.transcriptionText)return {success:true,transcript:message.transcriptionText};
     if(!message.mediaPayload)return reply.code(410).send({error:"The saved voice note media is no longer available."});
-    let claimed=false;
     const claim=await pool.query(`
       UPDATE messages SET transcription_status='PENDING',transcription_error=NULL
       WHERE id=$1 AND chat_jid=$2 AND transcription_status<>'PENDING'
       RETURNING id
     `,[params.data.messageId,params.data.jid]);
-    claimed=Boolean(claim.rowCount);
-    if(!claimed)return reply.code(409).send({error:"This voice note is already being transcribed. Refresh shortly."});
+    if(!claim.rowCount)return reply.code(409).send({error:"This voice note is already being transcribed. Refresh shortly."});
+    if(activeVoiceTranscriptions>=MAX_CONCURRENT_VOICE_TRANSCRIPTIONS){
+      await pool.query("UPDATE messages SET transcription_status='NOT_REQUESTED' WHERE id=$1 AND chat_jid=$2 AND transcription_status='PENDING'",[params.data.messageId,params.data.jid]);
+      return reply.code(429).send({error:"Another voice note is being transcribed. Try again when it finishes."});
+    }
+    activeVoiceTranscriptions++;
     try{
       const stored=JSON.parse(message.mediaPayload,BufferJSON.reviver) as {type?:string;content?:unknown};
       if(stored.type!=="VOICE_NOTE"||!stored.content)throw new Error("Saved voice note metadata is incomplete.");
@@ -381,6 +386,8 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
       await pool.query("UPDATE messages SET transcription_status='FAILED',transcription_error=$1 WHERE id=$2 AND chat_jid=$3",[messageText.slice(0,400),params.data.messageId,params.data.jid]);
       request.log.warn({err:error,stage:"voice_transcription"}, "Voice note transcription failed");
       return reply.code(502).send({error:messageText});
+    } finally {
+      activeVoiceTranscriptions=Math.max(0,activeVoiceTranscriptions-1);
     }
   });
 
