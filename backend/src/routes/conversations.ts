@@ -16,6 +16,7 @@ import { sendOutboundMessage } from "../whatsapp/outbound.js";
 import { nextScheduledOccurrence } from "../services/scheduling.js";
 import { evaluateAutomationRules } from "../whatsapp/automation-engine.js";
 import { authenticateApiRequest, registerAuthRoutes, safeEqual } from "./auth.js";
+import { transcribeVoiceNote } from "../services/voice-transcription.js";
 
 let activeMediaDownloads = 0;
 const MAX_CONCURRENT_MEDIA_DOWNLOADS = 2;
@@ -332,6 +333,58 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
     return { items, hasMore,
       nextCursor: hasMore && last ? { before: last.timestamp.toISOString(), beforeId: last.id } : null };
   });
+  app.post("/api/chats/:jid/messages/:messageId/transcribe", async (request, reply) => {
+    const params=z.object({jid:z.string().min(3).max(180),messageId:z.string().min(1).max(200)}).safeParse(request.params);
+    if(!params.success)return reply.code(400).send({error:"Invalid voice note request."});
+    const preference=await pool.query<{voice_transcription_enabled:boolean}>("SELECT voice_transcription_enabled FROM intelligence_preferences WHERE id='default'");
+    if(!preference.rows[0]?.voice_transcription_enabled)return reply.code(403).send({error:"Voice transcription is disabled in Intelligence settings."});
+    const result=await db.select({
+      mediaType:messages.mediaType,mediaMimeType:messages.mediaMimeType,mediaPayload:messages.mediaPayload,
+      transcriptionStatus:messages.transcriptionStatus,transcriptionText:messages.transcriptionText
+    }).from(messages).where(and(eq(messages.chatJid,params.data.jid),eq(messages.id,params.data.messageId))).limit(1);
+    const message=result[0];
+    if(!message)return reply.code(404).send({error:"Message not found."});
+    if(message.mediaType!=="VOICE_NOTE")return reply.code(415).send({error:"Only WhatsApp voice notes can be transcribed."});
+    if(message.transcriptionStatus==="COMPLETED"&&message.transcriptionText)return {success:true,transcript:message.transcriptionText};
+    if(!message.mediaPayload)return reply.code(410).send({error:"The saved voice note media is no longer available."});
+    let claimed=false;
+    const claim=await pool.query(`
+      UPDATE messages SET transcription_status='PENDING',transcription_error=NULL
+      WHERE id=$1 AND chat_jid=$2 AND transcription_status<>'PENDING'
+      RETURNING id
+    `,[params.data.messageId,params.data.jid]);
+    claimed=Boolean(claim.rowCount);
+    if(!claimed)return reply.code(409).send({error:"This voice note is already being transcribed. Refresh shortly."});
+    try{
+      const stored=JSON.parse(message.mediaPayload,BufferJSON.reviver) as {type?:string;content?:unknown};
+      if(stored.type!=="VOICE_NOTE"||!stored.content)throw new Error("Saved voice note metadata is incomplete.");
+      const stream=await downloadContentFromMessage(stored.content as never,"audio");
+      const chunks:Buffer[]=[];let total=0;
+      for await(const chunk of stream){
+        const part=Buffer.from(chunk);total+=part.length;
+        if(total>16*1024*1024)throw new Error("Voice note exceeds the 16 MB transcription limit.");
+        chunks.push(part);
+      }
+      if(!total)throw new Error("WhatsApp returned an empty voice note.");
+      const transcript=await transcribeVoiceNote(Buffer.concat(chunks,total),message.mediaMimeType||"audio/ogg");
+      await pool.query(`
+        UPDATE messages SET transcription_status='COMPLETED',transcription_text=$1,
+          content=CASE WHEN content ILIKE '%[voice note]%' THEN content || E'\\nTranscript: ' || $1
+            ELSE '[Voice note] ' || $1 END,
+          transcribed_at=now(),transcription_error=NULL
+        WHERE id=$2 AND chat_jid=$3
+      `,[transcript,params.data.messageId,params.data.jid]);
+      await pool.query("DELETE FROM intelligence_processed_messages WHERE chat_jid=$1 AND message_id=$2",[params.data.jid,params.data.messageId]);
+      await pool.query("UPDATE intelligence_scopes SET last_refreshed_at=NULL,updated_at=now() WHERE chat_jid=$1",[params.data.jid]);
+      return {success:true,transcript};
+    }catch(error){
+      const messageText=error instanceof Error?error.message:"Voice transcription failed.";
+      await pool.query("UPDATE messages SET transcription_status='FAILED',transcription_error=$1 WHERE id=$2 AND chat_jid=$3",[messageText.slice(0,400),params.data.messageId,params.data.jid]);
+      request.log.warn({err:error,stage:"voice_transcription"}, "Voice note transcription failed");
+      return reply.code(502).send({error:messageText});
+    }
+  });
+
   app.get("/api/chats/:jid/messages/:messageId/media", async (request, reply) => {
     const params = z.object({ jid: z.string().min(3).max(180), messageId: z.string().min(1).max(200) }).safeParse(request.params);
     if (!params.success) return reply.code(400).send({ error: "Invalid media request." });
