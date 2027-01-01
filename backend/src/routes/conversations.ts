@@ -257,7 +257,8 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
       readAt: messages.readAt, receiptStatus: messages.receiptStatus,
       timestamp: messages.timestamp, mediaType: messages.mediaType, mediaMimeType: messages.mediaMimeType,
       mediaThumbnail: messages.mediaThumbnail, mediaDuration: messages.mediaDuration,
-      mediaFileName: messages.mediaFileName
+      mediaFileName: messages.mediaFileName, transcriptionStatus: messages.transcriptionStatus,
+      transcriptionText: messages.transcriptionText
     }).from(messages).where(and(...filters))
       .orderBy(desc(messages.timestamp), desc(messages.id)).limit(query.data.limit);
     if (!rows.length) return [];
