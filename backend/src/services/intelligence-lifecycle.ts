@@ -119,15 +119,17 @@ export async function runIntelligenceMaintenance(): Promise<{ notifications: num
   }
 
   if (prefs.relationship_insights_enabled) {
-    const people = await pool.query<{ chat_jid: string; person_key: string; person_name: string; recurring_topics: string[]; responsibilities: string[]; evidence_message_ids: string[] }>(
-      "SELECT chat_jid,person_key,person_name,recurring_topics,responsibilities,evidence_message_ids FROM people_profiles"
+    const people = await pool.query<{ chat_jid: string; person_key: string; person_jid: string | null; person_name: string; recurring_topics: string[]; responsibilities: string[]; evidence_message_ids: string[] }>(
+      "SELECT p.chat_jid,p.person_key,p.person_jid,p.person_name,p.recurring_topics,p.responsibilities,p.evidence_message_ids FROM people_profiles p INNER JOIN intelligence_scopes s ON s.chat_jid=p.chat_jid AND s.enabled=true"
     );
     for (const person of people.rows) {
       const evidence = person.evidence_message_ids.slice(-40);
-      const count = evidence.length ? await pool.query<{ count: string }>(
-        "SELECT count(*)::text AS count FROM messages WHERE chat_jid=$1 AND id=ANY($2::text[]) AND timestamp >= now()-interval '30 days'",
-        [person.chat_jid,evidence]
-      ) : { rows: [{ count: "0" }] };
+      const count = await pool.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM messages
+         WHERE chat_jid=$1 AND (($2::text IS NOT NULL AND sender_jid=$2) OR ($2::text IS NULL AND sender_name=$3))
+           AND timestamp >= now()-interval '30 days'`,
+        [person.chat_jid,person.person_jid,person.person_name]
+      );
       const snapshot = await pool.query(`
         INSERT INTO relationship_observations(chat_jid,person_key,observed_at,message_count,topic_snapshot,responsibility_snapshot,evidence_message_ids)
         VALUES ($1,$2,current_date,$3,$4::text[],$5::text[],$6::text[])
@@ -137,6 +139,42 @@ export async function runIntelligenceMaintenance(): Promise<{ notifications: num
         RETURNING id
       `, [person.chat_jid,person.person_key,Number(count.rows[0]?.count ?? 0),person.recurring_topics,person.responsibilities,evidence]);
       relationshipSnapshots += snapshot.rowCount ?? 0;
+    }
+
+    if (prefs.proactive_enabled) {
+      const shifts = await pool.query<{chat_jid:string;person_key:string;person_name:string;recent:number;previous:number;evidence_message_ids:string[]}>(
+        `SELECT p.chat_jid,p.person_key,p.person_name,p.evidence_message_ids,
+          recent.message_count AS recent,previous.message_count AS previous
+         FROM people_profiles p
+         INNER JOIN intelligence_scopes s ON s.chat_jid=p.chat_jid AND s.enabled=true
+         CROSS JOIN LATERAL (
+           SELECT count(*)::int AS message_count FROM messages m
+           WHERE m.chat_jid=p.chat_jid AND ((p.person_jid IS NOT NULL AND m.sender_jid=p.person_jid) OR (p.person_jid IS NULL AND m.sender_name=p.person_name))
+             AND m.timestamp >= now()-interval '14 days'
+         ) recent
+         CROSS JOIN LATERAL (
+           SELECT count(*)::int AS message_count FROM messages m
+           WHERE m.chat_jid=p.chat_jid AND ((p.person_jid IS NOT NULL AND m.sender_jid=p.person_jid) OR (p.person_jid IS NULL AND m.sender_name=p.person_name))
+             AND m.timestamp >= now()-interval '28 days' AND m.timestamp < now()-interval '14 days'
+         ) previous
+         WHERE recent.message_count >= 5 AND previous.message_count >= 5
+           AND abs(recent.message_count-previous.message_count)::numeric/previous.message_count >= 0.7
+         LIMIT 80`
+      );
+      for (const shift of shifts.rows) {
+        const increased=shift.recent>shift.previous;
+        const change=Math.round(Math.abs(shift.recent-shift.previous)/shift.previous*100);
+        const direction=increased?"increased":"decreased";
+        const week=(await pool.query<{week:string}>("SELECT date_trunc('week',now())::date::text AS week")).rows[0]?.week ?? new Date().toISOString().slice(0,10);
+        await pool.query(`
+          INSERT INTO intelligence_notifications(chat_jid,notification_key,kind,severity,title,detail,evidence_message_ids)
+          VALUES ($1,$2,'RELATIONSHIP_SHIFT','INFO',$3,$4,$5::text[])
+          ON CONFLICT(notification_key) DO NOTHING
+        `,[shift.chat_jid,"relationship:"+shift.chat_jid+":"+shift.person_key+":"+week,
+          "Conversation activity changed",
+          "Message activity from "+shift.person_name+" "+direction+" by "+change+"% compared with the previous 14 days ("+shift.previous+" to "+shift.recent+" messages). This is an activity observation, not an interpretation of intent.",
+          shift.evidence_message_ids.slice(-12)]);
+      }
     }
   }
   return { notifications, duplicatesMerged, conflictsFound, memoriesDecayed, relationshipSnapshots, memoriesPruned };
