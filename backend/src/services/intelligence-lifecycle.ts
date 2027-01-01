@@ -172,11 +172,11 @@ export async function runIntelligenceMaintenance(): Promise<{ notifications: num
            AND abs(recent.message_count-previous.message_count)::numeric/previous.message_count >= 0.7
          LIMIT 80`
       );
+      const week=(await pool.query<{week:string}>("SELECT date_trunc('week',now())::date::text AS week")).rows[0]?.week ?? new Date().toISOString().slice(0,10);
       for (const shift of shifts.rows) {
         const increased=shift.recent>shift.previous;
         const change=Math.round(Math.abs(shift.recent-shift.previous)/shift.previous*100);
         const direction=increased?"increased":"decreased";
-        const week=(await pool.query<{week:string}>("SELECT date_trunc('week',now())::date::text AS week")).rows[0]?.week ?? new Date().toISOString().slice(0,10);
         await pool.query(`
           INSERT INTO intelligence_notifications(chat_jid,notification_key,kind,severity,title,detail,evidence_message_ids)
           VALUES ($1,$2,'RELATIONSHIP_SHIFT','INFO',$3,$4,$5::text[])
