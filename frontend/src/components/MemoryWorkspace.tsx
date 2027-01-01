@@ -55,7 +55,7 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
     try {
       const [data, inbox, relationshipData, conflictData, preferenceData] = await Promise.all([
         api<Overview>("/api/intelligence/overview", { method: "POST", body: JSON.stringify({ chatJids }) }),
-        api<{notifications:Notification[]}>("/api/intelligence/notifications"),
+        api<{notifications:Notification[]}>("/api/intelligence/notifications/selected", {method:"POST",body:JSON.stringify({chatJids})}),
         api<{people:Relationship[]}>("/api/intelligence/relationships", {method:"POST",body:JSON.stringify({chatJids})}),
         api<{conflicts:Conflict[]}>("/api/intelligence/conflicts", {method:"POST",body:JSON.stringify({chatJids})}),
         api<Preferences>("/api/intelligence/preferences")
