@@ -171,7 +171,7 @@ export async function getNotifications(limit=80, chatJids?:string[]) {
       n.evidence_message_ids AS "evidenceMessageIds",n.commitment_id AS "commitmentId",
       n.created_at AS "createdAt",n.read_at AS "readAt"
     FROM intelligence_notifications n LEFT JOIN chats c ON c.jid=n.chat_jid
-    WHERE n.dismissed_at IS NULL ORDER BY n.created_at DESC LIMIT $1
-  `,[Math.max(1,Math.min(limit,100))]);
+    WHERE n.dismissed_at IS NULL AND ($2::text[] IS NULL OR n.chat_jid=ANY($2::text[])) ORDER BY n.created_at DESC LIMIT $1
+  `,[Math.max(1,Math.min(limit,100)),chatJids?.length?chatJids:null]);
   return { notifications:result.rows, unread:result.rows.filter((item:any)=>!item.readAt).length };
 }
