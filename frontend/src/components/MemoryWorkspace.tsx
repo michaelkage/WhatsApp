@@ -3,7 +3,7 @@ import { Brain, CalendarClock, CheckCircle2, Clock3, LoaderCircle, RefreshCw, Se
 import { api } from "../lib/api";
 
 type Source = { ref: string; messageId: string; chatJid: string; chatName: string; senderName: string; timestamp: string; excerpt: string };
-type Memory = { id: number; chatJid: string; subject: string; category: string; fact: string; confidence: number; evidenceMessageIds: string[]; lastObservedAt: string | null };
+type Memory = { id: number; chatJid: string; subject: string; category: string; fact: string; confidence: number; evidenceMessageIds: string[]; lastObservedAt: string | null; isPinned?: boolean; userEdited?: boolean };
 type Person = { id: number; chat_jid: string; person_jid: string | null; person_name: string; recurring_topics: string[]; responsibilities: string[]; evidence_message_ids: string[] };
 type Commitment = { id: number; chatJid: string; ownerName: string | null; description: string; dueAt: string | null; status: string; evidenceMessageIds: string[]; completionEvidenceIds: string[]; updatedAt: string };
 type TimelineEvent = { id: number; chatJid: string; eventAt: string; eventType: string; title: string; detail: string; participants: string[]; importance: number; evidenceMessageIds: string[] };
@@ -28,6 +28,12 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
   const [searching, setSearching] = useState(false);
   const [searchResult, setSearchResult] = useState<SearchResult | null>(null);
   const [updatingCommitmentId, setUpdatingCommitmentId] = useState<number | null>(null);
+  const [editingMemoryId, setEditingMemoryId] = useState<number | null>(null);
+  const [draftSubject, setDraftSubject] = useState("");
+  const [draftFact, setDraftFact] = useState("");
+  const [draftCategory, setDraftCategory] = useState("CONTEXT");
+  const [mutatingMemoryId, setMutatingMemoryId] = useState<number | null>(null);
+  const [deleteMemoryId, setDeleteMemoryId] = useState<number | null>(null);
   const scopeKey = useMemo(() => [...new Set(chatJids)].sort().join("|"), [chatJids]);
 
   const loadOverview = useCallback(async () => {
@@ -98,6 +104,84 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
     }
   };
 
+  const startEditingMemory = (item: Memory) => {
+    setEditingMemoryId(item.id);
+    setDraftSubject(item.subject);
+    setDraftFact(item.fact);
+    setDraftCategory(item.category);
+    setDeleteMemoryId(null);
+  };
+
+  const saveMemory = async (event: FormEvent<HTMLFormElement>, item: Memory) => {
+    event.preventDefault();
+    const subject = draftSubject.trim();
+    const fact = draftFact.trim();
+    if (!subject || !fact || mutatingMemoryId !== null) return;
+    setMutatingMemoryId(item.id);
+    setError("");
+    try {
+      const updated = await api<Memory>("/api/intelligence/memories/" + item.id, {
+        method: "PUT", body: JSON.stringify({ chatJids, subject, fact, category: draftCategory })
+      });
+      setOverview((current) => ({ ...current, memories: current.memories.map((entry) => entry.id === item.id ? { ...entry, ...updated } : entry) }));
+      setEditingMemoryId(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save this memory.");
+    } finally {
+      setMutatingMemoryId(null);
+    }
+  };
+
+  const toggleMemoryPin = async (item: Memory) => {
+    if (mutatingMemoryId !== null) return;
+    setMutatingMemoryId(item.id);
+    setError("");
+    try {
+      await api("/api/intelligence/memories/" + item.id + "/pin", {
+        method: "POST", body: JSON.stringify({ chatJids, pinned: !item.isPinned })
+      });
+      setOverview((current) => ({ ...current, memories: current.memories.map((entry) => entry.id === item.id ? { ...entry, isPinned: !item.isPinned } : entry) }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update this memory.");
+    } finally {
+      setMutatingMemoryId(null);
+    }
+  };
+
+  const deleteMemory = async (item: Memory) => {
+    if (mutatingMemoryId !== null) return;
+    setMutatingMemoryId(item.id);
+    setError("");
+    try {
+      await api("/api/intelligence/memories/" + item.id, {
+        method: "DELETE", body: JSON.stringify({ chatJids })
+      });
+      setOverview((current) => ({ ...current, memories: current.memories.filter((entry) => entry.id !== item.id) }));
+      setDeleteMemoryId(null);
+      if (editingMemoryId === item.id) setEditingMemoryId(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not delete this memory.");
+    } finally {
+      setMutatingMemoryId(null);
+    }
+  };
+
+  const memoryControls = (item: Memory) => <div className="memory-record-controls">
+    <button type="button" onClick={() => void toggleMemoryPin(item)} disabled={mutatingMemoryId !== null}>{item.isPinned ? "Unpin" : "Pin"}</button>
+    <button type="button" onClick={() => startEditingMemory(item)} disabled={mutatingMemoryId !== null}>Correct</button>
+    <button type="button" className="danger" onClick={() => { setDeleteMemoryId(item.id); setEditingMemoryId(null); }} disabled={mutatingMemoryId !== null}>Delete</button>
+    {deleteMemoryId === item.id && <span className="memory-delete-confirm">Delete this saved fact? <button type="button" onClick={() => void deleteMemory(item)} disabled={mutatingMemoryId === item.id}>{mutatingMemoryId === item.id ? "Deleting…" : "Confirm"}</button><button type="button" onClick={() => setDeleteMemoryId(null)}>Keep</button></span>}
+    {editingMemoryId === item.id && <form className="memory-edit-form" onSubmit={(event) => void saveMemory(event, item)}>
+      <label>Subject<input value={draftSubject} onChange={(event) => setDraftSubject(event.target.value)} maxLength={120} required/></label>
+      <label>Category<select value={draftCategory} onChange={(event) => setDraftCategory(event.target.value)}>
+        {["PREFERENCE","PROJECT","RELATIONSHIP","DECISION","CONTEXT","OTHER"].map((value) => <option key={value} value={value}>{value}</option>)}
+      </select></label>
+      <label>Corrected fact<textarea value={draftFact} onChange={(event) => setDraftFact(event.target.value)} maxLength={500} rows={3} required/></label>
+      <div><button type="submit" disabled={!draftSubject.trim() || !draftFact.trim() || mutatingMemoryId !== null}>{mutatingMemoryId === item.id ? "Saving…" : "Save correction"}</button><button type="button" onClick={() => setEditingMemoryId(null)}>Cancel</button></div>
+      <small>Your correction is protected from automatic AI overwrites. Evidence links remain attached for review.</small>
+    </form>}
+  </div>;
+
   const sourceButtons = (ids: string[], sourcePool: Source[] = overview.sources) => {
     const sources = sourcePool.filter((source) => ids.includes(source.messageId));
     return sources.length > 0 && <div className="memory-evidence">
@@ -165,8 +249,10 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
     {error && <p className="chat-ask-error" role="alert">{error}</p>}
     {loading && <p className="memory-loading"><LoaderCircle className="spin" size={15}/> Loading saved intelligence…</p>}
     {!loading && section === "memory" && <div className="memory-record-list">
-      {overview.memories.map((item) => <article key={item.id}>
-        <span className="memory-category">{item.category} · CONFIDENCE {item.confidence}/5</span><strong>{item.subject}</strong><p>{item.fact}</p>
+      {overview.memories.map((item) => <article key={item.id} className={item.isPinned ? "memory-record pinned" : "memory-record"}>
+        <div className="memory-record-heading"><span className="memory-category">{item.category} · CONFIDENCE {item.confidence}/5</span>{item.isPinned && <span className="memory-pinned-label">PINNED</span>}</div><strong>{item.subject}</strong><p>{item.fact}</p>
+        {item.userEdited && <small className="memory-corrected-label">Your correction · protected from automatic overwrite</small>}
+        {memoryControls(item)}
         {sourceButtons(item.evidenceMessageIds)}
       </article>)}
       {!overview.memories.length && <p className="memory-empty">No saved facts yet. Update memory to analyse this conversation history.</p>}
