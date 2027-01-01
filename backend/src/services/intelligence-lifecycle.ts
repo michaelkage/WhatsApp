@@ -45,7 +45,7 @@ export async function runIntelligenceMaintenance(): Promise<{ notifications: num
   }
 
   const conflictGroups = await pool.query<{ chat_jid: string; subject_key: string; ids: number[]; facts: string[] }>(`
-    SELECT chat_jid, lower(regexp_replace(trim(subject),'\\s+',' ','g')) AS subject_key,
+    SELECT chat_jid, lower(regexp_replace(trim(subject),'\\s+',' ','g')) || ' · ' || category AS subject_key,
       array_agg(id ORDER BY updated_at DESC) AS ids, array_agg(fact ORDER BY updated_at DESC) AS facts
     FROM conversation_memories
     WHERE duplicate_of IS NULL AND user_edited=false
