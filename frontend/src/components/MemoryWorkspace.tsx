@@ -11,7 +11,7 @@ type Overview = { memories: Memory[]; people: Person[]; commitments: Commitment[
 type SearchResult = { events: TimelineEvent[]; memories: Memory[]; sources: Source[]; messageCount: number };
 type Notification = { id:number; chatJid:string|null; chatName:string|null; kind:string; severity:string; title:string; detail:string; evidenceMessageIds:string[]; commitmentId:number|null; createdAt:string; readAt:string|null };
 type Relationship = { id:number; chatJid:string; chatName:string; personJid:string|null; personName:string; recurringTopics:string[]; responsibilities:string[]; evidenceMessageIds:string[]; recentMessages:number; previousMessages:number; activityChangePercent:number|null };
-type Conflict = { id:number; chatJid:string; subjectKey:string; memoryIds:number[]; explanation:string; status:string; createdAt:string };
+type Conflict = { id:number; chatJid:string; subjectKey:string; memoryIds:number[]; explanation:string; status:string; createdAt:string; memories:{id:number;subject:string;fact:string;evidenceMessageIds:string[]}[] };
 type Preferences = { proactiveEnabled:boolean; dueSoonDays:number; relationshipInsightsEnabled:boolean; voiceTranscriptionEnabled:boolean };
 type Props = { chatJids: string[]; onOpenSource?: (source: Source) => void };
 
@@ -337,7 +337,7 @@ export default function MemoryWorkspace({ chatJids, onOpenSource }: Props) {
         {sourceButtons(person.evidenceMessageIds)}
       </article>)}
       {!relationships.length&&<p className="memory-empty">No relationship patterns yet. Update memory and allow a few daily refreshes to establish a baseline.</p>}
-      {conflicts.length>0&&<><h4>Memory conflicts to review</h4>{conflicts.map((item)=><article key={item.id}><strong>{item.subjectKey}</strong><p>{item.explanation}</p><small>Conflicting memory records: {item.memoryIds.join(", ")}</small><div className="memory-record-controls"><button type="button" onClick={()=>void resolveConflict(item,"RESOLVED")}>Reviewed</button><button type="button" onClick={()=>void resolveConflict(item,"IGNORED")}>Ignore</button></div></article>)}</>}
+      {conflicts.length>0&&<><h4>Memory conflicts to review</h4>{conflicts.map((item)=><article key={item.id}><strong>{item.subjectKey}</strong><p>{item.explanation}</p>{item.memories.map((memory)=><div key={memory.id} className="memory-conflict-fact"><strong>{memory.fact}</strong>{sourceButtons(memory.evidenceMessageIds)}</div>)}<div className="memory-record-controls"><button type="button" onClick={()=>void resolveConflict(item,"RESOLVED")}>Reviewed</button><button type="button" onClick={()=>void resolveConflict(item,"IGNORED")}>Ignore</button></div></article>)}</>}
     </div>}
     {!loading && section === "alerts" && <div className="memory-record-list">
       {notifications.map((item)=><article key={item.id} className={!item.readAt?"memory-notification unread":"memory-notification"}>
